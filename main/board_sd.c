@@ -82,7 +82,7 @@ esp_err_t sunton_sd_smoke(void)
     root[0] = '0' + drive;
     char games[] = "0:/games";
     games[0] = root[0];
-    FATFS fs;
+    FATFS fs = {0};
     FRESULT result = f_mount(&fs, root, 1);
     if (result == FR_OK) {
         FF_DIR directory;
