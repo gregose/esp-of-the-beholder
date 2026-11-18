@@ -31,6 +31,7 @@
 #include "freertos/task.h"
 #include "device_input.h"
 #include "posixesp-fs-factory.h"
+#include "memory_diagnostics.h"
 
 static const char *TAG = "scummvm";
 static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
@@ -62,9 +63,20 @@ public:
 		ESP_LOGI(TAG, "backend ready; free internal=%u psram=%u",
 		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+		memory_checkpoint("backend-ready");
+	}
+
+	void engineInit() override {
+		memory_checkpoint("engine-start");
 	}
 
 	bool pollEvent(Common::Event &event) override {
+		static uint32 lastMemoryLog = 0;
+		uint32 now = getMillis();
+		if (now - lastMemoryLog >= 10000) {
+			lastMemoryLog = now;
+			memory_checkpoint("runtime");
+		}
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
 		event.type = Common::EVENT_INVALID;
 
@@ -175,10 +187,13 @@ static void scummvm_task(void *argument) {
 }
 
 extern "C" esp_err_t scummvm_backend_start(void) {
+	memory_diagnostics_init();
 	g_system = OSystem_esp32_create();
 	if (!g_system) {
 		return ESP_ERR_NO_MEM;
 	}
+	heap_caps_malloc_extmem_enable(0);
+	memory_checkpoint("before-scummvm-task");
 	if (xTaskCreatePinnedToCore(scummvm_task, "scummvm", SCUMMVM_TASK_STACK_BYTES,
 	                            nullptr, 4, nullptr, 1) != pdPASS) {
 		return ESP_ERR_NO_MEM;

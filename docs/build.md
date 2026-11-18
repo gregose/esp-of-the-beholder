@@ -59,6 +59,28 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 
 The M1 decoder outputs a BMP from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete.
 
+For each hardware candidate, preserve the ELF and manifest before rebuilding (both are
+generated build artifacts, not game data), and decode backtraces in SBX after capturing:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1
+   mkdir -p captures/run-1
+   cp build/esp_of_the_beholder.elf captures/run-1/firmware.elf
+   cp dist/esp-of-the-beholder-sunton.json captures/run-1/firmware.json'
+# Capture on the host using --manifest captures/run-1/firmware.json.
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1
+   python -m tools.decode_backtrace captures/run-1/boot.raw captures/run-1/firmware.elf \
+     --output captures/run-1/backtrace.txt'
+```
+
+The decoder extracts PC:SP pairs from `Backtrace:` lines, including failed
+allocation reports, and uses the bundled Xtensa `addr2line`. It writes a text
+file, reports when no frames exist, and fails on a missing ELF or tool. Match
+the ELF and manifest to the flashed image; decoding against a later build is
+misleading.
+
 ## 3. Host-only USB commands
 
 Only USB probing, flashing, raw capture, and protocol I/O run on the host. Install the small host dependencies in a host Python virtual environment outside the worktree so they do not contaminate the source-tree hash:
@@ -138,7 +160,9 @@ For **physical** verification, run bounded `monitor`, ask a person to tap and dr
 - **Screenshot timeout or decode failure:** confirm the endpoint booted, use 115200 baud, and keep the port open through the full transfer. The decoder intentionally rejects incomplete, reordered or corrupt chunks. Do not interpret a partial file as a screenshot.
 - **Touch missing:** verify the controller ID and both candidate I²C addresses. This board's R17 is unpopulated; do not assume GPIO18 controls INT or enable audio before the touch reset/address behavior is understood.
 - **SD mount failure:** preserve the card and report the error; never retry with formatting or a writable mount. An early M2 crash resulted from an uninitialized FatFS object; zero-initialize it before mount.
-- **`KYRA.DAT` missing/corrupted:** the engine-data LittleFS image contains only ScummVM's `kyra.dat`; the user-data scan selects EOB1 and opens an EOB PAK, but the final display still reported this modal. An earlier build logged `esp_littlefs: failed to read ... err=257` (`ESP_ERR_NO_MEM`) while reading the KYRA.DAT footer. `CONFIG_LITTLEFS_MALLOC_STRATEGY_INTERNAL=y` removed that low-level read error in the final boot log, but did not yet clear the modal. On the next connected session, capture a framebuffer and instrument the pinned Kyra `checkKyraDat` path to distinguish file lookup, footer read, MD5 mismatch, and PAK load failure; do not alter or copy Greg's game files.
+- **`KYRA.DAT` missing/corrupted:** the engine-data LittleFS image contains only ScummVM's `kyra.dat`; the earlier user-data scan selected EOB1 and opened an EOB PAK, but the display still reported this modal. An earlier build logged `esp_littlefs: failed to read ... err=257` (`ESP_ERR_NO_MEM`) while reading the KYRA.DAT footer. `CONFIG_LITTLEFS_MALLOC_STRATEGY_INTERNAL=y` removed that low-level read error but did not clear the modal; that boot instead logged internal-memory allocation failures opening the file. The PSRAM-first candidate has not yet reached ScummVM because SD initialization failed. After power-cycling, capture a framebuffer and inspect open/checksum and memory diagnostics; do not alter or copy Greg's game files.
+- **Memory diagnostics:** after board initialization and before the ScummVM task, `heap_caps_malloc_extmem_enable(0)` makes normal allocations try PSRAM first. FreeRTOS task stacks and objects still use internal RAM; the shared 4 KiB read buffer and its mutex use static internal storage. `memory:` logs report free, largest block, and summed per-heap minimum-free values for internal, DMA, PSRAM, and RTC RAM, plus stack high-water bytes. These overlapping capability totals and summed low-water values are not additive or an exact simultaneous global minimum. Check `backend-ready`, `engine-start`, GUI, EOB PAK, `kyra-before-open`, `kyra-after-open`, `kyra-after-checksum`, and periodic `runtime` logs; `kyra.dat checksum PASS` is the app-side footer/MD5 check, not by itself proof that the engine loaded the archive. `ALLOC_FAIL` logs the first eight failed allocations with capability bits and up to six backtrace frames; `allocation_failures` retains the total. The diagnostic checksum reads only ScummVM engine data and adds startup I/O.
+- **SD initialization after reset:** the PSRAM-first candidate (image SHA-256 `d7d0235d5769d76a247e698c5a0daee3add02cecc2d57e0315838e66a91f1da1`) failed read-only SD initialization on three reset attempts (`ESP_ERR_INVALID_SIZE`, `ESP_ERR_NOT_SUPPORTED`, `ESP_ERR_INVALID_ARG`). ScummVM was not started, so the memory fix and intro remain unverified. Power-cycle the board with USB, leaving the SD card untouched, and capture a new bounded boot. Never format or write the SD card.
 - **Display frame-sync timeout:** do not make a missed completion fatal or overwrite a buffer with uncertain ownership. The driver logs and skips the update, retains both buffers, and resumes only after a later frame-buffer-complete callback. The final boot had two recovered timeouts and no reboot; physical stability still needs a fresh check.
 - **Physical stability:** successful IDF initialization or a framebuffer BMP is not a panel test. Record a human observation and its duration; a short smoke check does not prove long-term stability.
 

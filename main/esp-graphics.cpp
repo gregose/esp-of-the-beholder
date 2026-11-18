@@ -30,6 +30,7 @@
 #include "gui/ThemeEngine.h"
 
 #include "esp-graphics.h"
+#include "memory_diagnostics.h"
 #include "board_sunton.h"
 
 #include "esp_check.h"
@@ -61,6 +62,12 @@ bool EspGraphicsManager::hasFeature(OSystem::Feature f) const {
 	if (f == OSystem::kFeatureNoQuit) return true;
 	if (f == OSystem::kFeatureCursorPalette) return true;
 	return false;
+}
+
+void EspGraphicsManager::showOverlay(bool inGUI) {
+	(void)inGUI;
+	_overlayVisible = true;
+	memory_checkpoint("gui-overlay");
 }
 
 void EspGraphicsManager::setFeatureState(OSystem::Feature f, bool enable) {

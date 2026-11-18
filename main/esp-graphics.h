@@ -69,7 +69,7 @@ public:
 	void setFocusRectangle(const Common::Rect& rect) override {}
 	void clearFocusRectangle() override {}
 
-	void showOverlay(bool inGUI) override { _overlayVisible = true; }
+	void showOverlay(bool inGUI) override;
 	void hideOverlay() override { _overlayVisible = false; }
 	bool isOverlayVisible() const override { return _overlayVisible; }
 	// RGB565 as used in display

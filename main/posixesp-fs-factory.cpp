@@ -19,8 +19,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -28,12 +29,15 @@
 #include "backends/fs/abstract-fs.h"
 #include "backends/fs/posix/posix-fs.h"
 #include "common/stream.h"
+#include "common/md5.h"
+#include "memory_diagnostics.h"
 
 namespace {
 
 static const char *TAG = "scummvm-fs";
 static constexpr uint32 kReadBufferSize = 4096;
-static uint8_t *readBuffer;
+alignas(4) static DRAM_ATTR uint8_t readBuffer[kReadBufferSize];
+static StaticSemaphore_t readBufferLockStorage;
 static SemaphoreHandle_t readBufferLock;
 
 class ReadOnlyFileStream final : public Common::SeekableReadStream {
@@ -61,9 +65,9 @@ public:
 		if (!size) {
 			return 0;
 		}
-		if (!readBuffer || !readBufferLock ||
-		    xSemaphoreTake(readBufferLock, portMAX_DELAY) != pdTRUE) {
+		if (!readBufferLock || xSemaphoreTake(readBufferLock, portMAX_DELAY) != pdTRUE) {
 			_error = true;
+			ESP_LOGE(TAG, "read buffer lock unavailable");
 			return 0;
 		}
 		uint32 total = 0;
@@ -78,8 +82,10 @@ public:
 			} while (bytes_read < 0 && errno == EINTR);
 			if (bytes_read < 0) {
 				_error = true;
-				ESP_LOGE(TAG, "read failed at offset=%lld errno=%d",
-				         (long long)::lseek(_fd, 0, SEEK_CUR), errno);
+				int error = errno;
+				ESP_LOGE(TAG, "read failed at offset=%lld errno=%d dst_internal=%d scratch_internal=%d",
+				         (long long)::lseek(_fd, 0, SEEK_CUR), error,
+				         esp_ptr_internal(data), esp_ptr_internal(readBuffer));
 				break;
 			}
 			if (bytes_read == 0) {
@@ -125,6 +131,82 @@ private:
 	bool _eos = false;
 };
 
+class FileWriteStream final : public Common::SeekableWriteStream {
+public:
+	FileWriteStream(int fd, const Common::String &path, bool atomic)
+		: _fd(fd), _path(path), _atomic(atomic) {}
+	~FileWriteStream() override {
+		if (_fd >= 0) finalize();
+	}
+	bool err() const override { return _error; }
+	void clearErr() override { _error = false; }
+	uint32 write(const void *data, uint32 size) override {
+		uint32 total = 0;
+		while (total < size) {
+			ssize_t n = ::write(_fd, static_cast<const uint8_t *>(data) + total, size - total);
+			if (n < 0 && errno == EINTR) continue;
+			if (n <= 0) {
+				ESP_LOGE(TAG, "write failed path=%s errno=%d src_internal=%d",
+				         _path.c_str(), errno, esp_ptr_internal(data));
+				_error = true;
+				break;
+			}
+			total += static_cast<uint32>(n);
+		}
+		return total;
+	}
+	bool flush() override {
+		if (_fd < 0 || ::fsync(_fd) != 0) {
+			ESP_LOGE(TAG, "flush failed path=%s errno=%d", _path.c_str(), errno);
+			_error = true;
+			return false;
+		}
+		return true;
+	}
+	void finalize() override {
+		if (_fd < 0) return;
+		flush();
+		if (::close(_fd) != 0) {
+			ESP_LOGE(TAG, "close failed path=%s errno=%d", _path.c_str(), errno);
+			_error = true;
+		}
+		_fd = -1;
+		if (_atomic && !_error) {
+			Common::String temp = _path + ".tmp";
+			if (::rename(temp.c_str(), _path.c_str()) != 0) {
+				ESP_LOGE(TAG, "rename failed path=%s errno=%d", _path.c_str(), errno);
+				_error = true;
+			}
+		}
+	}
+	int64 pos() const override {
+		off_t result = ::lseek(_fd, 0, SEEK_CUR);
+		if (result < 0) _error = true;
+		return result;
+	}
+	int64 size() const override {
+		struct stat info;
+		if (::fstat(_fd, &info) != 0) {
+			_error = true;
+			return -1;
+		}
+		return info.st_size;
+	}
+	bool seek(int64 offset, int whence = SEEK_SET) override {
+		off_t value = static_cast<off_t>(offset);
+		if (static_cast<int64>(value) != offset || ::lseek(_fd, value, whence) < 0) {
+			_error = true;
+			return false;
+		}
+		return true;
+	}
+private:
+	int _fd;
+	Common::String _path;
+	bool _atomic;
+	mutable bool _error = false;
+};
+
 class ESPPOSIXFilesystemNode : public POSIXFilesystemNode {
 public:
 	ESPPOSIXFilesystemNode(const Common::String &path, bool readOnly)
@@ -132,8 +214,13 @@ public:
 
 	Common::SeekableReadStream *createReadStream() override {
 		Common::String path = getPath();
+		const bool kyra = path.hasSuffixIgnoreCase("/kyra.dat");
+		const bool pak = path.hasSuffixIgnoreCase("/EOBDATA3.PAK");
+		if (kyra) memory_checkpoint("kyra-before-open");
+		if (pak) memory_checkpoint("eobpak-before-open");
 		int fd = ::open(path.c_str(), O_RDONLY);
 		if (fd < 0) {
+			ESP_LOGE(TAG, "open read failed path=%s errno=%d", path.c_str(), errno);
 			return nullptr;
 		}
 		struct stat info;
@@ -141,11 +228,33 @@ public:
 			::close(fd);
 			return nullptr;
 		}
-		return new ReadOnlyFileStream(fd, static_cast<int64>(info.st_size));
+		ReadOnlyFileStream *stream = new ReadOnlyFileStream(fd, static_cast<int64>(info.st_size));
+		if (pak) memory_checkpoint("eobpak-after-open");
+		if (kyra) {
+			memory_checkpoint("kyra-after-open");
+			uint8 expected[16], actual[16];
+			bool valid = info.st_size >= 16 && stream->seek(info.st_size - 16) &&
+			             stream->read(expected, sizeof(expected)) == sizeof(expected) &&
+			             stream->seek(0) &&
+			             Common::computeStreamMD5(*stream, actual, info.st_size - 16) &&
+			             memcmp(expected, actual, sizeof(actual)) == 0;
+			ESP_LOGI(TAG, "kyra.dat checksum %s", valid ? "PASS" : "FAIL");
+			memory_checkpoint("kyra-after-checksum");
+			if (!stream->seek(0)) ESP_LOGE(TAG, "kyra.dat rewind failed");
+		}
+		return stream;
 	}
 
 	Common::SeekableWriteStream *createWriteStream(bool atomic) override {
-		return _readOnly ? nullptr : POSIXFilesystemNode::createWriteStream(atomic);
+		if (_readOnly) return nullptr;
+		Common::String path = getPath();
+		Common::String output = atomic ? path + ".tmp" : path;
+		int fd = ::open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+		if (fd < 0) {
+			ESP_LOGE(TAG, "open write failed path=%s errno=%d", output.c_str(), errno);
+			return nullptr;
+		}
+		return new FileWriteStream(fd, path, atomic);
 	}
 
 	bool createDirectory() override {
@@ -170,7 +279,8 @@ public:
 	}
 
 	bool isWritable() const override {
-		return !_readOnly && POSIXFilesystemNode::isWritable();
+		struct stat info;
+		return !_readOnly && stat(getPath().c_str(), &info) == 0;
 	}
 
 	bool getChildren(AbstractFSList &list, ListMode mode, bool hidden) const override {
@@ -214,15 +324,8 @@ private:
 
 POSIXESPFilesystemFactory::POSIXESPFilesystemFactory()
 {
-	if (!readBuffer) {
-		readBuffer = static_cast<uint8_t *>(
-			heap_caps_malloc(kReadBufferSize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-		if (!readBuffer) {
-			ESP_LOGE(TAG, "cannot allocate shared internal read buffer");
-		}
-	}
 	if (!readBufferLock) {
-		readBufferLock = xSemaphoreCreateMutex();
+		readBufferLock = xSemaphoreCreateMutexStatic(&readBufferLockStorage);
 		if (!readBufferLock) {
 			ESP_LOGE(TAG, "cannot create internal file-read mutex");
 		}
