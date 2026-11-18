@@ -17,6 +17,7 @@
 #include "posixesp-fs-factory.h"
 #include "backends/fs/abstract-fs.h"
 #include "backends/fs/posix/posix-fs.h"
+#include "common/stream.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -27,9 +28,63 @@ namespace {
 
 static const char *TAG = "scummvm-fs";
 
+class CachedSizeReadStream final : public Common::SeekableReadStream {
+public:
+	CachedSizeReadStream(Common::SeekableReadStream *stream, int64 size) : _stream(stream), _size(size) {}
+
+	~CachedSizeReadStream() override {
+		delete _stream;
+	}
+
+	bool err() const override {
+		return _stream->err();
+	}
+
+	void clearErr() override {
+		_stream->clearErr();
+	}
+
+	bool eos() const override {
+		return _stream->eos();
+	}
+
+	uint32 read(void *data, uint32 size) override {
+		return _stream->read(data, size);
+	}
+
+	int64 pos() const override {
+		return _stream->pos();
+	}
+
+	int64 size() const override {
+		return _size;
+	}
+
+	bool seek(int64 offset, int whence = SEEK_SET) override {
+		return _stream->seek(offset, whence);
+	}
+
+private:
+	Common::SeekableReadStream *_stream;
+	int64 _size;
+};
+
 class ReadOnlyPOSIXFilesystemNode : public POSIXFilesystemNode {
 public:
 	explicit ReadOnlyPOSIXFilesystemNode(const Common::String &path) : POSIXFilesystemNode(path) {}
+
+	Common::SeekableReadStream *createReadStream() override {
+		Common::String path = getPath();
+		struct stat info;
+		if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
+			return nullptr;
+		}
+		Common::SeekableReadStream *stream = POSIXFilesystemNode::createReadStream();
+		if (!stream) {
+			return nullptr;
+		}
+		return new CachedSizeReadStream(stream, static_cast<int64>(info.st_size));
+	}
 
 	Common::SeekableWriteStream *createWriteStream(bool atomic) override {
 		(void)atomic;
