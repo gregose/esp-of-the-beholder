@@ -49,6 +49,14 @@ static inline uint16_t rgb_to_565(int r, int g, int b) {
 	return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
 }
 
+static esp_err_t presentPanelBuffer(const uint16_t *pixels) {
+	esp_err_t err = sunton_screen_present(pixels);
+	if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
+		ESP_LOGE(TAG, "screen presentation failed: %s", esp_err_to_name(err));
+	}
+	return err;
+}
+
 bool EspGraphicsManager::hasFeature(OSystem::Feature f) const {
 	if (f == OSystem::kFeatureNoQuit) return true;
 	if (f == OSystem::kFeatureCursorPalette) return true;
@@ -63,17 +71,15 @@ bool EspGraphicsManager::getFeatureState(OSystem::Feature f) const {
 }
 
 void EspGraphicsManager::init() {
-	size_t fb_bytes = (size_t)_panelW * _panelH * sizeof(uint16_t);
-	_panelfb = (uint16_t *)heap_caps_calloc(1, fb_bytes,
-		MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-	assert(_panelfb && "panel framebuffer allocation failed");
-	memset(_panelfb, 0, fb_bytes);
-
 	_panelLock = xSemaphoreCreateMutex();
 	assert(_panelLock);
-	ESP_ERROR_CHECK(sunton_screen_present(_panelfb));
 
 	_overlay.create(_panelW, _panelH, getOverlayFormat());
+	if (sunton_screen_begin_render(&_panelfb) == ESP_OK) {
+		memset(_panelfb, 0, (size_t)_panelW * _panelH * sizeof(uint16_t));
+		presentPanelBuffer(_panelfb);
+		_panelfb = nullptr;
+	}
 
 	// Default mapping until initSize() is called.
 	_dstX = 0;
@@ -105,9 +111,12 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	_dstX = (_panelW - _dstW) / 2;
 	_dstY = (_panelH - _dstH) / 2;
 
-	// Blank panel framebuffer (and push once to clear any previous content).
-	memset(_panelfb, 0, (size_t)_panelW * _panelH * sizeof(uint16_t));
-	ESP_ERROR_CHECK(sunton_screen_present(_panelfb));
+	// Blank one safe back buffer; the other is released by the frame-complete callback.
+	if (sunton_screen_begin_render(&_panelfb) == ESP_OK) {
+		memset(_panelfb, 0, (size_t)_panelW * _panelH * sizeof(uint16_t));
+		presentPanelBuffer(_panelfb);
+		_panelfb = nullptr;
+	}
 
 	_dirty = Common::Rect(0, 0, width, height);
 	_palDirty = true;
@@ -264,9 +273,15 @@ void EspGraphicsManager::drawCursorInto(uint16_t *fb, int fb_w, int fb_h,
 	}
 }
 
-void EspGraphicsManager::flushToPanel(const Common::Rect &r) {
-	if (r.isEmpty()) return;
-	ESP_ERROR_CHECK(sunton_screen_present(_panelfb));
+esp_err_t EspGraphicsManager::flushToPanel(const Common::Rect &r) {
+	if (r.isEmpty()) {
+		sunton_screen_cancel_render();
+		_panelfb = nullptr;
+		return ESP_OK;
+	}
+	esp_err_t err = presentPanelBuffer(_panelfb);
+	_panelfb = nullptr;
+	return err;
 }
 
 void EspGraphicsManager::updateScreen() {
@@ -278,11 +293,16 @@ void EspGraphicsManager::updateScreen() {
 	xSemaphoreTake(_panelLock, portMAX_DELAY);
 
 	if (_overlayVisible) {
+		if (sunton_screen_begin_render(&_panelfb) != ESP_OK) {
+			xSemaphoreGive(_panelLock);
+			return;
+		}
 		// Overlay is authoritative: copy the whole overlay surface into the
 		// panel FB 1:1 (overlay is sized to the panel).
 		memcpy(_panelfb, _overlay.getPixels(), (size_t)_panelW * _panelH * sizeof(uint16_t));
 		drawCursorInto(_panelfb, _panelW, _panelH, 0, 0, _panelW, _panelH);
-		ESP_ERROR_CHECK(sunton_screen_present(_panelfb));
+		presentPanelBuffer(_panelfb);
+		_panelfb = nullptr;
 		xSemaphoreGive(_panelLock);
 		return;
 	}
@@ -299,23 +319,47 @@ void EspGraphicsManager::updateScreen() {
 		_palDirty = false;
 	}
 
-	// If a cursor is visible we need to redraw everything the previous frame
-	// might have touched, so expand the dirty rect to the whole screen when
-	// the cursor moved (simplest safe approach for now).
-	Common::Rect dirty = _dirty;
-	if (_cursorVisible) {
-		dirty = Common::Rect(0, 0, _width, _height);
-	}
-	if (dirty.isEmpty()) {
+	if (_dirty.isEmpty() && !_cursorVisible) {
 		xSemaphoreGive(_panelLock);
 		return;
 	}
+
+	// Framebuffers alternate, so the back buffer may contain an older frame.
+	// Rebuild the complete game image before each swap.
+	Common::Rect dirty(0, 0, _width, _height);
 
 	// Clamp dirty to game bounds.
 	if (dirty.left < 0) dirty.left = 0;
 	if (dirty.top < 0) dirty.top = 0;
 	if (dirty.right > (int)_width) dirty.right = _width;
 	if (dirty.bottom > (int)_height) dirty.bottom = _height;
+
+	if (sunton_screen_begin_render(&_panelfb) != ESP_OK) {
+		_dirty = Common::Rect(0, 0, _width, _height);
+		xSemaphoreGive(_panelLock);
+		return;
+	}
+
+	// Clear letterbox bands, which may contain an overlay or an older mapping.
+	const size_t rowBytes = (size_t)_panelW * sizeof(uint16_t);
+	if (_dstY > 0) {
+		memset(_panelfb, 0, (size_t)_dstY * rowBytes);
+	}
+	if (_dstY + _dstH < _panelH) {
+		memset(&_panelfb[(_dstY + _dstH) * _panelW], 0,
+		       (size_t)(_panelH - _dstY - _dstH) * rowBytes);
+	}
+	if (_dstX > 0 || _dstX + _dstW < _panelW) {
+		for (int y = _dstY; y < _dstY + _dstH; ++y) {
+			if (_dstX > 0) {
+				memset(&_panelfb[y * _panelW], 0, (size_t)_dstX * sizeof(uint16_t));
+			}
+			if (_dstX + _dstW < _panelW) {
+				memset(&_panelfb[y * _panelW + _dstX + _dstW], 0,
+				       (size_t)(_panelW - _dstX - _dstW) * sizeof(uint16_t));
+			}
+		}
+	}
 
 	// Nearest-neighbour blit the dirty region into the panel framebuffer.
 	if (_format.bytesPerPixel == 1) {
@@ -369,8 +413,8 @@ void EspGraphicsManager::updateScreen() {
 	// Software cursor overlay on top of the dirty region.
 	drawCursorInto(_panelfb, _panelW, _panelH, _dstX, _dstY, _dstW, _dstH);
 
-	flushToPanel(dirty);
-	_dirty = Common::Rect();
+	esp_err_t presentErr = flushToPanel(dirty);
+	_dirty = presentErr == ESP_OK ? Common::Rect() : Common::Rect(0, 0, _width, _height);
 
 	int64_t dt = esp_timer_get_time() - now;
 	if (dt > 33000) {

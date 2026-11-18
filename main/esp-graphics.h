@@ -96,7 +96,7 @@ public:
 	bool mapPanelPoint(int panelX, int panelY, int &gameX, int &gameY) const;
 
 private:
-	void flushToPanel(const Common::Rect &r);
+	esp_err_t flushToPanel(const Common::Rect &r);
 	void drawCursorInto(uint16_t *fb, int fb_w, int fb_h,
 	                    int originX, int originY, int scaleW, int scaleH);
 

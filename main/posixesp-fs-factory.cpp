@@ -19,7 +19,10 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #include "posixesp-fs-factory.h"
 #include "backends/fs/abstract-fs.h"
@@ -29,6 +32,9 @@
 namespace {
 
 static const char *TAG = "scummvm-fs";
+static constexpr uint32 kReadBufferSize = 4096;
+static uint8_t *readBuffer;
+static SemaphoreHandle_t readBufferLock;
 
 class ReadOnlyFileStream final : public Common::SeekableReadStream {
 public:
@@ -55,16 +61,38 @@ public:
 		if (!size) {
 			return 0;
 		}
-		ssize_t bytes_read;
-		do {
-			bytes_read = ::read(_fd, data, size);
-		} while (bytes_read < 0 && errno == EINTR);
-		if (bytes_read < 0) {
+		if (!readBuffer || !readBufferLock ||
+		    xSemaphoreTake(readBufferLock, portMAX_DELAY) != pdTRUE) {
 			_error = true;
 			return 0;
 		}
-		_eos = bytes_read == 0;
-		return static_cast<uint32>(bytes_read);
+		uint32 total = 0;
+		while (total < size) {
+			uint32 chunk = size - total;
+			if (chunk > kReadBufferSize) {
+				chunk = kReadBufferSize;
+			}
+			ssize_t bytes_read;
+			do {
+				bytes_read = ::read(_fd, readBuffer, chunk);
+			} while (bytes_read < 0 && errno == EINTR);
+			if (bytes_read < 0) {
+				_error = true;
+				ESP_LOGE(TAG, "read failed at offset=%lld errno=%d",
+				         (long long)::lseek(_fd, 0, SEEK_CUR), errno);
+				break;
+			}
+			if (bytes_read == 0) {
+				_eos = true;
+				break;
+			}
+			_eos = false;
+			memcpy(static_cast<uint8_t *>(data) + total, readBuffer,
+			       static_cast<size_t>(bytes_read));
+			total += static_cast<uint32>(bytes_read);
+		}
+		xSemaphoreGive(readBufferLock);
+		return total;
 	}
 
 	int64 pos() const override {
@@ -97,9 +125,10 @@ private:
 	bool _eos = false;
 };
 
-class ReadOnlyPOSIXFilesystemNode : public POSIXFilesystemNode {
+class ESPPOSIXFilesystemNode : public POSIXFilesystemNode {
 public:
-	explicit ReadOnlyPOSIXFilesystemNode(const Common::String &path) : POSIXFilesystemNode(path) {}
+	ESPPOSIXFilesystemNode(const Common::String &path, bool readOnly)
+		: POSIXFilesystemNode(path), _readOnly(readOnly) {}
 
 	Common::SeekableReadStream *createReadStream() override {
 		Common::String path = getPath();
@@ -116,12 +145,11 @@ public:
 	}
 
 	Common::SeekableWriteStream *createWriteStream(bool atomic) override {
-		(void)atomic;
-		return nullptr;
+		return _readOnly ? nullptr : POSIXFilesystemNode::createWriteStream(atomic);
 	}
 
 	bool createDirectory() override {
-		return false;
+		return !_readOnly && POSIXFilesystemNode::createDirectory();
 	}
 
 	bool exists() const override {
@@ -142,7 +170,7 @@ public:
 	}
 
 	bool isWritable() const override {
-		return false;
+		return !_readOnly && POSIXFilesystemNode::isWritable();
 	}
 
 	bool getChildren(AbstractFSList &list, ListMode mode, bool hidden) const override {
@@ -172,28 +200,47 @@ public:
 			    (mode == Common::FSNode::kListDirectoriesOnly && !isDirectory)) {
 				continue;
 			}
-			list.push_back(new ReadOnlyPOSIXFilesystemNode(childPath));
+			list.push_back(new ESPPOSIXFilesystemNode(childPath, _readOnly));
 		}
 		closedir(directory);
 		return true;
 	}
+
+private:
+	bool _readOnly;
 };
 
 } // namespace
 
+POSIXESPFilesystemFactory::POSIXESPFilesystemFactory()
+{
+	if (!readBuffer) {
+		readBuffer = static_cast<uint8_t *>(
+			heap_caps_malloc(kReadBufferSize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+		if (!readBuffer) {
+			ESP_LOGE(TAG, "cannot allocate shared internal read buffer");
+		}
+	}
+	if (!readBufferLock) {
+		readBufferLock = xSemaphoreCreateMutex();
+		if (!readBufferLock) {
+			ESP_LOGE(TAG, "cannot create internal file-read mutex");
+		}
+	}
+}
+
 AbstractFSNode *POSIXESPFilesystemFactory::makeRootFileNode() const {
-	return new ReadOnlyPOSIXFilesystemNode("/sdcard/");
+	return new ESPPOSIXFilesystemNode("/sdcard/", true);
 }
 
 AbstractFSNode *POSIXESPFilesystemFactory::makeCurrentDirectoryFileNode() const {
-	return new ReadOnlyPOSIXFilesystemNode("/sdcard/");
+	return new ESPPOSIXFilesystemNode("/sdcard/", true);
 }
 
 AbstractFSNode *POSIXESPFilesystemFactory::makeFileNodePath(const Common::String &path) const {
 	assert(!path.empty());
 	Common::String normalized = Common::normalizePath(path, '/');
-	if (normalized == "/scummvm-data" || normalized.hasPrefix("/scummvm-data/")) {
-		return new POSIXFilesystemNode(normalized);
-	}
-	return new ReadOnlyPOSIXFilesystemNode(normalized);
+	const bool readOnly = normalized != "/scummvm-data" &&
+	                      !normalized.hasPrefix("/scummvm-data/");
+	return new ESPPOSIXFilesystemNode(normalized, readOnly);
 }

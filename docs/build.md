@@ -2,7 +2,7 @@
 
 ## Pinned baseline
 
-`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD access, and serial-input/screenshot code. M3 has booted ScummVM to its launcher, but EOB1 detection, intro visibility, and the restart demonstration remain open. Greg also reported flicker and horizontal shifting on the first M3 firmware; the display fix below still needs physical confirmation.
+`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD access, and serial-input/screenshot code. The latest M3 candidate selects Greg's DOS/English EOB1 and opens an EOB data PAK, but Greg still sees a `KYRA.DAT` missing/corrupted modal; the intro and restart demonstration are not verified. The display uses recoverable frame-sync timeouts; the latest bounded log has not received a physical-panel recheck.
 
 The connected PCB is marked `ESP32-8048S050`; runtime probes confirmed 16 MB flash, 8 MiB octal PSRAM and a GT911 touch controller. The module suffix and the meaning of its `TF1 V1.2` marking are not confirmed. The default partition table is only a build baseline, not a product partition layout.
 
@@ -87,7 +87,7 @@ It writes the bootloader, partition table, app, and bytes between those segments
 
 The flash tool checks target, no-game-data flag, image length and hash against the sidecar before invoking esptool; it does not prove which physical device is connected. Host esptool 4.7.0 requires the compatible `write_flash` spelling used by the tool; the bundled 5.6.0 also works. A missing dependency should be installed with the host requirements, not by downgrading the IDF toolchain.
 
-All host commands require `--port`; `--baud` defaults to 115200. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
+All host commands require `--port`. `--baud` defaults to `ESPTOOL_BAUD` when set, otherwise 115200; for flashing it is passed to esptool, and for serial commands it sets the UART rate. The firmware console remains at 115200, so pass `--baud 115200` to monitor/screenshot when `ESPTOOL_BAUD` is set for faster flashing. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
 
 Capture a bounded boot/runtime log. The optional manifest must identify firmware independently known to be installed, not merely the latest build. The output is raw UART plus a `.json` timestamp, count and SHA-256 sidecar; no manifest is recorded if omitted.
 
@@ -112,7 +112,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
 ```
 
-The host command saves frames and a sidecar containing the caller-supplied manifest, hash, byte count and elapsed time. The sidecar is not proof of installed firmware; match the boot log independently. The host command only waits for an end frame; the decoder validates dimensions, sequence, ordering, length and image CRC before producing a BMP. At 115200 baud a full capture currently takes about 68 seconds and locks the framebuffer and serial log for the transfer. Queued physical input can be delayed; queue overflow is logged. A framebuffer capture does **not** show physical panel flicker or drift.
+The host command saves frames and a sidecar containing the caller-supplied manifest, hash, byte count and elapsed time. The sidecar is not proof of installed firmware; match the boot log independently. The host command only waits for an end frame; the decoder validates dimensions, sequence, ordering, length and image CRC before producing a BMP. M2 measured full 800×480 RGB565 captures at 68.060 and 68.040 seconds at 115200 baud (the 768,000-byte payload alone has a 66.7-second 8N1 wire-time floor). The transfer locks the framebuffer and serial log; queued physical input can be delayed and queue overflow is logged. A framebuffer capture does **not** show physical panel flicker or drift.
 
 Inject inputs with the host client. Coordinates are screen pixels (`x` 0–799, `y` 0–479), keycodes are unsigned 16-bit integers, and text is 1–256 UTF-8 bytes with no NUL. The `--log-output` option captures raw replies and device logs (including binary frames) while the command executes and for one second afterward; it overwrites the named file and does not add a build-identity sidecar.
 
@@ -138,6 +138,8 @@ For **physical** verification, run bounded `monitor`, ask a person to tap and dr
 - **Screenshot timeout or decode failure:** confirm the endpoint booted, use 115200 baud, and keep the port open through the full transfer. The decoder intentionally rejects incomplete, reordered or corrupt chunks. Do not interpret a partial file as a screenshot.
 - **Touch missing:** verify the controller ID and both candidate I²C addresses. This board's R17 is unpopulated; do not assume GPIO18 controls INT or enable audio before the touch reset/address behavior is understood.
 - **SD mount failure:** preserve the card and report the error; never retry with formatting or a writable mount. An early M2 crash resulted from an uninitialized FatFS object; zero-initialize it before mount.
+- **`KYRA.DAT` missing/corrupted:** the engine-data LittleFS image contains only ScummVM's `kyra.dat`; the user-data scan selects EOB1 and opens an EOB PAK, but the final display still reported this modal. An earlier build logged `esp_littlefs: failed to read ... err=257` (`ESP_ERR_NO_MEM`) while reading the KYRA.DAT footer. `CONFIG_LITTLEFS_MALLOC_STRATEGY_INTERNAL=y` removed that low-level read error in the final boot log, but did not yet clear the modal. On the next connected session, capture a framebuffer and instrument the pinned Kyra `checkKyraDat` path to distinguish file lookup, footer read, MD5 mismatch, and PAK load failure; do not alter or copy Greg's game files.
+- **Display frame-sync timeout:** do not make a missed completion fatal or overwrite a buffer with uncertain ownership. The driver logs and skips the update, retains both buffers, and resumes only after a later frame-buffer-complete callback. The final boot had two recovered timeouts and no reboot; physical stability still needs a fresh check.
 - **Physical stability:** successful IDF initialization or a framebuffer BMP is not a panel test. Record a human observation and its duration; a short smoke check does not prove long-term stability.
 
 ## M1 verification and limits
@@ -160,23 +162,25 @@ The local, ignored evidence under `captures/` includes `m2-final-boot.raw`, `m2-
 
 ## M3 software build evidence and remaining hardware work
 
-The clean build used ScummVM `7d2709da5136866589f7602f5f5a7b17de03420e`, ESP-IDF 6.1.1, and the two unified patches documented above. `git apply --check` and application both succeeded on a fresh checkout, a repeat preparation passed reverse-check, and the checkout contained no demo game assets. The committed firmware build linked successfully; the manifest records its exact project revision and source-tree hash. The app binary is `0x39bd90` bytes; IDF reports the 11 MiB app partition has `0x764270` bytes (67%) free. Bootloader size is `0x50b0` bytes, leaving `0x2f50` bytes in its partition gap.
+The clean build used ScummVM `7d2709da5136866589f7602f5f5a7b17de03420e`, ESP-IDF 6.1.1, and the two unified patches documented above. `git apply --check` and application both succeeded on a fresh checkout, a repeat preparation passed reverse-check, and the checkout contained no demo game assets. The final-night app binary is `0x430bb0` bytes; its 11 MiB app partition has `0x6cf450` bytes (62%) free. Bootloader size is `0x50b0` bytes, leaving `0x2f50` bytes in its partition gap.
 
-Static IDF accounting reports 2,780,230 bytes of flash code, 908,000 bytes of flash data, 169,122/341,760 bytes of DIRAM used, and all 16,384 bytes of IRAM allocated (15,356 bytes text plus 1,028 bytes vectors). This is link-time usage only. No M3 runtime free-heap/PSRAM measurement, startup timing, stability run, physical SD enumeration, or game compatibility has been verified. In particular, the intro being visible and a reset/restart log are still M3 exit criteria, not completed results.
+The final 30-second boot log recorded 271,423 bytes free internal heap and 8,386,156 bytes free PSRAM at startup; after ScummVM backend initialization it recorded 94,335 bytes and 6,029,480 bytes respectively. It reports EOB1 target selection and an EOB data PAK open, but Greg still observed the `KYRA.DAT` missing/corrupted modal. The visible intro, restart demonstration, sustained operation, and final-candidate physical-panel stability are unverified.
 
 The build manifest reports `game_data_included: false`, the two per-file patch hashes, aggregate patch hash, image size, and image SHA-256. The merged image is 15,794,176 bytes (`0xf10000`); the generated LittleFS input directory contains only `kyra.dat`. No ScummVM sample game, user data, or SD content is copied into the repository or image.
+
+The final-night image SHA-256 is `29419e930dded0f07056932d66d6b2c262085fdfdbdbf1bab0e8066907105c2a`; its manifest source-tree SHA-256 is `6c6f339dbb14819ec92704fce4c0e5995494f5271d3c73fb107a778324cac986` and `game_data_included` is false. These identify the flashed, pre-commit tree; the manifest's `source_revision` is the prior commit because the M3 work was uncommitted at build time.
 
 ### Display flicker investigation
 
 Greg reported periodic flicker and horizontal shifts on the first M3 build, source revision `e08b76e57b4414d3efdbd505b864f2222b7d32c5`; M2 color bars had appeared stable. That M3 renderer updated the one PSRAM framebuffer while the RGB panel was scanning it. This makes tearing a plausible cause, but does not establish whether the panel also experienced DMA underruns. The observed `updateScreen` duration was about 109 ms, so the display update overlaps multiple refresh intervals.
 
-The current fix uses two PSRAM framebuffers, draws only into the inactive one, and waits for the RGB driver's frame-buffer-complete callback before reusing the prior frame. The timing and this change must still be verified on the physical panel; a framebuffer screenshot cannot establish panel stability. During retest, correlate any visible shift with SD scans, ScummVM rendering, serial/screenshot traffic, and flash activity, and inspect boot logs for `LCD underrun`. Do not claim the issue is resolved until Greg re-observes the panel on the final firmware.
+The current fix uses two PSRAM framebuffers, draws only into the inactive one, and waits for the RGB driver's frame-buffer-complete callback before reusing the prior frame. A timed-out swap retains both buffers, skips that update, logs the timeout, and recovers ownership only after a later callback; the final 30-second log recorded two recovered timeouts and no reset. This does not prove physical stability. An earlier brief check on a prior candidate reported no tearing; Greg must recheck the final image and correlate any shift with SD scans, ScummVM rendering, serial/screenshot traffic, and flash activity. Inspect logs for `LCD underrun`.
 
-After the final committed build, use only the host for USB operations. Probe the serial list first; the sole USB serial device observed in this run was `/dev/cu.usbserial-1120`, USB VID:PID `1A86:7523`. A read-only `python -m esptool --chip esp32s3 --port "$PORT" flash_id` identified ESP32-S3 revision v0.2 and 16 MB flash, then reset it. This is consistent with the previously identified Sunton, but the new M3 firmware has not yet been flashed. Flash only the dedicated board after confirming its identity, then collect a bounded boot log while resetting it:
+The M3 final-night flash used the dedicated Sunton at `/dev/cu.usbserial-1120` (USB VID:PID `1A86:7523`), after the read-only ESP32-S3 v0.2/16 MB flash-ID check. At 460800 baud, esptool wrote and verified the 15,794,176-byte image in 112.8 seconds (140.39 seconds total command time). A prior 921600-baud attempt was not reliable on this CH340C/Mac link; 460800 is the measured working rate. The monitor used 115200 baud, matching the firmware console. The successful final flash and boot capture are recorded in ignored `captures/m3-final-night.raw`; no sustained test or restart demonstration was done.
 
 ```sh
-python -m tools.host_device flash --port "$PORT" --confirm-layout-write
-python -m tools.host_device monitor --port "$PORT" --seconds 30 \
+ESPTOOL_BAUD=460800 python -m tools.host_device flash --port "$PORT" --confirm-layout-write
+python -m tools.host_device monitor --port "$PORT" --baud 115200 --seconds 30 \
   --reset --output captures/m3-boot.raw --manifest dist/esp-of-the-beholder-sunton.json
 ```
 

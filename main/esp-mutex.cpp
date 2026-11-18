@@ -23,12 +23,15 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 
+#include "esp_log.h"
 
 #define FORBIDDEN_SYMBOL_ALLOW_ALL
 
 #include "common/scummsys.h"
 
 #include "esp-mutex.h"
+
+static const char *TAG = "scummvm-mutex";
 
 class EspMutexInternal final : public Common::MutexInternal {
 public:
@@ -40,23 +43,35 @@ public:
 
 private:
 	SemaphoreHandle_t _mutex;
+	StaticSemaphore_t _mutexStorage;
 };
 
 
 EspMutexInternal::EspMutexInternal() {
-	_mutex=xSemaphoreCreateRecursiveMutex();
+	_mutex = xSemaphoreCreateRecursiveMutexStatic(&_mutexStorage);
+	if (!_mutex) {
+		ESP_LOGE(TAG, "cannot create static recursive mutex");
+	}
 }
 
 EspMutexInternal::~EspMutexInternal() {
-	vSemaphoreDelete(_mutex);
+	if (_mutex) {
+		vSemaphoreDelete(_mutex);
+	}
 }
 
 bool EspMutexInternal::lock() {
+	if (!_mutex) {
+		return false;
+	}
 	xSemaphoreTakeRecursive(_mutex, portMAX_DELAY);
 	return true;
 }
 
 bool EspMutexInternal::unlock() {
+	if (!_mutex) {
+		return false;
+	}
 	xSemaphoreGiveRecursive(_mutex);
 	return true;
 }

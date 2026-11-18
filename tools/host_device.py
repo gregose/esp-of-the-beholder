@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import os
 import secrets
 import subprocess
 import sys
@@ -155,6 +156,8 @@ def command_flash(args) -> None:
         "esp32s3",
         "--port",
         args.port,
+        "--baud",
+        str(args.baud),
         "write_flash",
         "0x0",
         str(image),
@@ -286,7 +289,12 @@ def command_protocol(args) -> None:
 
 def add_serial_options(parser) -> None:
     parser.add_argument("--port", required=True, help="host serial device, e.g. /dev/cu.usbmodem...")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument(
+        "--baud",
+        type=int,
+        default=os.environ.get("ESPTOOL_BAUD", "115200"),
+        help="serial baud rate (default: ESPTOOL_BAUD or 115200)",
+    )
 
 
 def main() -> None:

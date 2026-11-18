@@ -37,6 +37,10 @@ void app_main(void)
     ESP_LOGI(TAG, "touch initialization: %s", esp_err_to_name(err));
     err = sunton_sd_mount_readonly();
     ESP_LOGI(TAG, "read-only SD mount: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "ScummVM not started because the read-only game-data mount failed");
+        return;
+    }
     esp_vfs_littlefs_conf_t data_fs = {
         .base_path = "/scummvm-data",
         .partition_label = "scummdata",

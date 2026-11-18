@@ -159,10 +159,11 @@ static void scummvm_task(void *argument) {
 		"scummvm",
 		"--game=eob",
 		"--path=/sdcard/games",
+		"--extrapath=/scummvm-data",
 		"--auto-detect",
 		"--recursive",
 	};
-	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games");
+	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games; engine data=/scummvm-data");
 	ESP_LOGI(TAG, "before ScummVM free internal=%u psram=%u",
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));

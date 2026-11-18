@@ -12,6 +12,9 @@
 #include "backends/fs/fs-factory.h"
 
 class POSIXESPFilesystemFactory : public FilesystemFactory {
+public:
+	POSIXESPFilesystemFactory();
+
 protected:
 	AbstractFSNode *makeRootFileNode() const override;
 	AbstractFSNode *makeCurrentDirectoryFileNode() const override;

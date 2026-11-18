@@ -55,6 +55,7 @@ def flash_args(directory, target="esp32s3", digest=None):
         image=image,
         manifest=manifest_path,
         port="/dev/ttyTEST",
+        baud=460800,
     )
 
 
@@ -92,6 +93,8 @@ class HostFlashTests(unittest.TestCase):
                     "esp32s3",
                     "--port",
                     args.port,
+                    "--baud",
+                    str(args.baud),
                     "write_flash",
                     "0x0",
                     str(args.image.resolve()),
