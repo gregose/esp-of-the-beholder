@@ -32,11 +32,9 @@
 #include "device_input.h"
 #include "posixesp-fs-factory.h"
 #include "memory_diagnostics.h"
-#include "text_input.h"
 
 static const char *TAG = "scummvm";
 static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
-static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
 extern "C" OSystem *OSystem_esp32_create(void);
 
 class OSystem_esp32 final : public ModularMixerBackend,
@@ -81,32 +79,9 @@ public:
 		}
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
 		event.type = Common::EVENT_INVALID;
-		if (nextTextEvent(event)) return true;
 
 		device_input_event_t input;
 		while (device_poll_input(&input)) {
-			if (input.opcode == 0x21 && input.length == 3) {
-				uint16 code = input.payload[1] | (uint16)input.payload[2] << 8;
-				if (!code || code >= Common::KEYCODE_LAST) {
-					ESP_LOGE(TAG, "invalid injected keycode=%u", code);
-					continue;
-				}
-				uint16 ascii = code <= 127 ? code : 0;
-				if (code >= Common::KEYCODE_KP0 && code <= Common::KEYCODE_KP9)
-					ascii = '0' + code - Common::KEYCODE_KP0;
-				if (code == Common::KEYCODE_KP_ENTER) ascii = '\r';
-				event.type = input.payload[0] ? Common::EVENT_KEYDOWN : Common::EVENT_KEYUP;
-				event.kbd = Common::KeyState(static_cast<Common::KeyCode>(code), ascii);
-				return true;
-			}
-			if (input.opcode == 0x22) {
-				if (!text_input_start(&_textInput, input.payload, input.length)) {
-					ESP_LOGE(TAG, "cannot queue injected text");
-					continue;
-				}
-				if (nextTextEvent(event)) return true;
-				continue;
-			}
 			if (input.opcode != 0x20 || input.length != 5 || input.payload[0] > 2) {
 				continue;
 			}
@@ -187,27 +162,7 @@ protected:
 	}
 
 private:
-	bool nextTextEvent(Common::Event &event) {
-		uint16 character;
-		bool pressed;
-		if (!text_input_next(&_textInput, &character, &pressed)) return false;
-		uint16 code = character;
-		byte flags = 0;
-		if (character >= 'A' && character <= 'Z') {
-			code = character + ('a' - 'A');
-			flags = Common::KBD_SHIFT;
-		} else if (character == '~') {
-			code = Common::KEYCODE_TILDE;
-		} else if (character > 127) {
-			code = Common::KEYCODE_INVALID;
-		}
-		event.type = pressed ? Common::EVENT_KEYDOWN : Common::EVENT_KEYUP;
-		event.kbd = Common::KeyState(static_cast<Common::KeyCode>(code), character, flags);
-		return true;
-	}
-
 	Common::Point _mousePos;
-	text_input_t _textInput = {};
 };
 
 static void scummvm_task(void *argument) {
