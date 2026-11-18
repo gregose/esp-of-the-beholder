@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <stdbool.h>
+#include "protocol_frame.h"
+
+typedef struct {
+    uint16_t width;
+    uint16_t height;
+    const uint8_t *pixels;
+} protocol_screen_t;
+
+typedef struct {
+    void *context;
+    bool (*send)(void *context, const uint8_t *bytes, size_t length);
+    /* Input must be copied or consumed before returning true. */
+    bool (*input)(void *context, uint8_t opcode, const uint8_t *payload, size_t length);
+    /* A successful acquisition stays immutable until release_screen. */
+    bool (*acquire_screen)(void *context, protocol_screen_t *screen);
+    void (*release_screen)(void *context);
+    uint8_t output[PROTOCOL_MAX_PAYLOAD + PROTOCOL_FRAME_OVERHEAD];
+    uint8_t payload[PROTOCOL_MAX_PAYLOAD];
+} protocol_endpoint_t;
+
+/* Returns false if the transport fails; input/screen rejection sends an ERROR. */
+bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *frame);

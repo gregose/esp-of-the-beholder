@@ -14,7 +14,7 @@ static uint32_t read32(const uint8_t *bytes)
            ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
 }
 
-static uint32_t crc32(const uint8_t *data, size_t length)
+uint32_t protocol_crc32(const uint8_t *data, size_t length)
 {
     uint32_t crc = UINT32_MAX;
     for (size_t i = 0; i < length; ++i) {
@@ -54,7 +54,7 @@ protocol_result_t protocol_receive_byte(protocol_receiver_t *receiver, uint8_t b
     }
 
     size_t length = receiver->expected - PROTOCOL_FRAME_OVERHEAD;
-    uint32_t actual = crc32(receiver->bytes + 2, length + 6);
+    uint32_t actual = protocol_crc32(receiver->bytes + 2, length + 6);
     uint32_t received = read32(receiver->bytes + 8 + length);
     receiver->used = 0;
     receiver->expected = 0;
@@ -86,7 +86,7 @@ size_t protocol_encode(uint8_t *output, size_t capacity, uint8_t opcode,
     if (length) {
         memcpy(output + 8, payload, length);
     }
-    uint32_t checksum = crc32(output + 2, length + 6);
+    uint32_t checksum = protocol_crc32(output + 2, length + 6);
     for (unsigned i = 0; i < 4; ++i) {
         output[8 + length + i] = checksum >> (8 * i);
     }

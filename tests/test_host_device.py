@@ -11,7 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from tools.host_device import command_flash, command_monitor, read_frame
+from tools.host_device import command_flash, command_monitor, command_protocol, read_frame
+from tools.serial_protocol import OP_ACK, OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_END, encode_frame
 
 
 class FakeSerialPort:
@@ -149,6 +150,41 @@ class HostMonitorTests(unittest.TestCase):
         with patch("tools.host_device.time.monotonic", side_effect=[0.0, 2.0]):
             with self.assertRaisesRegex(TimeoutError, "timed out"):
                 read_frame(FakeSerialPort(), timeout=1.0)
+
+    def test_screenshot_records_elapsed_time(self):
+        class CapturePort(FakeSerialPort):
+            def __init__(self):
+                self.data = b"".join((
+                    encode_frame(OP_ACK, 7, b"\0"),
+                    encode_frame(OP_SCREENSHOT_BEGIN, 7, b"header"),
+                    encode_frame(OP_SCREENSHOT_END, 7),
+                ))
+
+            def read(self, size):
+                result, self.data = self.data[:size], self.data[size:]
+                return result
+
+            def write(self, data):
+                return len(data)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"target": "esp32s3"}), encoding="utf-8")
+            output = root / "capture.frames"
+            args = Namespace(command="screenshot", port="/dev/ttyTEST", baud=115200,
+                             output=output, manifest=manifest)
+            serial_module = SimpleNamespace(Serial=Mock(return_value=CapturePort()))
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.next_sequence", return_value=7
+            ), redirect_stdout(io.StringIO()):
+                command_protocol(args)
+            sidecar = json.loads(output.with_suffix(".frames.json").read_text(encoding="utf-8"))
+            self.assertGreaterEqual(sidecar["duration_seconds"], 0)
+            self.assertEqual(sidecar["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

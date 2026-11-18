@@ -193,6 +193,7 @@ def command_protocol(args) -> None:
     with serial.Serial(args.port, args.baud, timeout=0.25) as port:
         if args.command == "screenshot":
             sequence = next_sequence()
+            started = time.monotonic()
             port.write(encode_frame(OP_SCREENSHOT_REQUEST, sequence))
             port.flush()
             with output.open("wb") as capture:
@@ -222,6 +223,7 @@ def command_protocol(args) -> None:
                         "format": "raw-screenshot-protocol-frames",
                         "size_bytes": output.stat().st_size,
                         "sha256": sha256_file(output),
+                        "duration_seconds": time.monotonic() - started,
                     },
                     indent=2,
                     sort_keys=True,

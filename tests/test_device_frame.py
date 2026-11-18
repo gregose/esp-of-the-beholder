@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.serial_protocol import MAX_PAYLOAD, decode_frame, encode_frame
+from tools.serial_protocol import (
+    MAX_PAYLOAD, ScreenshotAssembler, decode_frame, encode_frame,
+    touch_payload, OP_ACK, OP_ERROR, OP_TOUCH, OP_KEY, OP_TEXT, OP_SCREENSHOT_REQUEST,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,6 +33,29 @@ class Frame(ctypes.Structure):
     ]
 
 
+class Screen(ctypes.Structure):
+    _fields_ = [
+        ("width", ctypes.c_uint16), ("height", ctypes.c_uint16),
+        ("pixels", ctypes.POINTER(ctypes.c_uint8)),
+    ]
+
+
+SEND = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t)
+INPUT = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint8,
+                         ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t)
+ACQUIRE = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.POINTER(Screen))
+RELEASE = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+
+
+class Endpoint(ctypes.Structure):
+    _fields_ = [
+        ("context", ctypes.c_void_p), ("send", SEND), ("input", INPUT),
+        ("acquire_screen", ACQUIRE), ("release_screen", RELEASE),
+        ("output", ctypes.c_uint8 * (MAX_PAYLOAD + 12)),
+        ("payload", ctypes.c_uint8 * MAX_PAYLOAD),
+    ]
+
+
 class DeviceFrameTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -38,7 +64,8 @@ class DeviceFrameTests(unittest.TestCase):
         subprocess.run(
             [
                 shutil.which("cc") or "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-shared", "-fPIC", str(ROOT / "main/protocol_frame.c"), "-o", str(library),
+                "-shared", "-fPIC", str(ROOT / "main/protocol_frame.c"),
+                str(ROOT / "main/protocol_endpoint.c"), "-o", str(library),
             ],
             check=True,
         )
@@ -52,6 +79,8 @@ class DeviceFrameTests(unittest.TestCase):
             ctypes.c_uint16, ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
         ]
         cls.lib.protocol_encode.restype = ctypes.c_size_t
+        cls.lib.protocol_handle.argtypes = [ctypes.POINTER(Endpoint), ctypes.POINTER(Frame)]
+        cls.lib.protocol_handle.restype = ctypes.c_bool
 
     @classmethod
     def tearDownClass(cls):
@@ -92,6 +121,61 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertEqual(decode_frame(bytes(output[:size])).payload, payload)
         self.assertEqual(self.receive(Receiver(), bytes(output[:size])), [(1, 0x91, 65535, payload)])
         self.assertEqual(self.lib.protocol_encode(output, len(output) - 1, 0x91, 1, source, len(payload)), 0)
+
+    def test_endpoint_validates_and_delivers_before_acknowledging(self):
+        events, replies = [], []
+        send = SEND(lambda _c, p, n: replies.append(decode_frame(bytes(p[:n]))) or True)
+        accept = INPUT(lambda _c, op, p, n: events.append((op, bytes(p[:n]))) or True)
+        endpoint = Endpoint(send=send, input=accept)
+
+        def dispatch(opcode, payload):
+            data = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
+            frame = Frame(opcode, 9, len(payload), data)
+            return self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(frame))
+
+        self.assertTrue(dispatch(OP_TOUCH, touch_payload(0, 799, 479)))
+        self.assertEqual(events, [(OP_TOUCH, touch_payload(0, 799, 479))])
+        self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ACK, b"\0"))
+        for opcode, payload in ((OP_KEY, b"\x02\x00\x00"), (OP_TEXT, b"\xc0\x80"),
+                                (OP_TEXT, b"\xed\xa0\x80"), (OP_TEXT, b"A\0")):
+            self.assertTrue(dispatch(opcode, payload))
+            self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x01"))
+        self.assertEqual(len(events), 1)
+        self.assertTrue(dispatch(OP_TEXT, "é".encode()))
+        self.assertEqual(events[-1], (OP_TEXT, "é".encode()))
+        reject = INPUT(lambda *_: False)
+        endpoint.input = reject
+        self.assertTrue(dispatch(OP_KEY, b"\x01\x41\x00"))
+        self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x02"))
+
+    def test_endpoint_screenshot_is_chunked_and_releases_on_transport_failure(self):
+        pixels = bytes(range(256)) * 10
+        source = (ctypes.c_uint8 * len(pixels)).from_buffer_copy(pixels)
+        replies, releases = [], []
+        send = SEND(lambda _c, p, n: replies.append(decode_frame(bytes(p[:n]))) or True)
+
+        @ACQUIRE
+        def acquire(_context, screen):
+            screen.contents.width = 80
+            screen.contents.height = 16
+            screen.contents.pixels = source
+            return True
+
+        release = RELEASE(lambda _c: releases.append(True))
+        endpoint = Endpoint(send=send, acquire_screen=acquire, release_screen=release)
+        request = Frame(OP_SCREENSHOT_REQUEST, 23, 0, None)
+        self.assertTrue(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(request)))
+        self.assertEqual(replies[0].opcode, OP_ACK)
+        assembler = ScreenshotAssembler()
+        result = None
+        for reply in replies[1:]:
+            result = assembler.accept(reply)
+        self.assertEqual(result, pixels)
+        self.assertEqual(len(releases), 1)
+        fail = SEND(lambda *_: False)
+        endpoint.send = fail
+        self.assertFalse(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(request)))
+        self.assertEqual(len(releases), 2)
 
 
 if __name__ == "__main__":

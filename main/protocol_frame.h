@@ -33,3 +33,4 @@ protocol_result_t protocol_receive_byte(protocol_receiver_t *receiver, uint8_t b
                                         protocol_frame_t *frame);
 size_t protocol_encode(uint8_t *output, size_t capacity, uint8_t opcode,
                        uint16_t sequence, const uint8_t *payload, size_t length);
+uint32_t protocol_crc32(const uint8_t *data, size_t length);
