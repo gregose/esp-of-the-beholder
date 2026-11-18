@@ -89,7 +89,7 @@ index 00000000..8c7f52af
 +set(ENGINES kyra)
 +
 +#Sub-engines (indicated by a dash in the ./configure help)
-+set(SUBENGINES)
++set(SUBENGINES eob)
 +
 +#Note you may need to delete the build/ directory to force a reconfigure after
 +#changing this.

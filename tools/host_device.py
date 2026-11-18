@@ -178,10 +178,18 @@ def command_monitor(args) -> None:
     }
     if args.manifest:
         metadata["build_manifest"] = json.loads(args.manifest.read_text(encoding="utf-8"))
+    metadata["reset_on_open"] = args.reset
     start = time.monotonic()
     count = 0
     try:
         with serial.Serial(args.port, args.baud, timeout=0.25) as port, output.open("wb") as capture:
+            if args.reset:
+                port.setDTR(False)
+                port.setRTS(False)
+                time.sleep(0.1)
+                port.setRTS(True)
+                time.sleep(0.1)
+                port.setRTS(False)
             while args.seconds <= 0 or time.monotonic() - start < args.seconds:
                 data = port.read(4096)
                 if data:
@@ -300,6 +308,11 @@ def main() -> None:
     add_serial_options(monitor)
     monitor.add_argument("--output", type=Path, required=True)
     monitor.add_argument("--seconds", type=float, default=0, help="0 captures until interrupted")
+    monitor.add_argument(
+        "--reset",
+        action="store_true",
+        help="request an RTS hard reset immediately before capturing",
+    )
     monitor.add_argument(
         "--manifest",
         type=Path,

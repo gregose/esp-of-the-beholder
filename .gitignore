@@ -2,6 +2,7 @@
 /managed_components/
 /dist/
 /captures/
+/local/
 /sdkconfig
 /sdkconfig.old
 __pycache__/

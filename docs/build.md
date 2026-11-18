@@ -2,9 +2,11 @@
 
 ## Pinned baseline
 
-`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD access, and serial-input/screenshot code. M3 now builds ScummVM with Kyra; the physical boot, game detection, intro, and restart loop are still pending verification.
+`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD access, and serial-input/screenshot code. M3 has booted ScummVM to its launcher, but EOB1 detection, intro visibility, and the restart demonstration remain open. Greg also reported flicker and horizontal shifting on the first M3 firmware; the display fix below still needs physical confirmation.
 
 The connected PCB is marked `ESP32-8048S050`; runtime probes confirmed 16 MB flash, 8 MiB octal PSRAM and a GT911 touch controller. The module suffix and the meaning of its `TF1 V1.2` marking are not confirmed. The default partition table is only a build baseline, not a product partition layout.
+
+For limited local detection troubleshooting, Greg may place a GOG copy under `local/games/`. `/local/` is git-ignored and excluded from the build-manifest source-tree hash; it is not a build input. Inspect only file names, sizes, and MD5s needed for detection. Never stage, commit, publish, upload, modify, or include these files in ScummVM source, build inputs, firmware, or CI. The original SD card remains read-only.
 
 ## 1. Prepare an isolated SBX
 
@@ -42,11 +44,11 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -v'
 ```
 
-`tools/build.sh` deletes and rebuilds `build/` and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py --build-dir build --image ... --source-revision "$REV" --output ...` to record the revision, source-tree hash, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in source or build inputs. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+`tools/build.sh` deletes and rebuilds `build/` and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py --build-dir build --image ... --source-revision "$REV" --output ...` to record the revision, source-tree hash, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
 
 `tools/build.sh` also chooses a ScummVM source-cache path keyed by the sorted patch-set SHA-256. `tools/prepare_scummvm.sh` clones the exact pinned tag when that path is absent, verifies the peeled commit and clean checkout, then runs `git apply --check` followed by `git apply` for every `patches/scummvm/*.patch`. A matching cached checkout is reused only when its patch hash matches and every patch passes reverse-check. Dirty checkouts, mismatched hashes, and patch failures stop the build; use a fresh path rather than accepting an already-patched variant. Git operations on the project worktree and commits remain on the host; the pinned dependency checkout is cloned/patched inside SBX. `tools/scummvm_patches.py` prints the aggregate and per-file hashes; the firmware manifest records both. The review rationale for each patch is in [patches/scummvm/README.md](../patches/scummvm/README.md).
 
-The patches add only the ESP32-S3 build integration and the ESP-only recursive detector path. The ScummVM source cache must not contain `backends/platform/esp32/flash_data/games/`; preparation refuses that path if it contains files. The app builds only Kyra, disables full-engine detection and the unused MT-32 emulator, and uses a null mixer. The startup scanner is restricted to Kyra EOB1 under `/sdcard/games`; the SD block device and ScummVM filesystem nodes refuse writes. The LittleFS image is created from `dists/engine-data/kyra.dat` alone. Never stage Greg's SD files in the worktree, ScummVM source, build inputs, firmware, or CI.
+The patches add only the ESP32-S3 build integration and the ESP-only recursive detector path. The ScummVM source cache must not contain `backends/platform/esp32/flash_data/games/`; preparation refuses that path if it contains files. The app builds only Kyra's EOB subengine, disables full-engine detection and the unused MT-32 emulator, and uses a null mixer. The startup scanner is restricted to Kyra EOB1 under `/sdcard/games`; the SD block device and ScummVM filesystem nodes refuse writes. The LittleFS image is created from `dists/engine-data/kyra.dat` alone. Never stage or commit game files, including the optional `local/games/` inspection copy; never copy them into ScummVM source, build inputs, firmware, or CI.
 
 All builds, tests, and screenshot decoding/conversion run in SBX. For a raw screenshot-frame capture shared in the worktree:
 
@@ -90,11 +92,11 @@ All host commands require `--port`; `--baud` defaults to 115200. `flash` accepts
 Capture a bounded boot/runtime log. The optional manifest must identify firmware independently known to be installed, not merely the latest build. The output is raw UART plus a `.json` timestamp, count and SHA-256 sidecar; no manifest is recorded if omitted.
 
 ```sh
-python -m tools.host_device monitor --port "$PORT" --seconds 15 \
+python -m tools.host_device monitor --port "$PORT" --seconds 15 --reset \
   --output captures/boot.raw --manifest dist/esp-of-the-beholder-sunton.json
 ```
 
-If reset output is missed, reset the board while the monitor is open. `--seconds 0` captures until interrupted. Only one program can own the serial port at a time; stop the monitor before issuing other commands. Inspect captured data in SBX, for example:
+The optional `--reset` holds DTR at the run-mode level and pulses RTS using esptool's hard-reset sequence immediately before capture, so startup logs are not missed; the sidecar records whether it was requested. `--seconds 0` captures until interrupted. Only one program can own the serial port at a time; stop the monitor before issuing other commands. Inspect captured data in SBX, for example:
 
 ```sh
 sbx exec -w "$PWD" "$SBX" bash -lc \
@@ -164,12 +166,18 @@ Static IDF accounting reports 2,780,230 bytes of flash code, 908,000 bytes of fl
 
 The build manifest reports `game_data_included: false`, the two per-file patch hashes, aggregate patch hash, image size, and image SHA-256. The merged image is 15,794,176 bytes (`0xf10000`); the generated LittleFS input directory contains only `kyra.dat`. No ScummVM sample game, user data, or SD content is copied into the repository or image.
 
+### Display flicker investigation
+
+Greg reported periodic flicker and horizontal shifts on the first M3 build, source revision `e08b76e57b4414d3efdbd505b864f2222b7d32c5`; M2 color bars had appeared stable. That M3 renderer updated the one PSRAM framebuffer while the RGB panel was scanning it. This makes tearing a plausible cause, but does not establish whether the panel also experienced DMA underruns. The observed `updateScreen` duration was about 109 ms, so the display update overlaps multiple refresh intervals.
+
+The current fix uses two PSRAM framebuffers, draws only into the inactive one, and waits for the RGB driver's frame-buffer-complete callback before reusing the prior frame. The timing and this change must still be verified on the physical panel; a framebuffer screenshot cannot establish panel stability. During retest, correlate any visible shift with SD scans, ScummVM rendering, serial/screenshot traffic, and flash activity, and inspect boot logs for `LCD underrun`. Do not claim the issue is resolved until Greg re-observes the panel on the final firmware.
+
 After the final committed build, use only the host for USB operations. Probe the serial list first; the sole USB serial device observed in this run was `/dev/cu.usbserial-1120`, USB VID:PID `1A86:7523`. A read-only `python -m esptool --chip esp32s3 --port "$PORT" flash_id` identified ESP32-S3 revision v0.2 and 16 MB flash, then reset it. This is consistent with the previously identified Sunton, but the new M3 firmware has not yet been flashed. Flash only the dedicated board after confirming its identity, then collect a bounded boot log while resetting it:
 
 ```sh
 python -m tools.host_device flash --port "$PORT" --confirm-layout-write
 python -m tools.host_device monitor --port "$PORT" --seconds 30 \
-  --output captures/m3-boot.raw --manifest dist/esp-of-the-beholder-sunton.json
+  --reset --output captures/m3-boot.raw --manifest dist/esp-of-the-beholder-sunton.json
 ```
 
 In SBX, inspect startup, read-only SD scan, ScummVM detection/return, and heap/PSRAM logs; reproduce the static size and data-input checks with:
@@ -185,7 +193,7 @@ For the restart demonstration, capture another bounded log and reset the same bo
 
 ```sh
 python -m tools.host_device monitor --port "$PORT" --seconds 30 \
-  --output captures/m3-restart.raw --manifest dist/esp-of-the-beholder-sunton.json
+  --reset --output captures/m3-restart.raw --manifest dist/esp-of-the-beholder-sunton.json
 ```
 
 If `/sdcard/games` is readable but EOB1 is not detected, stop before changing the mount or copying files; ask Greg for the exact DOS edition/language and inspect only the card in place. Do not format, write, or copy SD contents. A successful build, manifest, or directory listing is not evidence that the game intro appears.

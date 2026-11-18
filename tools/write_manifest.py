@@ -17,7 +17,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_PATH = ROOT / "config" / "toolchain.lock.json"
-EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "build", "dist", "captures"}
+EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "build", "dist", "captures", "local"}
 
 
 def flash_offsets(flash_args: Path) -> list[dict[str, str]]:

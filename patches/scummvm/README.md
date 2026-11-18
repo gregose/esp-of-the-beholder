@@ -7,9 +7,10 @@ Patch-file hashes identify the patched source cache and are recorded in the
 firmware manifest.
 
 - `0001-esp32-kyra-build.patch` adds the ESP32-S3 configure tuple and IDF
-  component build needed by the Sunton app. It enables only Kyra, disables
-  full-engine detection and the unused MT-32 emulator, and supplies the POSIX
-  filesystem and null-mixer implementation files required by this backend.
+  component build needed by the Sunton app. It enables Kyra's EOB subengine
+  only, disables full-engine detection and the unused MT-32 emulator, and
+  supplies the POSIX filesystem and null-mixer implementation files required
+  by this backend.
 - `0002-esp32-recursive-autodetect.patch` allows recursive auto-detection only
   for ESP builds. The launcher restricts that scan to Kyra EOB1 on the
   read-only SD mount; other ScummVM targets retain their existing behavior.
