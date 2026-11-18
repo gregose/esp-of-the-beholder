@@ -42,6 +42,7 @@ class BuildToolTests(unittest.TestCase):
             [
                 "patches/scummvm/0001-esp32-kyra-build.patch",
                 "patches/scummvm/0002-esp32-recursive-autodetect.patch",
+                "patches/scummvm/0003-kyra-text-input-order.patch",
             ],
         )
         for entry in manifest["files"]:
