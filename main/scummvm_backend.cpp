@@ -142,11 +142,11 @@ public:
 
 protected:
 	Common::Path getDefaultConfigFileName() override {
-		return "/sdcard/scummvm.ini";
+		return "/scummvm-data/scummvm.ini";
 	}
 
 	Common::Path getDefaultLogFileName() override {
-		return "/sdcard/scummvm.log";
+		return "/scummvm-data/scummvm.log";
 	}
 
 private:

@@ -68,7 +68,9 @@ esp_err_t sunton_display_init(void)
     }
     if ((err = esp_lcd_panel_reset(panel)) != ESP_OK ||
         (err = esp_lcd_panel_init(panel)) != ESP_OK ||
-        (err = esp_lcd_rgb_panel_get_frame_buffer(panel, 2, (void **)framebuffers)) != ESP_OK) {
+        (err = esp_lcd_rgb_panel_get_frame_buffer(panel, 2,
+                                                   (void **)&framebuffers[0],
+                                                   (void **)&framebuffers[1])) != ESP_OK) {
         return err;
     }
     static const uint16_t colors[] = {0xffff, 0xffe0, 0x07ff, 0x07e0, 0xf81f, 0xf800, 0x001f, 0};

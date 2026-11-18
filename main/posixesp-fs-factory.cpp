@@ -107,5 +107,9 @@ AbstractFSNode *POSIXESPFilesystemFactory::makeCurrentDirectoryFileNode() const 
 
 AbstractFSNode *POSIXESPFilesystemFactory::makeFileNodePath(const Common::String &path) const {
 	assert(!path.empty());
-	return new ReadOnlyPOSIXFilesystemNode(path);
+	Common::String normalized = Common::normalizePath(path, '/');
+	if (normalized == "/scummvm-data" || normalized.hasPrefix("/scummvm-data/")) {
+		return new POSIXFilesystemNode(normalized);
+	}
+	return new ReadOnlyPOSIXFilesystemNode(normalized);
 }
