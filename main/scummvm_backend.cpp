@@ -157,8 +157,7 @@ static void scummvm_task(void *argument) {
 	(void)argument;
 	const char *argv[] = {
 		"scummvm",
-		"--engineid=kyra",
-		"--gameid=eob",
+		"--game=eob",
 		"--path=/sdcard/games",
 		"--auto-detect",
 		"--recursive",
