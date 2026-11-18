@@ -221,8 +221,10 @@ public:
 	Common::SeekableReadStream *createReadStream() override {
 		Common::String path = getPath();
 		static bool kyraDiagnosticDone = false;
-		const bool kyra = !kyraDiagnosticDone && path.hasSuffixIgnoreCase("/kyra.dat");
+		const bool kyraFile = path.hasSuffixIgnoreCase("/kyra.dat");
+		const bool kyra = !kyraDiagnosticDone && kyraFile;
 		const bool pak = path.hasSuffixIgnoreCase("/EOBDATA3.PAK");
+		if (kyraFile) vTaskDelay(1);
 		if (kyra) memory_checkpoint("kyra-before-open");
 		if (pak) memory_checkpoint("eobpak-before-open");
 		int fd = ::open(path.c_str(), O_RDONLY);

@@ -24,8 +24,8 @@ The receiver reads by declared length, then verifies CRC. The host decoder can s
 |---|---|---|
 | `0x10 SCREENSHOT_REQUEST` | host → device | empty |
 | `0x20 TOUCH` | host → device | `<BHH>`: action, x, y. Action `0` down, `1` move, `2` up; coordinates are 0–799, 0–479 in Sunton screen space. |
-| `0x21 KEY` | host → device | `<BH>`: pressed (`0`/`1`), numeric keycode |
-| `0x22 TEXT` | host → device | 1–256 UTF-8 bytes, no NUL |
+| `0x21 KEY` | host → device | `<BH>`: pressed (`0`/`1`), pinned ScummVM `Common::KeyCode` value (1–356). Enter is 13, Backspace 8, Escape 27; letter keycodes use lowercase ASCII. |
+| `0x22 TEXT` | host → device | 1–256 UTF-8 bytes in the Basic Multilingual Plane; supported controls are Backspace, Tab, LF, CR and Escape. Other controls and supplementary characters are rejected. |
 | `0x80 ACK` | device → host | status byte; `0` means accepted |
 | `0x81 ERROR` | device → host | error code/detail; sequence echoes the request |
 | `0x90 SCREENSHOT_BEGIN` | device → host | `<HHBII>`: width, height, pixel format (`1` = RGB565 little-endian), total byte count, image CRC32 |
@@ -37,3 +37,5 @@ Screenshot dimensions must be nonzero and at most 800×480; total size must equa
 Human-readable boot/runtime logs may share the UART. Host monitor captures the raw byte stream; the SBX decoder extracts complete frames and ignores log bytes. M1 intentionally uses uncompressed RGB565 and bounded chunks to avoid extra dependencies. M2 measured complete 800×480 RGB565 captures at 68.060 and 68.040 seconds at 115200 baud; the payload's 8N1 wire-time lower bound is 66.7 seconds. Keep compression and alternate capture formats deferred until separately scheduled.
 
 The current endpoint returns one-byte error codes `1` for invalid payload, `2` when the screen or input consumer is unavailable, and `3` for an unsupported opcode. Input is acknowledged only after it is accepted into the device input queue. A screenshot freezes the framebuffer and serial log output for the transfer; the device emits its elapsed time and before/after free-heap figures after the end frame.
+
+The ScummVM backend emits KEY down/up events with an ASCII value for ASCII keycodes (and keypad digits/Enter); other keys have ASCII zero. TEXT expands into ordered down/up pairs, with uppercase ASCII mapped to lowercase keycodes plus Shift and the original character in the ASCII field. LF becomes Enter. Non-ASCII BMP characters are passed in the 16-bit character field with an invalid physical keycode; individual games may not support them. ACK confirms queueing, not that the game accepted or displayed the input.

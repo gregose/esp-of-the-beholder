@@ -39,7 +39,8 @@ static bool valid_utf8(const uint8_t *p, size_t length)
 {
     for (size_t i = 0; i < length;) {
         uint8_t lead = p[i++];
-        if (lead == 0) {
+        if ((lead < 0x20 && lead != 8 && lead != 9 && lead != 10 &&
+             lead != 13 && lead != 27) || lead == 0x7f) {
             return false;
         }
         if (lead < 0x80) {
@@ -52,8 +53,6 @@ static bool valid_utf8(const uint8_t *p, size_t length)
             count = 1; code = lead & 0x1f; minimum = 0x80;
         } else if (lead >= 0xe0 && lead <= 0xef) {
             count = 2; code = lead & 0x0f; minimum = 0x800;
-        } else if (lead >= 0xf0 && lead <= 0xf4) {
-            count = 3; code = lead & 0x07; minimum = 0x10000;
         } else {
             return false;
         }
@@ -67,7 +66,7 @@ static bool valid_utf8(const uint8_t *p, size_t length)
             }
             code = (code << 6) | (next & 0x3f);
         }
-        if (code < minimum || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+        if (code < minimum || (code >= 0xd800 && code <= 0xdfff)) {
             return false;
         }
     }
@@ -130,7 +129,8 @@ bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *fram
             return error(endpoint, frame->sequence, INVALID);
         }
     } else if (frame->opcode == KEY) {
-        if (n != 3 || p[0] > 1) {
+        if (n != 3 || p[0] > 1 || (p[1] == 0 && p[2] == 0) ||
+            ((unsigned)p[1] | (unsigned)p[2] << 8) >= 357) {
             return error(endpoint, frame->sequence, INVALID);
         }
     } else if (frame->opcode == TEXT) {

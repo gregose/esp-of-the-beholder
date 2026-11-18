@@ -33,6 +33,14 @@ class Frame(ctypes.Structure):
     ]
 
 
+class TextInput(ctypes.Structure):
+    _fields_ = [
+        ("bytes", ctypes.c_uint8 * 256), ("length", ctypes.c_size_t),
+        ("offset", ctypes.c_size_t), ("current", ctypes.c_uint16),
+        ("release_pending", ctypes.c_bool),
+    ]
+
+
 class Screen(ctypes.Structure):
     _fields_ = [
         ("width", ctypes.c_uint16), ("height", ctypes.c_uint16),
@@ -65,7 +73,8 @@ class DeviceFrameTests(unittest.TestCase):
             [
                 shutil.which("cc") or "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-shared", "-fPIC", str(ROOT / "main/protocol_frame.c"),
-                str(ROOT / "main/protocol_endpoint.c"), "-o", str(library),
+                str(ROOT / "main/protocol_endpoint.c"), str(ROOT / "main/text_input.c"),
+                "-o", str(library),
             ],
             check=True,
         )
@@ -81,6 +90,11 @@ class DeviceFrameTests(unittest.TestCase):
         cls.lib.protocol_encode.restype = ctypes.c_size_t
         cls.lib.protocol_handle.argtypes = [ctypes.POINTER(Endpoint), ctypes.POINTER(Frame)]
         cls.lib.protocol_handle.restype = ctypes.c_bool
+        cls.lib.text_input_start.argtypes = [ctypes.POINTER(TextInput), ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t]
+        cls.lib.text_input_start.restype = ctypes.c_bool
+        cls.lib.text_input_next.argtypes = [ctypes.POINTER(TextInput), ctypes.POINTER(ctypes.c_uint16),
+                                           ctypes.POINTER(ctypes.c_bool)]
+        cls.lib.text_input_next.restype = ctypes.c_bool
 
     @classmethod
     def tearDownClass(cls):
@@ -136,8 +150,9 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertTrue(dispatch(OP_TOUCH, touch_payload(0, 799, 479)))
         self.assertEqual(events, [(OP_TOUCH, touch_payload(0, 799, 479))])
         self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ACK, b"\0"))
-        for opcode, payload in ((OP_KEY, b"\x02\x00\x00"), (OP_TEXT, b"\xc0\x80"),
-                                (OP_TEXT, b"\xed\xa0\x80"), (OP_TEXT, b"A\0")):
+        for opcode, payload in ((OP_KEY, b"\x02\x00\x00"), (OP_KEY, b"\x01\x65\x01"),
+                                (OP_TEXT, b"\xc0\x80"), (OP_TEXT, b"\xed\xa0\x80"),
+                                (OP_TEXT, b"A\0"), (OP_TEXT, "😀".encode())):
             self.assertTrue(dispatch(opcode, payload))
             self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x01"))
         self.assertEqual(len(events), 1)
@@ -147,6 +162,20 @@ class DeviceFrameTests(unittest.TestCase):
         endpoint.input = reject
         self.assertTrue(dispatch(OP_KEY, b"\x01\x41\x00"))
         self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x02"))
+
+    def test_text_expands_into_ordered_key_pairs(self):
+        state = TextInput()
+        data = "Aé\n".encode()
+        source = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
+        self.assertTrue(self.lib.text_input_start(ctypes.byref(state), source, len(data)))
+        self.assertFalse(self.lib.text_input_start(ctypes.byref(state), source, len(data)))
+        events = []
+        character, pressed = ctypes.c_uint16(), ctypes.c_bool()
+        while self.lib.text_input_next(ctypes.byref(state), ctypes.byref(character), ctypes.byref(pressed)):
+            events.append((character.value, pressed.value))
+        self.assertEqual(events, [(65, True), (65, False), (233, True), (233, False),
+                                  (13, True), (13, False)])
+        self.assertTrue(self.lib.text_input_start(ctypes.byref(state), source, len(data)))
 
     def test_endpoint_screenshot_is_chunked_and_releases_on_transport_failure(self):
         pixels = bytes(range(256)) * 10
