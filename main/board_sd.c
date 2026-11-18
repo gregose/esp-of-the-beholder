@@ -9,6 +9,9 @@
 #include "ff.h"
 #include "sdmmc_cmd.h"
 
+#include <errno.h>
+#include <sys/stat.h>
+
 static const char *TAG = "sunton-sd";
 static sdmmc_card_t card;
 static FATFS *filesystem;
@@ -108,6 +111,12 @@ esp_err_t sunton_sd_mount_readonly(void)
             f_closedir(&directory);
             if (result == FR_OK) {
                 ESP_LOGI(TAG, "read-only SD mounted at /sdcard; games entries=%u", entries);
+                struct stat posix_info;
+                errno = 0;
+                int posix_result = stat("/sdcard/games", &posix_info);
+                ESP_LOGI(TAG, "POSIX games path: stat=%d errno=%d directory=%d",
+                         posix_result, errno,
+                         posix_result == 0 && S_ISDIR(posix_info.st_mode));
             }
         }
     }

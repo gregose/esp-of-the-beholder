@@ -17,9 +17,15 @@
 #include "backends/fs/posix/posix-fs.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <sys/stat.h>
+#include <string.h>
+
+#include "esp_log.h"
 
 namespace {
+
+static const char *TAG = "scummvm-fs";
 
 class ReadOnlyPOSIXFilesystemNode : public POSIXFilesystemNode {
 public:
@@ -35,8 +41,15 @@ public:
 	}
 
 	bool exists() const override {
+		Common::String path = getPath();
 		struct stat info;
-		return stat(getPath().c_str(), &info) == 0;
+		errno = 0;
+		int result = stat(path.c_str(), &info);
+		if (strcmp(path.c_str(), "/sdcard/games") == 0) {
+			ESP_LOGI(TAG, "game root exists check: stat=%d errno=%d directory=%d",
+			         result, errno, result == 0 && S_ISDIR(info.st_mode));
+		}
+		return result == 0;
 	}
 
 	bool isReadable() const override {
