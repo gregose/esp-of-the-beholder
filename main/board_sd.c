@@ -5,11 +5,13 @@
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
 #include "esp_log.h"
+#include "esp_vfs_fat.h"
 #include "ff.h"
 #include "sdmmc_cmd.h"
 
 static const char *TAG = "sunton-sd";
 static sdmmc_card_t card;
+static FATFS *filesystem;
 
 static DSTATUS readonly_status(BYTE drive)
 {
@@ -44,7 +46,7 @@ static DRESULT readonly_ioctl(BYTE drive, BYTE command, void *data)
     }
 }
 
-esp_err_t sunton_sd_smoke(void)
+esp_err_t sunton_sd_mount_readonly(void)
 {
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     spi_bus_config_t bus = {
@@ -78,12 +80,20 @@ esp_err_t sunton_sd_smoke(void)
         .write = readonly_write, .ioctl = readonly_ioctl,
     };
     ff_diskio_register(drive, &readonly_driver);
-    char root[] = "0:";
-    root[0] = '0' + drive;
+    char fat_drive[] = "0:";
+    fat_drive[0] = '0' + drive;
+    const esp_vfs_fat_conf_t vfs_config = {
+        .base_path = "/sdcard",
+        .fat_drive = fat_drive,
+        .max_files = 16,
+    };
+    if ((err = esp_vfs_fat_register_cfg(&vfs_config, &filesystem)) != ESP_OK) {
+        ff_diskio_unregister(drive);
+        return err;
+    }
     char games[] = "0:/games";
-    games[0] = root[0];
-    FATFS fs = {0};
-    FRESULT result = f_mount(&fs, root, 1);
+    games[0] = fat_drive[0];
+    FRESULT result = f_mount(filesystem, fat_drive, 1);
     if (result == FR_OK) {
         FF_DIR directory;
         result = f_opendir(&directory, games);
@@ -92,17 +102,21 @@ esp_err_t sunton_sd_smoke(void)
             FILINFO info;
             while ((result = f_readdir(&directory, &info)) == FR_OK && info.fname[0]) {
                 ++entries;
+                ESP_LOGI(TAG, "games entry: %s%s", info.fname,
+                         (info.fattrib & AM_DIR) ? "/" : "");
             }
             f_closedir(&directory);
             if (result == FR_OK) {
-                ESP_LOGI(TAG, "read-only games directory: %u entries", entries);
+                ESP_LOGI(TAG, "read-only SD mounted at /sdcard; games entries=%u", entries);
             }
         }
     }
-    f_mount(NULL, root, 0);
-    ff_diskio_unregister(drive);
     if (result != FR_OK) {
         ESP_LOGE(TAG, "read-only SD filesystem check failed: FatFS result %d", result);
+        f_mount(NULL, fat_drive, 0);
+        esp_vfs_fat_unregister_path("/sdcard");
+        filesystem = NULL;
+        ff_diskio_unregister(drive);
         return ESP_FAIL;
     }
     return ESP_OK;

@@ -17,12 +17,6 @@
 #include "protocol_endpoint.h"
 
 static const char *TAG = "device";
-typedef struct {
-    uint8_t opcode;
-    uint16_t length;
-    bool physical;
-    uint8_t payload[256];
-} input_event_t;
 
 static QueueHandle_t input_queue;
 static SemaphoreHandle_t serial_lock;
@@ -32,12 +26,29 @@ static size_t capture_psram_before;
 
 bool device_submit_input(uint8_t opcode, const uint8_t *payload, size_t length, bool physical)
 {
-    if (!input_queue || length > sizeof(((input_event_t *)0)->payload)) {
+    if (!input_queue || length > sizeof(((device_input_event_t *)0)->payload)) {
         return false;
     }
-    input_event_t event = {.opcode = opcode, .length = length, .physical = physical};
+    device_input_event_t event = {.opcode = opcode, .length = length, .physical = physical};
     memcpy(event.payload, payload, length);
     return xQueueSend(input_queue, &event, pdMS_TO_TICKS(100)) == pdTRUE;
+}
+
+bool device_poll_input(device_input_event_t *event)
+{
+    if (!input_queue || !event || xQueueReceive(input_queue, event, 0) != pdTRUE) {
+        return false;
+    }
+    if (event->opcode == 0x20 && event->length == 5) {
+        unsigned x = event->payload[1] | (unsigned)event->payload[2] << 8;
+        unsigned y = event->payload[3] | (unsigned)event->payload[4] << 8;
+        ESP_LOGI(TAG, "input source=%s touch action=%u x=%u y=%u",
+                 event->physical ? "physical" : "injected", event->payload[0], x, y);
+    } else {
+        ESP_LOGI(TAG, "input source=%s opcode=0x%02x bytes=%u",
+                 event->physical ? "physical" : "injected", event->opcode, event->length);
+    }
+    return true;
 }
 
 static int locked_log(const char *format, va_list args)
@@ -88,26 +99,6 @@ static void release(void *context)
     xSemaphoreGiveRecursive(serial_lock);
 }
 
-static void input_task(void *arg)
-{
-    (void)arg;
-    input_event_t event;
-    for (;;) {
-        if (xQueueReceive(input_queue, &event, portMAX_DELAY) == pdTRUE) {
-            sunton_input_visualize(event.opcode, event.payload, event.length);
-            if (event.opcode == 0x20 && event.length == 5) {
-                unsigned x = event.payload[1] | (unsigned)event.payload[2] << 8;
-                unsigned y = event.payload[3] | (unsigned)event.payload[4] << 8;
-                ESP_LOGI(TAG, "input source=%s touch action=%u x=%u y=%u",
-                         event.physical ? "physical" : "injected", event.payload[0], x, y);
-            } else {
-                ESP_LOGI(TAG, "input source=%s opcode=0x%02x bytes=%u",
-                         event.physical ? "physical" : "injected", event.opcode, event.length);
-            }
-        }
-    }
-}
-
 static void serial_task(void *arg)
 {
     (void)arg;
@@ -145,7 +136,7 @@ static void serial_task(void *arg)
 bool device_start(void)
 {
     serial_lock = xSemaphoreCreateRecursiveMutex();
-    input_queue = xQueueCreate(16, sizeof(input_event_t));
+    input_queue = xQueueCreate(16, sizeof(device_input_event_t));
     if (!serial_lock || !input_queue) {
         return false;
     }
@@ -155,8 +146,7 @@ bool device_start(void)
         ESP_LOGE(TAG, "UART initialization failed: %s", esp_err_to_name(err));
         return false;
     }
-    if (xTaskCreate(input_task, "input", 4096, NULL, 5, NULL) != pdPASS ||
-        xTaskCreate(serial_task, "serial", 6144, NULL, 5, NULL) != pdPASS) {
+    if (xTaskCreate(serial_task, "serial", 6144, NULL, 5, NULL) != pdPASS) {
         ESP_LOGE(TAG, "task creation failed");
         return false;
     }

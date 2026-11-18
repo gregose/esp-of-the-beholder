@@ -19,6 +19,12 @@ if [[ "$idf_version" != "ESP-IDF v6.1.1" ]]; then
     exit 2
 fi
 
+scummvm_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["scummvm"]["tag"])' config/toolchain.lock.json)"
+patch_hash="$(python3 tools/scummvm_patches.py --hash-only)"
+SCUMMVM_DIR="${SCUMMVM_DIR:-$HOME/src/scummvm-${scummvm_tag}-${patch_hash}}"
+export SCUMMVM_DIR
+bash tools/prepare_scummvm.sh
+
 mkdir -p dist
 rm -f -- dist/esp-of-the-beholder-sunton.bin dist/esp-of-the-beholder-sunton.json
 if [[ -d build ]]; then

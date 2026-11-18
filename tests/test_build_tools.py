@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 from argparse import Namespace
 
 from tools.host_device import command_flash
+from tools.scummvm_patches import patch_manifest
 from tools.write_manifest import flash_offsets
 
 
@@ -31,6 +33,23 @@ class BuildToolTests(unittest.TestCase):
         args = Namespace(confirm_layout_write=False)
         with self.assertRaisesRegex(RuntimeError, "user approves"):
             command_flash(args)
+
+    def test_scummvm_patch_manifest_records_each_patch_hash(self):
+        manifest = patch_manifest()
+        self.assertEqual(
+            [entry["file"] for entry in manifest["files"]],
+            [
+                "patches/scummvm/0001-esp32-kyra-build.patch",
+                "patches/scummvm/0002-esp32-recursive-autodetect.patch",
+            ],
+        )
+        for entry in manifest["files"]:
+            patch_path = Path(__file__).resolve().parents[1] / entry["file"]
+            self.assertEqual(
+                hashlib.sha256(patch_path.read_bytes()).hexdigest(),
+                entry["sha256"],
+            )
+        self.assertEqual(len(manifest["sha256"]), 64)
 
 
 if __name__ == "__main__":

@@ -78,6 +78,20 @@ void sunton_screen_release(void)
     xSemaphoreGive(screen_lock);
 }
 
+esp_err_t sunton_screen_present(const uint16_t *pixels)
+{
+    if (!pixels || !display_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    memcpy(framebuffer, pixels, WIDTH * HEIGHT * sizeof(*pixels));
+    esp_err_t err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffer);
+    xSemaphoreGive(screen_lock);
+    return err;
+}
+
 void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length)
 {
     if (!display_ready || xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
