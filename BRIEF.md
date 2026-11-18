@@ -56,7 +56,7 @@ These are requirements. Ask Greg before departing from any of them.
 - **No upstream contributions.** ScummVM's `AI-GUIDELINES.md` forbids AI-authored code and requires human-written PRs and commits. Never open issues or PRs, or post, on the trackers or forums of ScummVM, Espressif's port, tab5adv, scummvm-tdeck or ThirdEye. Note anything worth upstreaming in `docs/decisions.md`; Greg decides and does it himself.
 - **Keep engine changes minimal and visible.** Prefer backend-side solutions. Any change to ScummVM's engine code should be easy to find and explain.
 - **Never** ask for or use Greg's personal browser sessions or credentials; use public sources, or ask him to paste content.
-- **Playtests are Greg's.** Ask before anything destructive on his hardware (erasing flash, changing partition layouts on a board that has data he cares about).
+- **Playtests are Greg's.** Greg has authorized flash erasure and partition/layout writes on the identified dedicated Sunton development board without repeated approval. Ask before destructive writes to other devices. This does not authorize formatting or deleting an SD card or game files.
 - **Ask Greg before** changing the hardware targets, the license, or adding large dependencies.
 
 ## 4. Hardware

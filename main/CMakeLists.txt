@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-idf_component_register(SRCS "main.c" INCLUDE_DIRS ".")
+idf_component_register(SRCS "main.c" "protocol_frame.c" INCLUDE_DIRS ".")
 
 string(LENGTH "${PROJECT_SOURCE_REV}" PROJECT_SOURCE_REV_LENGTH)
 if(NOT PROJECT_SOURCE_REV MATCHES "^[0-9a-f]+$"

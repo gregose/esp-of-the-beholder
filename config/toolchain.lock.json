@@ -10,6 +10,6 @@
     "tag": "v2026.4.0"
   },
   "flash_size": "16MB",
-  "flash_size_verified_on_device": false,
+  "flash_size_verified_on_device": true,
   "target": "esp32s3"
 }

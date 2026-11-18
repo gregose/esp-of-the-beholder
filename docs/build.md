@@ -49,7 +49,7 @@ python -m tools.host_device flash --port /dev/cu.usbmodem... \
   --confirm-layout-write
 ```
 
-**Do not run it without explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. The M1 smoke test wrote this image after approval without a full-chip erase; the M1 partition table was written and may replace the prior layout. Do not erase flash or change the device partition layout without asking.
+It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. Greg has authorized these writes, full erasure, and partition changes on his dedicated Sunton development board without repeated approval. Confirm its identity first if ambiguous; obtain appropriate approval before destructive writes to other devices. This authorization does not cover formatting or deleting an SD card or game files. The explicit command-line confirmation remains a safeguard against accidental layout writes.
 
 For M2, request a raw screenshot capture on the host and decode it in SBX:
 

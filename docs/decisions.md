@@ -13,10 +13,9 @@ Record decisions that change implementation scope or constraints here. Recommend
 
 ### D-002 — Flashing and serial access
 
-- **Status:** Open; host-only tooling is prepared, but no hardware access or flash authorization is implied.
-- **Question:** Which host flashing approach should the project use? Is an RFC2217 serial bridge from SBX acceptable?
-- **Recommendation:** Start with a host-side script that flashes the merged image and captures serial logs to the shared worktree. Do not expose the serial device over RFC2217 unless Greg explicitly approves it and the network binding is narrow. Browser flashing remains an alternative if host tooling proves cumbersome.
-- **Constraint:** Never flash or change partitions destructively without asking first.
+- **Status:** Host-only flash and serial tooling verified on the dedicated development board. RFC2217 remains unapproved.
+- **Decision:** Greg authorized flashing, erasing and changing the on-board flash layout of this dedicated Sunton development device without repeated approval; its existing flash contents need not be preserved. Confirm the board's identity before writing if it is ambiguous. Other devices still require appropriate approval before destructive writes. This authorization does not cover formatting or deleting an SD card or game files.
+- **Constraint:** Do not expose the serial device over RFC2217 unless Greg explicitly approves it and the network binding is narrow.
 
 ### D-003 — Product ScummVM source baseline
 
@@ -81,4 +80,10 @@ Record decisions that change implementation scope or constraints here. Recommend
 - **Status:** Implemented for software-only M1; hardware confirmation remains open.
 - **Decision:** Build a small ESP32-S3 startup firmware with a maintainable IDF project boundary; keep ScummVM source pinned but defer integration to M3. Use a compact merged raw image and a sidecar manifest containing source commit/tree identity, IDF/compiler identity, flash offsets, image size, and SHA-256. Prepare host USB tools separately from SBX and require explicit confirmation before writing the merged bootloader/partition/app image.
 - **Protocol:** Version 1 uses `EB` framing, a bounded payload, sequence numbers and ACK/error opcodes, CRC32, 800×480 RGB565 screenshot chunks, and touch/key/text commands. Screenshot conversion and protocol tests run in SBX. The target endpoint and all device behavior are M2.
-- **Evidence and limits:** M1 produced a 235,536-byte merged image; the application binary is 0x29810 bytes. Default IDF partition layout is not a product decision. The build selects 16 MB flash based on the candidate Sunton N16R8 module; Greg's actual module/flash was not inspected. No USB, hardware, runtime heap, screenshot, or input behavior was tested.
+- **Evidence and limits:** M1 produced a 235,536-byte merged image; the application binary is 0x29810 bytes. The device reported 16 MB flash, accepted the merged image and booted M1; its module marking remains unverified. Default IDF partition layout is not a product decision. No runtime heap, screenshot, touch, or input behavior was tested.
+
+### D-014 — M2 board identification and touch reset
+
+- **Status:** Board revision, module marking, PSRAM configuration, and GT911 INT wiring remain unverified. Do not write M2 firmware until the connected board is identified.
+- **Finding:** The [ESP3D S050C board reference](https://esp3d.io/esp3d-tft/version_1x/hardware/esp32-s3/sunton-50-8048/) describes GT911 INT as disconnected by default and connected to GPIO18 only when R17 is bridged. It also distinguishes audio wiring across board revisions. This is reference evidence, not proof of the connected board's wiring; do not assume GPIO18 can select the touch address. Poll touch and establish the actual reset/address behavior before any future audio enablement.
+- **Independent progress:** A portable version-1 device framing codec is compiled into the firmware project and checked against the host codec. It is not connected to a UART endpoint and does not establish hardware or input behavior.

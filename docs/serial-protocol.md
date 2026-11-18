@@ -1,6 +1,6 @@
 # Serial protocol, version 1
 
-M1 defines and tests the host-side frame/screenshot codec. It does not implement the firmware endpoint or claim working hardware interaction; the endpoint, screenshot readout, and input delivery are M2.
+M1 defines and tests the host-side frame/screenshot codec. M2 has added a portable device-side frame codec, tested against the host codec, but it is not connected to a UART endpoint. Screenshot readout, input delivery, and hardware interaction remain unverified.
 
 ## Frame
 
