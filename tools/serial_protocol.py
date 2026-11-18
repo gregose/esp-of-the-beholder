@@ -117,8 +117,10 @@ def key_payload(keycode: int, pressed: bool = True) -> bytes:
 
 def text_payload(text: str) -> bytes:
     payload = text.encode("utf-8")
-    if not payload or len(payload) > 256 or b"\0" in payload:
-        raise ProtocolError("text must contain 1-256 UTF-8 bytes and no NUL")
+    if (not payload or len(payload) > 256 or
+            any(ord(c) > 0xFFFF or ord(c) == 0x7F or
+                (ord(c) < 0x20 and ord(c) not in (8, 9, 10, 13, 27)) for c in text)):
+        raise ProtocolError("text must contain 1-256 UTF-8 bytes of supported BMP characters")
     return payload
 
 

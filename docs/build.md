@@ -143,11 +143,13 @@ python -m tools.host_device tap --port "$PORT" --log-output captures/tap.raw 120
 python -m tools.host_device drag --port "$PORT" --log-output captures/drag.raw 200 200 250 230
 python -m tools.host_device key --port "$PORT" --log-output captures/key.raw 65
 python -m tools.host_device text --port "$PORT" --log-output captures/text.raw 'M2'
+python -m tools.host_device text --port "$PORT" 'GREG'
+python -m tools.host_device key --port "$PORT" 13  # Enter
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -a "input source=injected" captures/{tap,drag,key,text}.raw'
 ```
 
-An ACK means the input queue accepted the event, not that it was consumed or acted on. Check the `input source=injected` consumer log or compare decoded framebuffer captures. Record the installed source revision from boot separately. The one-second log window is bounded and may miss delayed events; a missing consumer log is not proof of success.
+An ACK means the input queue accepted the event, not that it was consumed or acted on. Text is expanded to key-down/up pairs for ScummVM; keycodes are its `Common::KeyCode` values (Enter 13, Backspace 8, Escape 27). See [serial-protocol.md](serial-protocol.md) for character limits. Check the `input source=injected` consumer log or compare decoded framebuffer captures. Record the installed source revision from boot separately. The one-second log window is bounded and may miss delayed events; a missing consumer log is not proof of success.
 
 `tap` sends down then up, `drag` sends down, one move, then up, and `key` sends press then release. `text` sends one UTF-8 payload. These are smoke-test inputs, not a general gesture recorder. The shared framing and decoder implementation is `tools/serial_protocol.py`; its wire limits, status codes, CRC and screenshot format are specified in [serial-protocol.md](serial-protocol.md).
 

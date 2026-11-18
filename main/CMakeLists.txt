@@ -3,6 +3,7 @@ idf_component_register(
     SRCS
         "main.c"
         "memory_diagnostics.c"
+        "text_input.c"
         "scummvm_backend.cpp"
         "esp-graphics.cpp"
         "esp-mutex.cpp"
