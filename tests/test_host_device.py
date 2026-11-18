@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from argparse import Namespace
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from tools.host_device import command_flash, command_monitor, read_frame
+
+
+class FakeSerialPort:
+    def __init__(self, chunks=()):
+        self.chunks = list(chunks)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, _size):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+def flash_args(directory, target="esp32s3", digest=None):
+    image = directory / "firmware.bin"
+    image.write_bytes(b"image bytes")
+    manifest_path = directory / "manifest.json"
+    manifest = {
+        "target": target,
+        "game_data_included": False,
+        "image": {
+            "sha256": digest or hashlib.sha256(image.read_bytes()).hexdigest(),
+            "size_bytes": image.stat().st_size,
+        },
+    }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return Namespace(
+        confirm_layout_write=True,
+        image=image,
+        manifest=manifest_path,
+        port="/dev/ttyTEST",
+    )
+
+
+class HostFlashTests(unittest.TestCase):
+    def test_hash_mismatch_is_rejected_before_esptool(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            args = flash_args(Path(temporary), digest="0" * 64)
+            with patch("tools.host_device.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    command_flash(args)
+            run.assert_not_called()
+
+    def test_wrong_target_is_rejected_before_esptool(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            args = flash_args(Path(temporary), target="esp32p4")
+            with patch("tools.host_device.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "Sunton"):
+                    command_flash(args)
+            run.assert_not_called()
+
+    def test_valid_image_uses_only_the_merged_image_at_zero(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            args = flash_args(Path(temporary))
+            with patch("tools.host_device.subprocess.run") as run:
+                with redirect_stdout(io.StringIO()):
+                    command_flash(args)
+            command = run.call_args.args[0]
+            self.assertEqual(
+                command,
+                [
+                    sys.executable,
+                    "-m",
+                    "esptool",
+                    "--chip",
+                    "esp32s3",
+                    "--port",
+                    args.port,
+                    "write-flash",
+                    "0x0",
+                    str(args.image.resolve()),
+                ],
+            )
+            self.assertEqual(run.call_args.kwargs, {"check": True})
+
+
+class HostMonitorTests(unittest.TestCase):
+    def test_bounded_capture_writes_count_hash_and_unknown_build_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "capture.raw"
+            port = FakeSerialPort([b"boot log"])
+            serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+            args = Namespace(
+                port="/dev/ttyTEST",
+                baud=115200,
+                output=output,
+                seconds=2.0,
+                manifest=None,
+            )
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.time.monotonic", side_effect=[0.0, 0.5, 2.1]
+            ):
+                with redirect_stdout(io.StringIO()):
+                    command_monitor(args)
+
+            data = output.read_bytes()
+            sidecar = json.loads(output.with_suffix(".raw.json").read_text(encoding="utf-8"))
+            self.assertEqual(data, b"boot log")
+            self.assertEqual(sidecar["bytes_captured"], len(data))
+            self.assertEqual(sidecar["sha256"], hashlib.sha256(data).hexdigest())
+            self.assertIsNone(sidecar["build_manifest"])
+            serial_module.Serial.assert_called_once_with(args.port, args.baud, timeout=0.25)
+
+    def test_open_port_error_is_not_swallowed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            args = Namespace(
+                port="/dev/ttyTEST",
+                baud=115200,
+                output=Path(temporary) / "capture.raw",
+                seconds=1.0,
+                manifest=None,
+            )
+            serial_module = SimpleNamespace(Serial=Mock(side_effect=OSError("port busy")))
+            with patch("tools.host_device.import_serial", return_value=serial_module):
+                with self.assertRaisesRegex(OSError, "port busy"):
+                    command_monitor(args)
+
+    def test_negative_capture_duration_is_rejected_before_opening_port(self):
+        args = Namespace(
+            seconds=-1.0,
+            port="/dev/ttyTEST",
+            baud=115200,
+            output=Path("/tmp/unused-capture.raw"),
+            manifest=None,
+        )
+        with patch("tools.host_device.import_serial") as import_serial:
+            with self.assertRaisesRegex(ValueError, "nonnegative"):
+                command_monitor(args)
+        import_serial.assert_not_called()
+
+    def test_frame_timeout_is_reported(self):
+        with patch("tools.host_device.time.monotonic", side_effect=[0.0, 2.0]):
+            with self.assertRaisesRegex(TimeoutError, "timed out"):
+                read_frame(FakeSerialPort(), timeout=1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

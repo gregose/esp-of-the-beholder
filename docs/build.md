@@ -4,7 +4,7 @@
 
 `config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M1 builds a minimal ESP32-S3 application only; ScummVM is pinned but is not yet integrated or compiled, and the firmware does not yet contain display, touch, SD, or audio drivers.
 
-The Sunton candidate is believed to have 16 MB flash. `sdkconfig.defaults` selects that capacity, but the exact module and flash size have not been checked on Greg's device; this uncertainty is recorded in the manifest. Confirm them in M2 before flashing. The M1 default partition table is only a build baseline, not a product partition layout.
+The connected Sunton board's physical flash capacity was reported as 16 MB by a read-only `esptool flash-id` probe. `sdkconfig.defaults` selects that capacity; the exact board/module SKU remains unverified. The M1 default partition table is only a build baseline, not a product partition layout.
 
 ## Build and tests in SBX
 
@@ -40,7 +40,7 @@ python3 -m venv .venv-host
 python -m pip install -r requirements-host.txt
 ```
 
-`python -m tools.host_device monitor` captures raw UART bytes and writes timestamp/build metadata alongside them. `screenshot`, `tap`, `drag`, `key`, and `text` are prepared protocol clients. None can produce device-level results until M2 implements the firmware endpoint.
+`python -m tools.host_device monitor` captures raw UART bytes and writes timestamp/hash metadata alongside them. Its build-manifest field is empty unless `--manifest` is given for firmware independently known to be installed; it must not be used to attribute logs from an unknown preexisting image to the latest build. `screenshot`, `tap`, `drag`, `key`, and `text` are prepared protocol clients. None can produce device-level results until M2 implements the firmware endpoint.
 
 The flash command is deliberately gated:
 
@@ -49,7 +49,7 @@ python -m tools.host_device flash --port /dev/cu.usbmodem... \
   --confirm-layout-write
 ```
 
-**Do not run it without Greg's explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. No USB device was accessed or flashed during M1. Do not erase flash or change the device partition layout without asking.
+**Do not run it without Greg's explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. No flash writes, erasure, or partition changes were performed for M1. Do not erase flash or change the device partition layout without asking.
 
 For M2, request a raw screenshot capture on the host and decode it in SBX:
 
@@ -64,4 +64,4 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 
 Verified with the actual `espressif/idf:v6.1.1` environment: `idf.py --version` reported ESP-IDF v6.1.1, the bundled compiler reported Xtensa GCC 15.2.0, and IDF listed ESP32-S3 and ESP32-P4 targets. A clean minimal ESP32-S3 build succeeded. The maintained-target firmware build also succeeded; its app image was 0x29810 bytes and the merged image was 235,536 bytes. The exact image checksum and build identity are in the generated sidecar.
 
-These are build results only. There is no device boot, runtime heap measurement, display capture, touch/input success, or confirmation of the physical flash/module configuration. Those checks are M2.
+The read-only host follow-up found one matching USB serial port. A five-second monitor capture completed with 0 bytes. `esptool flash-id` reported ESP32-S3 revision v0.2 and 16 MB physical flash, then issued a hard reset; this identifies the silicon and flash capacity, not the board/module SKU or installed firmware. No application boot was confirmed from serial output, and no flash writes, erasure, or partition changes were performed. Runtime heap measurement, display capture, touch/input success, and game behavior remain for later milestones.

@@ -146,6 +146,8 @@ def command_flash(args) -> None:
 
 
 def command_monitor(args) -> None:
+    if args.seconds < 0:
+        raise ValueError("--seconds must be nonnegative; use 0 to capture until interrupted")
     serial = import_serial()
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -154,9 +156,10 @@ def command_monitor(args) -> None:
         "port": args.port,
         "baud": args.baud,
         "format": "raw-uart",
+        "build_manifest": None,
     }
     if args.manifest:
-        metadata["build"] = json.loads(args.manifest.read_text(encoding="utf-8"))
+        metadata["build_manifest"] = json.loads(args.manifest.read_text(encoding="utf-8"))
     start = time.monotonic()
     count = 0
     try:
@@ -268,7 +271,11 @@ def main() -> None:
     add_serial_options(monitor)
     monitor.add_argument("--output", type=Path, required=True)
     monitor.add_argument("--seconds", type=float, default=0, help="0 captures until interrupted")
-    monitor.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    monitor.add_argument(
+        "--manifest",
+        type=Path,
+        help="optional manifest for a firmware image independently known to be installed",
+    )
     monitor.set_defaults(handler=command_monitor)
 
     screenshot = commands.add_parser("screenshot", help="request a screenshot and save raw frames")
