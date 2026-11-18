@@ -1,0 +1,77 @@
+# Decision log
+
+Record decisions that change implementation scope or constraints here. Recommendations below are proposals unless marked accepted by Greg. Do not contact upstream projects; record possible upstream-worthy work here for Greg to decide and handle.
+
+## 2026-11-17 — M0
+
+### D-001 — Use Docker SBX for development
+
+- **Status:** SBX is accepted by Greg; the production version pin is to be verified in M1.
+- **Decision:** All builds and tooling run inside Docker SBX. USB flashing/debugging remain on the host. Do not mount credentials or enable GitHub/MCP forwarding.
+- **Implementation recommendation:** Use the latest stable ESP-IDF release that officially supports the selected target, with its bundled compiler; pin the exact release and SBX image digest. As of 2026-11-17, ESP-IDF `v6.1.1` is the latest official release and contains both ESP32-S3 and ESP32-P4 targets. The ARM64 OCI tag `docker.io/espressif/idf:v6.1.1` resolves to `sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d`. M1 must verify the image's `idf.py --version`, bundled compiler, and minimal selected-target build before locking it as the project pin. The M0 `v5.5.5` tag/digest is historical experiment evidence, not the preferred product pin. Git commit/push stays on the host.
+- **Evidence:** Official [ESP-IDF v6.1.1 release](https://github.com/espressif/esp-idf/releases/tag/v6.1.1), [ScummVM v2026.4.0 release](https://github.com/scummvm/scummvm/releases/tag/v2026.4.0), target source directories in the IDF v6.1.1 tag, and Docker Hub tag metadata. Public downloads succeeded without changing network policy.
+
+### D-002 — Flashing and serial access
+
+- **Status:** Open; recommendation for approval before M1.
+- **Question:** Which host flashing approach should the project use? Is an RFC2217 serial bridge from SBX acceptable?
+- **Recommendation:** Start with a host-side script that flashes the merged image and captures serial logs to the shared worktree. Do not expose the serial device over RFC2217 unless Greg explicitly approves it and the network binding is narrow. Browser flashing remains an alternative if host tooling proves cumbersome.
+- **Constraint:** Never flash or change partitions destructively without asking first.
+
+### D-003 — Product ScummVM source baseline
+
+- **Status:** Approved approach; verify the exact source pin in M1.
+- **Finding:** Official ScummVM `v2026.4.0` was the latest release on 2026-11-17. T-Deck, Espressif `esp32p4-ev`, and tab5adv's matched source all report `2.9.0git`; their M0 build results are historical integration evidence only.
+- **Decision:** Start from the latest stable official ScummVM release. Use existing ports as backend references, not automatic version baselines. Diagnose concrete compile/runtime issues and fix integration first. Only use an older version for an evidenced blocker, change one dependency at a time, and record the reason and route back. Do not repeat an exhaustive historical-diff survey or old-port build suite as a prerequisite.
+
+### D-004 — Movement-pad handedness
+
+- **Status:** Open; recommendation.
+- **Question:** Should the movement pad default to the left thumb?
+- **Recommendation:** Yes. Make handedness configurable later if playtests justify it; test the default on the Sunton before finalizing layout.
+
+### D-005 — Public firmware binaries
+
+- **Status:** Open; decide before any public binary release.
+- **Question:** Will Greg publish firmware binaries?
+- **Recommendation:** Do not publish binaries until the corresponding GPLv3-or-later source and build instructions can be made available with them. No game data may be bundled; `kyra.dat` is engine data and may be included.
+
+### D-006 — Enclosure scope
+
+- **Status:** Open; recommendation.
+- **Question:** Is a case/enclosure in scope?
+- **Recommendation:** Treat enclosure design as a separate project so it does not delay a playable build.
+
+### D-007 — Battery selection
+
+- **Status:** Deferred.
+- **Question:** Which battery is Greg planning?
+- **Recommendation:** Defer the choice until the final target is selected and its power measurements are confirmed. Only add a battery indicator if the chosen board exposes a reliable measurement.
+
+### D-008 — Game editions and languages
+
+- **Status:** Open; needed before detector/playtest coverage is fixed.
+- **Question:** Which DOS versions of EOB1/2 does Greg own (GOG, floppy, or CD), and in which languages?
+- **Recommendation:** Use Greg's own target editions for SD detection and representative playtests; use a desktop-created save for the first dungeon only if it matches the selected ScummVM source version.
+
+### D-009 — Zoom layout, overrides, and keyboard hook
+
+- **Status:** Deferred design candidates, not requirements.
+- **Recommendation:** Start with the full-screen integer-scaled layout. At M8, evaluate a dungeon zoom layout, an engine hint versus a heuristic, optional SD layout overrides, and `GUI_EoB::getTextInput` for automatic keyboard invocation. Keep a user-selectable full-screen fallback, and do not let these designs block M3/M4.
+
+### D-010 — Maintained Sunton and optional P4
+
+- **Status:** Sunton maintained-target guidance accepted; final hardware choice remains open.
+- **Decision:** Keep the Sunton ESP32-8048S050 maintained and tested from the first increments; it may be the final hardware. The P4 5-inch and 7-inch are optional additions, not required purchase gates.
+- **Recommendation:** At M5, Greg chooses whether to continue on Sunton or add a P4 based on playtests and measured S3 limits. Preserve Sunton drivers/build coverage if P4 is added. Before optional P4 work, confirm SKU, chip revision, pin/timing assumptions, audio enable, buttons, and battery sensing. Any target change or waived product requirement needs Greg's approval.
+
+### D-011 — EOB3 priority and upstream work
+
+- **Status:** Deferred until M12.
+- **Recommendation:** Keep EOB3/AESOP last and separate from Kyra. Record any upstream-worthy changes here; Greg decides whether to pursue them. The agent must not file upstream issues/PRs or post to upstream forums/trackers.
+
+### D-012 — Authorization to begin implementation
+
+- **Status:** Authorized by Greg after this documentation revision.
+- **Direction:** Greg instructed: “update the plan and docs with this guidance and then begin.”
+- **Decision:** Once this revision is committed, M1 may begin under the revised plan without another plan-approval wait. Keep the planning PR documentation-only; implementation proceeds in its separate M1 session.
