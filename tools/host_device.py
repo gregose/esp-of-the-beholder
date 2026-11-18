@@ -18,6 +18,7 @@ from .serial_protocol import (
     HEADER,
     MAGIC,
     MAX_PAYLOAD,
+    VERSION,
     OP_ACK,
     OP_ERROR,
     OP_KEY,
@@ -103,6 +104,50 @@ def read_frame(port, timeout: float = 10.0) -> tuple[bytes, Frame]:
                 continue
         previous = byte if byte == MAGIC[:1] else b""
     raise TimeoutError("timed out waiting for a serial frame")
+
+
+def capture_screenshot(port, capture, sequence: int) -> None:
+    pending = bytearray()
+    acknowledged = False
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        data = port.read(4096)
+        if not data:
+            continue
+        capture.write(data)
+        pending.extend(data)
+        deadline = time.monotonic() + 10.0
+        while True:
+            start = pending.find(MAGIC)
+            if start < 0:
+                pending[:] = pending[-1:] if pending.endswith(MAGIC[:1]) else b""
+                break
+            if start:
+                del pending[:start]
+            if len(pending) < HEADER.size:
+                break
+            _, version, _, _, length = HEADER.unpack_from(pending)
+            if version != VERSION or length > MAX_PAYLOAD:
+                del pending[0]
+                continue
+            frame_size = HEADER.size + length + 4
+            if len(pending) < frame_size:
+                break
+            try:
+                frame = decode_frame(bytes(pending[:frame_size]))
+            except ProtocolError:
+                del pending[0]
+                continue
+            del pending[:frame_size]
+            if frame.sequence != sequence:
+                continue
+            if not acknowledged:
+                if frame.opcode != OP_ACK or not frame.payload or frame.payload[0] != 0:
+                    raise ProtocolError("screenshot request was not acknowledged")
+                acknowledged = True
+            elif frame.opcode == OP_SCREENSHOT_END:
+                return
+    raise TimeoutError("timed out waiting for screenshot frames")
 
 
 def next_sequence() -> int:
@@ -231,22 +276,7 @@ def command_protocol(args) -> None:
             port.write(encode_frame(OP_SCREENSHOT_REQUEST, sequence))
             port.flush()
             with output.open("wb") as capture:
-                _, response = read_frame(port)
-                if (
-                    response.sequence != sequence
-                    or response.opcode != OP_ACK
-                    or not response.payload
-                    or response.payload[0] != 0
-                ):
-                    raise ProtocolError("screenshot request was not acknowledged")
-                capture.write(encode_frame(response.opcode, response.sequence, response.payload))
-                while True:
-                    raw, frame = read_frame(port)
-                    if frame.sequence != sequence:
-                        continue
-                    capture.write(raw)
-                    if frame.opcode == OP_SCREENSHOT_END:
-                        break
+                capture_screenshot(port, capture, sequence)
             output.with_suffix(output.suffix + ".json").write_text(
                 json.dumps(
                     {

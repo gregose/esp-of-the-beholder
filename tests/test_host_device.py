@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from tools.host_device import command_flash, command_monitor, command_protocol, read_frame
+from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, read_frame
 from tools.serial_protocol import OP_ACK, OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_END, encode_frame
 
 
@@ -228,6 +228,19 @@ class HostMonitorTests(unittest.TestCase):
             sidecar = json.loads(output.with_suffix(".frames.json").read_text(encoding="utf-8"))
             self.assertGreaterEqual(sidecar["duration_seconds"], 0)
             self.assertEqual(sidecar["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+
+    def test_screenshot_bulk_capture_preserves_noise_and_split_frames(self):
+        raw = (b"boot noise\n" + encode_frame(OP_ACK, 7, b"\0") +
+               encode_frame(OP_SCREENSHOT_BEGIN, 7, b"header") +
+               encode_frame(OP_SCREENSHOT_END, 7))
+        capture = io.BytesIO()
+        capture_screenshot(FakeSerialPort([raw[:1], raw[1:19], raw[19:31], raw[31:]]), capture, 7)
+        self.assertEqual(capture.getvalue(), raw)
+
+    def test_screenshot_rejects_unsuccessful_ack(self):
+        raw = encode_frame(OP_ACK, 7, b"\1")
+        with self.assertRaisesRegex(ValueError, "not acknowledged"):
+            capture_screenshot(FakeSerialPort([raw]), io.BytesIO(), 7)
 
     def test_input_can_capture_raw_device_logs(self):
         class CapturePort(FakeSerialPort):
