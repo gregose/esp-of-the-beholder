@@ -12,6 +12,8 @@
 #define FORBIDDEN_SYMBOL_EXCEPTION_random
 #define FORBIDDEN_SYMBOL_EXCEPTION_srandom
 
+#include "esp_log.h"
+
 #include "posixesp-fs-factory.h"
 #include "backends/fs/abstract-fs.h"
 #include "backends/fs/posix/posix-fs.h"
@@ -20,8 +22,6 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <string.h>
-
-#include "esp_log.h"
 
 namespace {
 
