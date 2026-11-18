@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -107,6 +108,23 @@ def next_sequence() -> int:
     return secrets.randbelow(0x10000)
 
 
+class RecordingPort:
+    def __init__(self, port, capture):
+        self.port = port
+        self.capture = capture
+
+    def read(self, size):
+        data = self.port.read(size)
+        self.capture.write(data)
+        return data
+
+    def write(self, data):
+        return self.port.write(data)
+
+    def flush(self):
+        return self.port.flush()
+
+
 def send_acknowledged(port, opcode: int, payload: bytes = b"") -> int:
     sequence = next_sequence()
     port.write(encode_frame(opcode, sequence, payload))
@@ -190,9 +208,15 @@ def command_protocol(args) -> None:
             raise ValueError("manifest is not a Sunton ESP32-S3 build")
         output.parent.mkdir(parents=True, exist_ok=True)
 
-    with serial.Serial(args.port, args.baud, timeout=0.25) as port:
+    with ExitStack() as stack:
+        port = stack.enter_context(serial.Serial(args.port, args.baud, timeout=0.25))
+        if args.command != "screenshot" and args.log_output:
+            log_output = args.log_output.resolve()
+            log_output.parent.mkdir(parents=True, exist_ok=True)
+            port = RecordingPort(port, stack.enter_context(log_output.open("wb")))
         if args.command == "screenshot":
             sequence = next_sequence()
+            started = time.monotonic()
             port.write(encode_frame(OP_SCREENSHOT_REQUEST, sequence))
             port.flush()
             with output.open("wb") as capture:
@@ -222,6 +246,7 @@ def command_protocol(args) -> None:
                         "format": "raw-screenshot-protocol-frames",
                         "size_bytes": output.stat().st_size,
                         "sha256": sha256_file(output),
+                        "duration_seconds": time.monotonic() - started,
                     },
                     indent=2,
                     sort_keys=True,
@@ -244,6 +269,10 @@ def command_protocol(args) -> None:
             send_acknowledged(port, OP_KEY, key_payload(args.keycode, False))
         elif args.command == "text":
             send_acknowledged(port, OP_TEXT, text_payload(args.text))
+        if args.log_output:
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                port.read(4096)
     print(f"{args.command} command acknowledged by device.")
 
 
@@ -288,6 +317,7 @@ def main() -> None:
     add_serial_options(tap)
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
+    tap.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     tap.set_defaults(handler=command_protocol)
 
     drag = commands.add_parser("drag", help="inject a drag in Sunton screen coordinates")
@@ -296,16 +326,19 @@ def main() -> None:
     drag.add_argument("y1", type=int)
     drag.add_argument("x2", type=int)
     drag.add_argument("y2", type=int)
+    drag.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     drag.set_defaults(handler=command_protocol)
 
     key = commands.add_parser("key", help="inject a numeric keycode")
     add_serial_options(key)
     key.add_argument("keycode", type=lambda value: int(value, 0))
+    key.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     key.set_defaults(handler=command_protocol)
 
     text = commands.add_parser("text", help="inject up to 256 UTF-8 bytes")
     add_serial_options(text)
     text.add_argument("text")
+    text.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     text.set_defaults(handler=command_protocol)
 
     args = parser.parse_args()

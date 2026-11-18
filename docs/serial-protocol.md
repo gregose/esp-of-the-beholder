@@ -1,6 +1,6 @@
 # Serial protocol, version 1
 
-M1 defines and tests the host-side frame/screenshot codec. It does not implement the firmware endpoint or claim working hardware interaction; the endpoint, screenshot readout, and input delivery are M2.
+M1 defines and tests the host-side frame/screenshot codec. M2 implements the UART endpoint and validates it against the host codec; physical-device screenshot readout and input delivery remain unverified until demonstrated.
 
 ## Frame
 
@@ -35,3 +35,5 @@ The receiver reads by declared length, then verifies CRC. The host decoder can s
 Screenshot dimensions must be nonzero and at most 800×480; total size must equal `width × height × 2`. Chunks must be contiguous, in order, and exactly fill the declared image. The receiver verifies the image CRC before conversion to BMP in SBX. A missing, reordered, oversized, or corrupt transfer is an error, not a successful capture.
 
 Human-readable boot/runtime logs may share the UART. Host monitor captures the raw byte stream; the SBX decoder extracts complete frames and ignores log bytes. M1 intentionally uses uncompressed RGB565 and bounded chunks to avoid extra dependencies. Transfer performance and any compression choice can be measured during M2.
+
+The current endpoint returns one-byte error codes `1` for invalid payload, `2` when the screen or input consumer is unavailable, and `3` for an unsupported opcode. Input is acknowledged only after it is accepted into the device input queue. A screenshot freezes the framebuffer and serial log output for the transfer; the device emits its elapsed time and before/after free-heap figures after the end frame.

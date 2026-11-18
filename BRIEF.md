@@ -56,7 +56,7 @@ These are requirements. Ask Greg before departing from any of them.
 - **No upstream contributions.** ScummVM's `AI-GUIDELINES.md` forbids AI-authored code and requires human-written PRs and commits. Never open issues or PRs, or post, on the trackers or forums of ScummVM, Espressif's port, tab5adv, scummvm-tdeck or ThirdEye. Note anything worth upstreaming in `docs/decisions.md`; Greg decides and does it himself.
 - **Keep engine changes minimal and visible.** Prefer backend-side solutions. Any change to ScummVM's engine code should be easy to find and explain.
 - **Never** ask for or use Greg's personal browser sessions or credentials; use public sources, or ask him to paste content.
-- **Playtests are Greg's.** Ask before anything destructive on his hardware (erasing flash, changing partition layouts on a board that has data he cares about).
+- **Playtests are Greg's.** Greg has authorized flash erasure and partition/layout writes on the identified dedicated Sunton development board without repeated approval. Ask before destructive writes to other devices. This does not authorize formatting or deleting an SD card or game files.
 - **Ask Greg before** changing the hardware targets, the license, or adding large dependencies.
 
 ## 4. Hardware
@@ -69,7 +69,7 @@ From Tom's CYD-GoldBoxGameEngine board file `src/boards/esp32s3_50_rgb.hpp` (MIT
 |---|---|
 | SoC | ESP32-S3, dual-core Xtensa at 240 MHz, 512 KB internal SRAM. Module believed to be N16R8 (16 MB flash, 8 MB octal PSRAM). |
 | Display | 5" IPS 800×480, 16-bit parallel RGB with no controller. DE 40, VSYNC 41, HSYNC 39, PCLK 42. R0–R4 = 45 48 47 21 14; G0–G5 = 5 6 7 15 16 4; B0–B4 = 8 3 46 9 1. 13 MHz pixel clock; HSYNC and VSYNC polarity 0, front porch 4, pulse 4, back porch 8; data out on the falling clock edge. Backlight GPIO 2 (high = on). About 0.135 mm per pixel. |
-| Touch | GT911 on I²C, SDA 19, SCL 20, RST 38, INT 18. INT 18 is shared with the amplifier's LRCLK: poll the touch rather than using the interrupt, and reset the GT911 (INT's level picks address 0x5D or 0x14) before starting audio. |
+| Touch | GT911 on I²C, SDA 19, SCL 20, RST 38. The S050C reference says INT connects to GPIO18 only if R17 is bridged; the user's board photos show R17 unpopulated. GPIO18 is also the amplifier's LRCLK. Poll touch, do not assume GPIO18 controls the address, and establish reset/address behavior before starting audio. |
 | SD | SPI on its own bus: CS 10, SCLK 12, MISO 13, MOSI 11 |
 | Audio | NS4168 I²S amplifier (no codec, no enable pin), BCLK 0, LRCLK 18, DATA 17, speaker socket. GPIO 0 is also the BOOT button. |
 | Known concern | The RGB panel constantly reads its framebuffer from PSRAM, competing with the game for bandwidth. ESP-IDF's RGB panel driver supports bounce buffers in internal RAM, which usually fixes flicker and drift. |

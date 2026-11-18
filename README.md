@@ -1,3 +1,5 @@
 # ESP of the Beholder
 
-Handheld Eye of the Beholder on an ESP32 touchscreen. See [the build and host loop](docs/build.md) and [the serial protocol](docs/serial-protocol.md).
+Handheld Eye of the Beholder on an ESP32 touchscreen.
+
+Start with the [developer and hardware-test guide](docs/build.md). See the [roadmap](PLAN.md), [decisions](docs/decisions.md), and [serial protocol](docs/serial-protocol.md) for milestones and details.
