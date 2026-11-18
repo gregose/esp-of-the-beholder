@@ -49,7 +49,7 @@ python -m tools.host_device flash --port /dev/cu.usbmodem... \
   --confirm-layout-write
 ```
 
-**Do not run it without Greg's explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. No flash writes, erasure, or partition changes were performed for M1. Do not erase flash or change the device partition layout without asking.
+**Do not run it without explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. The M1 smoke test wrote this image after approval, without a full-chip erase or partition-layout change. Do not erase flash or change the device partition layout without asking.
 
 For M2, request a raw screenshot capture on the host and decode it in SBX:
 
@@ -64,4 +64,4 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 
 Verified with the actual `espressif/idf:v6.1.1` environment: `idf.py --version` reported ESP-IDF v6.1.1, the bundled compiler reported Xtensa GCC 15.2.0, and IDF listed ESP32-S3 and ESP32-P4 targets. A clean minimal ESP32-S3 build succeeded. The maintained-target firmware build also succeeded; its app image was 0x29810 bytes and the merged image was 235,536 bytes. The exact image checksum and build identity are in the generated sidecar.
 
-The read-only host follow-up found one matching USB serial port. A five-second monitor capture completed with 0 bytes. `esptool flash-id` reported ESP32-S3 revision v0.2 and 16 MB physical flash, then issued a hard reset; this identifies the silicon and flash capacity, not the board/module SKU or installed firmware. No application boot was confirmed from serial output, and no flash writes, erasure, or partition changes were performed. Runtime heap measurement, display capture, touch/input success, and game behavior remain for later milestones.
+The read-only host follow-up found one matching USB serial port. Before flashing, a five-second capture returned 0 bytes from unidentified firmware. `esptool flash-id` reported ESP32-S3 revision v0.2 and 16 MB physical flash, then issued a hard reset; this identifies the silicon and flash capacity, not the board/module SKU. After explicit approval, the host tool wrote the merged image without a full-chip erase; esptool verified the written hash. A bounded post-write capture contained 1,974 bytes, its sidecar hash matched, and the startup log reported source revision `0dbe51933cc40cbff19334dadee2aa1a5f1fed6a`, ESP-IDF v6.1.1, and target `esp32s3`. This verifies the minimal firmware boots, but not runtime heap headroom, display capture, touch/input behavior, or game playability; those remain for later milestones.
