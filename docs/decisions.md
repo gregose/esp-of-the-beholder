@@ -6,23 +6,23 @@ Record decisions that change implementation scope or constraints here. Recommend
 
 ### D-001 — Use Docker SBX for development
 
-- **Status:** SBX is accepted by Greg; the production version pin is to be verified in M1.
+- **Status:** SBX is accepted by Greg; M1 verified and pinned the Sunton build image.
 - **Decision:** All builds and tooling run inside Docker SBX. USB flashing/debugging remain on the host. Do not mount credentials or enable GitHub/MCP forwarding.
-- **Implementation recommendation:** Use the latest stable ESP-IDF release that officially supports the selected target, with its bundled compiler; pin the exact release and SBX image digest. As of 2026-11-17, ESP-IDF `v6.1.1` is the latest official release and contains both ESP32-S3 and ESP32-P4 targets. The ARM64 OCI tag `docker.io/espressif/idf:v6.1.1` resolves to `sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d`. M1 must verify the image's `idf.py --version`, bundled compiler, and minimal selected-target build before locking it as the project pin. The M0 `v5.5.5` tag/digest is historical experiment evidence, not the preferred product pin. Git commit/push stays on the host.
+- **Decision:** Pin `docker.io/espressif/idf:v6.1.1` at `sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d`, use the bundled compiler, and source the actual image's `$IDF_PATH/export.sh` inside SBX. M1 observed `idf.py --version` as ESP-IDF v6.1.1, Xtensa GCC `15.2.0`, and IDF support for ESP32-S3 and P4. A clean minimal ESP32-S3 build and the project foundation build succeeded. The M0 `v5.5.5` tag/digest remains historical evidence, not the product pin. Git commit/push stays on the host.
 - **Evidence:** Official [ESP-IDF v6.1.1 release](https://github.com/espressif/esp-idf/releases/tag/v6.1.1), [ScummVM v2026.4.0 release](https://github.com/scummvm/scummvm/releases/tag/v2026.4.0), target source directories in the IDF v6.1.1 tag, and Docker Hub tag metadata. Public downloads succeeded without changing network policy.
 
 ### D-002 — Flashing and serial access
 
-- **Status:** Open; recommendation for approval before M1.
+- **Status:** Open; host-only tooling is prepared, but no hardware access or flash authorization is implied.
 - **Question:** Which host flashing approach should the project use? Is an RFC2217 serial bridge from SBX acceptable?
 - **Recommendation:** Start with a host-side script that flashes the merged image and captures serial logs to the shared worktree. Do not expose the serial device over RFC2217 unless Greg explicitly approves it and the network binding is narrow. Browser flashing remains an alternative if host tooling proves cumbersome.
 - **Constraint:** Never flash or change partitions destructively without asking first.
 
 ### D-003 — Product ScummVM source baseline
 
-- **Status:** Approved approach; verify the exact source pin in M1.
+- **Status:** Pinned for the product baseline; M1 verified the official release/tag.
 - **Finding:** Official ScummVM `v2026.4.0` was the latest release on 2026-11-17. T-Deck, Espressif `esp32p4-ev`, and tab5adv's matched source all report `2.9.0git`; their M0 build results are historical integration evidence only.
-- **Decision:** Start from the latest stable official ScummVM release. Use existing ports as backend references, not automatic version baselines. Diagnose concrete compile/runtime issues and fix integration first. Only use an older version for an evidenced blocker, change one dependency at a time, and record the reason and route back. Do not repeat an exhaustive historical-diff survey or old-port build suite as a prerequisite.
+- **Decision:** Start from official ScummVM `v2026.4.0`, peeled commit `7d2709da5136866589f7602f5f5a7b17de03420e` (official latest release endpoint and remote tag verified 2026-11-17). Use existing ports as backend references, not automatic version baselines. Diagnose concrete compile/runtime issues and fix integration first. Only use an older version for an evidenced blocker, change one dependency at a time, and record the reason and route back. Do not repeat an exhaustive historical-diff survey or old-port build suite as a prerequisite. M1 records the source pin; it does not compile or integrate ScummVM.
 
 ### D-004 — Movement-pad handedness
 
@@ -75,3 +75,10 @@ Record decisions that change implementation scope or constraints here. Recommend
 - **Status:** Authorized by Greg after this documentation revision.
 - **Direction:** Greg instructed: “update the plan and docs with this guidance and then begin.”
 - **Decision:** Once this revision is committed, M1 may begin under the revised plan without another plan-approval wait. Keep the planning PR documentation-only; implementation proceeds in its separate M1 session.
+
+### D-013 — M1 firmware and serial tooling baseline
+
+- **Status:** Implemented for software-only M1; hardware confirmation remains open.
+- **Decision:** Build a small ESP32-S3 startup firmware with a maintainable IDF project boundary; keep ScummVM source pinned but defer integration to M3. Use a compact merged raw image and a sidecar manifest containing source commit/tree identity, IDF/compiler identity, flash offsets, image size, and SHA-256. Prepare host USB tools separately from SBX and require explicit confirmation before writing the merged bootloader/partition/app image.
+- **Protocol:** Version 1 uses `EB` framing, a bounded payload, sequence numbers and ACK/error opcodes, CRC32, 800×480 RGB565 screenshot chunks, and touch/key/text commands. Screenshot conversion and protocol tests run in SBX. The target endpoint and all device behavior are M2.
+- **Evidence and limits:** M1 produced a 235,536-byte merged image; the application binary is 0x29810 bytes. Default IDF partition layout is not a product decision. The build selects 16 MB flash based on the candidate Sunton N16R8 module; Greg's actual module/flash was not inspected. No USB, hardware, runtime heap, screenshot, or input behavior was tested.

@@ -1,0 +1,15 @@
+{
+  "esp_idf": {
+    "image": "docker.io/espressif/idf:v6.1.1",
+    "image_digest": "sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d",
+    "version": "v6.1.1"
+  },
+  "scummvm": {
+    "commit": "7d2709da5136866589f7602f5f5a7b17de03420e",
+    "repository": "https://github.com/scummvm/scummvm.git",
+    "tag": "v2026.4.0"
+  },
+  "flash_size": "16MB",
+  "flash_size_verified_on_device": false,
+  "target": "esp32s3"
+}
