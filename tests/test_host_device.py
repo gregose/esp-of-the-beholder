@@ -83,7 +83,7 @@ class HostFlashTests(unittest.TestCase):
                     "esp32s3",
                     "--port",
                     args.port,
-                    "write-flash",
+                    "write_flash",
                     "0x0",
                     str(args.image.resolve()),
                 ],

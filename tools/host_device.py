@@ -137,7 +137,7 @@ def command_flash(args) -> None:
         "esp32s3",
         "--port",
         args.port,
-        "write-flash",
+        "write_flash",
         "0x0",
         str(image),
     ]
