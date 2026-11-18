@@ -98,14 +98,14 @@ static esp_err_t present_locked(const uint16_t *pixels)
     if (pixels != framebuffers[next_framebuffer]) {
         memcpy(framebuffers[next_framebuffer], pixels, WIDTH * HEIGHT * sizeof(*pixels));
     }
+    // Discard completions queued before selecting the new framebuffer.
+    while (xSemaphoreTake(frame_complete, 0) == pdTRUE) {}
     esp_err_t err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffers[next_framebuffer]);
     if (err != ESP_OK) {
         return err;
     }
     active_framebuffer = next_framebuffer;
 
-    // Discard frame completions that happened before the new buffer was selected.
-    while (xSemaphoreTake(frame_complete, 0) == pdTRUE) {}
     if (xSemaphoreTake(frame_complete, pdMS_TO_TICKS(100)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
