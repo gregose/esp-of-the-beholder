@@ -80,7 +80,7 @@ void sunton_screen_release(void)
 
 void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length)
 {
-    if (!display_ready || xSemaphoreTake(screen_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    if (!display_ready || xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
         return;
     }
     unsigned x = 0, y = 0;
