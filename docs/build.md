@@ -1,0 +1,67 @@
+# M1 build and host loop
+
+## Pinned baseline
+
+`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M1 builds a minimal ESP32-S3 application only; ScummVM is pinned but is not yet integrated or compiled, and the firmware does not yet contain display, touch, SD, or audio drivers.
+
+The Sunton candidate is believed to have 16 MB flash. `sdkconfig.defaults` selects that capacity, but the exact module and flash size have not been checked on Greg's device; this uncertainty is recorded in the manifest. Confirm them in M2 before flashing. The M1 default partition table is only a build baseline, not a product partition layout.
+
+## Build and tests in SBX
+
+Create the local sandbox for this worktree using the approved no-credentials/no-MCP pattern and the pinned image. Keep the worktree mounted at the same absolute path. Source the image's actual export script inside every command:
+
+```sh
+SBX=esp-beholder-m1-sunton
+REV=$(git rev-parse HEAD)
+sbx exec -e PROJECT_SOURCE_REV="$REV" -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'python -m unittest discover -s tests -v'
+```
+
+The build starts clean, sets the target to `esp32s3`, compiles the startup firmware, merges the IDF flash segments into `dist/esp-of-the-beholder-sunton.bin`, and writes a JSON sidecar with the source commit and worktree tree hash, toolchain identity, flash offsets, image size, SHA-256, and an explicit no-game-data field. The merged raw image is compact (it is not padded to all 16 MB), but includes `0xFF` between flash segments. The manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+
+All builds, tests, and screenshot decoding/conversion run in SBX. For a raw screenshot-frame capture shared in the worktree:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
+```
+
+The M1 decoder outputs a BMP from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete.
+
+## Host-only USB commands
+
+Install the small host dependencies in a host Python virtual environment (not in the SBX):
+
+```sh
+python3 -m venv .venv-host
+. .venv-host/bin/activate
+python -m pip install -r requirements-host.txt
+```
+
+`python -m tools.host_device monitor` captures raw UART bytes and writes timestamp/build metadata alongside them. `screenshot`, `tap`, `drag`, `key`, and `text` are prepared protocol clients. None can produce device-level results until M2 implements the firmware endpoint.
+
+The flash command is deliberately gated:
+
+```sh
+python -m tools.host_device flash --port /dev/cu.usbmodem... \
+  --confirm-layout-write
+```
+
+**Do not run it without Greg's explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. No USB device was accessed or flashed during M1. Do not erase flash or change the device partition layout without asking.
+
+For M2, request a raw screenshot capture on the host and decode it in SBX:
+
+```sh
+python -m tools.host_device screenshot --port /dev/cu.usbmodem... \
+  --output captures/screen.frames
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
+```
+
+## M1 verification and limits
+
+Verified with the actual `espressif/idf:v6.1.1` environment: `idf.py --version` reported ESP-IDF v6.1.1, the bundled compiler reported Xtensa GCC 15.2.0, and IDF listed ESP32-S3 and ESP32-P4 targets. A clean minimal ESP32-S3 build succeeded. The maintained-target firmware build also succeeded; its app image was 0x29810 bytes and the merged image was 235,536 bytes. The exact image checksum and build identity are in the generated sidecar.
+
+These are build results only. There is no device boot, runtime heap measurement, display capture, touch/input success, or confirmation of the physical flash/module configuration. Those checks are M2.

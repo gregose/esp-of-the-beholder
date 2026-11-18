@@ -1,0 +1,9 @@
+/build/
+/dist/
+/captures/
+/sdkconfig
+/sdkconfig.old
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

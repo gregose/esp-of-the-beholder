@@ -1,0 +1,37 @@
+# Serial protocol, version 1
+
+M1 defines and tests the host-side frame/screenshot codec. It does not implement the firmware endpoint or claim working hardware interaction; the endpoint, screenshot readout, and input delivery are M2.
+
+## Frame
+
+All multibyte integers are little-endian. A frame is:
+
+| Field | Size | Meaning |
+|---|---:|---|
+| Magic | 2 | ASCII `EB` |
+| Version | 1 | `1` |
+| Opcode | 1 | Message type below |
+| Sequence | 2 | Request identifier, wraps modulo 65536 |
+| Payload length | 2 | Payload bytes, maximum 2048 |
+| Payload | 0–2048 | Opcode-specific |
+| CRC32 | 4 | IEEE CRC-32 over version through payload; excludes magic and CRC |
+
+The receiver reads by declared length, then verifies CRC. The host decoder can scan raw logs for frames and rejects invalid versions, oversized lengths, truncation, and checksum errors. CRC detects accidental corruption; it is not authentication. One request is in flight at a time. A response echoes the request sequence; a request is considered complete only after its successful ACK. M1 does not define retransmission.
+
+## Opcodes
+
+| Opcode | Direction | Payload |
+|---|---|---|
+| `0x10 SCREENSHOT_REQUEST` | host → device | empty |
+| `0x20 TOUCH` | host → device | `<BHH>`: action, x, y. Action `0` down, `1` move, `2` up; coordinates are 0–799, 0–479 in Sunton screen space. |
+| `0x21 KEY` | host → device | `<BH>`: pressed (`0`/`1`), numeric keycode |
+| `0x22 TEXT` | host → device | 1–256 UTF-8 bytes, no NUL |
+| `0x80 ACK` | device → host | status byte; `0` means accepted |
+| `0x81 ERROR` | device → host | error code/detail; sequence echoes the request |
+| `0x90 SCREENSHOT_BEGIN` | device → host | `<HHBII>`: width, height, pixel format (`1` = RGB565 little-endian), total byte count, image CRC32 |
+| `0x91 SCREENSHOT_CHUNK` | device → host | `<I>` byte offset followed by pixel bytes; maximum pixel data is 2044 bytes |
+| `0x92 SCREENSHOT_END` | device → host | empty; sequence echoes the screenshot request |
+
+Screenshot dimensions must be nonzero and at most 800×480; total size must equal `width × height × 2`. Chunks must be contiguous, in order, and exactly fill the declared image. The receiver verifies the image CRC before conversion to BMP in SBX. A missing, reordered, oversized, or corrupt transfer is an error, not a successful capture.
+
+Human-readable boot/runtime logs may share the UART. Host monitor captures the raw byte stream; the SBX decoder extracts complete frames and ignores log bytes. M1 intentionally uses uncompressed RGB565 and bounded chunks to avoid extra dependencies. Transfer performance and any compression choice can be measured during M2.
