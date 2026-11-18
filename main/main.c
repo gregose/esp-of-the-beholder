@@ -2,6 +2,7 @@
 #include "esp_idf_version.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_littlefs.h"
 #include "esp_psram.h"
 #include "sdkconfig.h"
 
@@ -13,10 +14,11 @@
 #endif
 
 static const char *TAG = "beholder";
+extern esp_err_t scummvm_backend_start(void);
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "M2 Sunton smoke firmware");
+    ESP_LOGI(TAG, "M3 Sunton ScummVM/Kyra firmware");
     ESP_LOGI(TAG, "source=%s idf=%s target=%s",
              PROJECT_SOURCE_REV, esp_get_idf_version(), CONFIG_IDF_TARGET);
     ESP_LOGI(TAG, "psram detected=%u bytes; free internal=%u psram=%u",
@@ -25,15 +27,39 @@ void app_main(void)
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     esp_err_t err = sunton_display_init();
     ESP_LOGI(TAG, "display initialization: %s", esp_err_to_name(err));
-    if (!device_start()) {
-        ESP_LOGE(TAG, "serial/input endpoint unavailable");
+    if (err != ESP_OK) {
         return;
+    }
+    if (!device_start()) {
+        ESP_LOGE(TAG, "serial/input endpoint unavailable; game may still start");
     }
     err = sunton_touch_init();
     ESP_LOGI(TAG, "touch initialization: %s", esp_err_to_name(err));
-    err = sunton_sd_smoke();
-    ESP_LOGI(TAG, "read-only SD check: %s", esp_err_to_name(err));
-    ESP_LOGI(TAG, "ready free internal=%u psram=%u",
+    err = sunton_sd_mount_readonly();
+    ESP_LOGI(TAG, "read-only SD mount: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "ScummVM not started because the read-only game-data mount failed");
+        return;
+    }
+    esp_vfs_littlefs_conf_t data_fs = {
+        .base_path = "/scummvm-data",
+        .partition_label = "scummdata",
+        .format_if_mount_failed = false,
+        .dont_mount = false,
+    };
+    err = esp_vfs_littlefs_register(&data_fs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "engine-data LittleFS mount failed: %s", esp_err_to_name(err));
+        return;
+    }
+    size_t total = 0, used = 0;
+    if (esp_littlefs_info("scummdata", &total, &used) == ESP_OK) {
+        ESP_LOGI(TAG, "engine-data LittleFS mounted: %u/%u bytes used",
+                 (unsigned)used, (unsigned)total);
+    }
+    ESP_LOGI(TAG, "starting ScummVM; free internal=%u psram=%u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    err = scummvm_backend_start();
+    ESP_LOGI(TAG, "ScummVM task start: %s", esp_err_to_name(err));
 }

@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import os
 import secrets
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from .serial_protocol import (
     HEADER,
     MAGIC,
     MAX_PAYLOAD,
+    VERSION,
     OP_ACK,
     OP_ERROR,
     OP_KEY,
@@ -104,6 +106,50 @@ def read_frame(port, timeout: float = 10.0) -> tuple[bytes, Frame]:
     raise TimeoutError("timed out waiting for a serial frame")
 
 
+def capture_screenshot(port, capture, sequence: int) -> None:
+    pending = bytearray()
+    acknowledged = False
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        data = port.read(4096)
+        if not data:
+            continue
+        capture.write(data)
+        pending.extend(data)
+        deadline = time.monotonic() + 10.0
+        while True:
+            start = pending.find(MAGIC)
+            if start < 0:
+                pending[:] = pending[-1:] if pending.endswith(MAGIC[:1]) else b""
+                break
+            if start:
+                del pending[:start]
+            if len(pending) < HEADER.size:
+                break
+            _, version, _, _, length = HEADER.unpack_from(pending)
+            if version != VERSION or length > MAX_PAYLOAD:
+                del pending[0]
+                continue
+            frame_size = HEADER.size + length + 4
+            if len(pending) < frame_size:
+                break
+            try:
+                frame = decode_frame(bytes(pending[:frame_size]))
+            except ProtocolError:
+                del pending[0]
+                continue
+            del pending[:frame_size]
+            if frame.sequence != sequence:
+                continue
+            if not acknowledged:
+                if frame.opcode != OP_ACK or not frame.payload or frame.payload[0] != 0:
+                    raise ProtocolError("screenshot request was not acknowledged")
+                acknowledged = True
+            elif frame.opcode == OP_SCREENSHOT_END:
+                return
+    raise TimeoutError("timed out waiting for screenshot frames")
+
+
 def next_sequence() -> int:
     return secrets.randbelow(0x10000)
 
@@ -155,6 +201,8 @@ def command_flash(args) -> None:
         "esp32s3",
         "--port",
         args.port,
+        "--baud",
+        str(args.baud),
         "write_flash",
         "0x0",
         str(image),
@@ -178,10 +226,18 @@ def command_monitor(args) -> None:
     }
     if args.manifest:
         metadata["build_manifest"] = json.loads(args.manifest.read_text(encoding="utf-8"))
+    metadata["reset_on_open"] = args.reset
     start = time.monotonic()
     count = 0
     try:
         with serial.Serial(args.port, args.baud, timeout=0.25) as port, output.open("wb") as capture:
+            if args.reset:
+                port.setDTR(False)
+                port.setRTS(False)
+                time.sleep(0.1)
+                port.setRTS(True)
+                time.sleep(0.1)
+                port.setRTS(False)
             while args.seconds <= 0 or time.monotonic() - start < args.seconds:
                 data = port.read(4096)
                 if data:
@@ -220,22 +276,7 @@ def command_protocol(args) -> None:
             port.write(encode_frame(OP_SCREENSHOT_REQUEST, sequence))
             port.flush()
             with output.open("wb") as capture:
-                _, response = read_frame(port)
-                if (
-                    response.sequence != sequence
-                    or response.opcode != OP_ACK
-                    or not response.payload
-                    or response.payload[0] != 0
-                ):
-                    raise ProtocolError("screenshot request was not acknowledged")
-                capture.write(encode_frame(response.opcode, response.sequence, response.payload))
-                while True:
-                    raw, frame = read_frame(port)
-                    if frame.sequence != sequence:
-                        continue
-                    capture.write(raw)
-                    if frame.opcode == OP_SCREENSHOT_END:
-                        break
+                capture_screenshot(port, capture, sequence)
             output.with_suffix(output.suffix + ".json").write_text(
                 json.dumps(
                     {
@@ -278,7 +319,12 @@ def command_protocol(args) -> None:
 
 def add_serial_options(parser) -> None:
     parser.add_argument("--port", required=True, help="host serial device, e.g. /dev/cu.usbmodem...")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument(
+        "--baud",
+        type=int,
+        default=os.environ.get("ESPTOOL_BAUD", "115200"),
+        help="serial baud rate (default: ESPTOOL_BAUD or 115200)",
+    )
 
 
 def main() -> None:
@@ -300,6 +346,11 @@ def main() -> None:
     add_serial_options(monitor)
     monitor.add_argument("--output", type=Path, required=True)
     monitor.add_argument("--seconds", type=float, default=0, help="0 captures until interrupted")
+    monitor.add_argument(
+        "--reset",
+        action="store_true",
+        help="request an RTS hard reset immediately before capturing",
+    )
     monitor.add_argument(
         "--manifest",
         type=Path,

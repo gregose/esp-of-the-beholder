@@ -1,0 +1,195 @@
+diff --git a/configure b/configure
+index ff45575d..fc4f37ac 100755
+--- a/configure
++++ b/configure
+@@ -1826,6 +1826,11 @@ arm-*riscos)
+ 	datadir='${datarootdir}/data'
+ 	docdir='${datarootdir}/docs'
+ 	;;
++esp32)
++	_host_os=espidf
++	_host_cpu=`echo $HOST_ALIAS | cut -f 1 -d '-'`
++	_host_alias=${HOST_ALIAS}
++	;;
+ raspberrypi)
+ 	_host_os=linux
+ 	_host_cpu=arm
+@@ -2052,7 +2057,7 @@ else
+ fi
+ 
+ case $_host in
+-arm-*riscos | ds | openpandora | psp | psp2 | switch)
++esp32 | arm-*riscos | ds | openpandora | psp | psp2 | switch)
+ 	if test "$_debug_build" = auto; then
+ 		# If you want to debug one of these platforms, use '--disable-optimizations --enable-debug'
+ 		_debug_build=no
+@@ -3850,6 +3855,18 @@ if test -n "$_host"; then
+ 			_freetype2=no
+ 			_port_mk="backends/platform/ds/ds.mk"
+ 			;;
++		esp32)
++			_backend="esp32"
++			_build_scalers=no
++			_build_aspect=no
++			_savegame_timestamp=no
++			_translation=no
++			_text_console=no
++			_vkeybd=yes
++			_dynamic_modules=no
++			_plugins_default=static
++			_port_mk="backends/platform/esp32/esp32.mk"
++			;;
+ 		gamecube)
+ 			_backend="wii"
+ 			_build_scalers=no
+@@ -4319,6 +4336,9 @@ case $_backend in
+ 	ds)
+ 		append_var INCLUDES '-I$(srcdir)/backends/platform/ds'
+ 		;;
++	esp32)
++		append_var INCLUDES '-I$(srcdir)/backends/platform/esp32'
++		;;
+ 	emscripten)
+ 		_sdl=yes
+ 		append_var MODULES "backends/platform/sdl"
+@@ -4864,7 +4884,7 @@ fi
+ # Enable 16bit support only for backends which support it
+ #
+ case $_backend in
+-	3ds | android | dc | ds | emscripten | ios7 | kolibrios | maemo | null | opendingux | miyoomini | miyoo | openpandora | psp | psp2 | sailfish | samsungtv | sdl | switch | wii)
++	3ds | android | dc | ds | esp32 | emscripten | ios7 | kolibrios | maemo | null | opendingux | miyoomini | miyoo | openpandora | psp | psp2 | sailfish | samsungtv | sdl | switch | wii)
+ 		if test "$_16bit" = auto ; then
+ 			_16bit=yes
+ 		else
+@@ -7882,6 +7902,14 @@ case $_host_os in
+ 
+ 		LIBS="-Wl,-Bstatic $static_libs -Wl,-Bdynamic $system_libs -llog -landroid -loboe -ljnigraphics -lEGL"
+ 		;;
++	espidf)
++		append_var DEFINES "-DSYSTEM_NOT_SUPPORTING_D_TYPE"
++		append_var DEFINES "-DSYSTEM_NOT_SUPPORTING_FILENO"
++		append_var LDFLAGS "-r"
++		append_var LDFLAGS "-Wl,--gc-sections"
++		append_var LDFLAGS "-u scummvm_main -u OSystem_esp32_create"
++		_detection_features_full=no
++		;;
+ 	ds)
+ 		# Moved -Wl,--gc-sections here to avoid it interfering with the library checks
+ 		if test "$_dynamic_modules" = no ; then
+diff --git a/backends/platform/esp32/components/scummvm/CMakeLists.txt b/backends/platform/esp32/components/scummvm/CMakeLists.txt
+new file mode 100644
+index 00000000..8c7f52af
+--- /dev/null
++++ b/backends/platform/esp32/components/scummvm/CMakeLists.txt
+@@ -0,0 +1,91 @@
++
++#Enable engines to compile in here.
++# T-Deck S3 starter set — small and fast to build. Add more once the
++# base system is stable (see README for the full list of candidates).
++set(ENGINES kyra)
++
++#Sub-engines (indicated by a dash in the ./configure help)
++set(SUBENGINES eob)
++
++#Note you may need to delete the build/ directory to force a reconfigure after
++#changing this.
++
++#These are heuristics... technically the lib name could be entirely different from
++#the engine name, but for now it seems to work.
++foreach(engine ${ENGINES})
++	list(APPEND ENGINE_LIBS "engines/${engine}/lib${engine}.a")
++endforeach()
++foreach(engine ${ENGINES} ${SUBENGINES})
++	list(APPEND ENGINE_SW "--enable-engine=${engine}")
++endforeach()
++
++
++
++#The libs compiled by scummvm 'make libs' as defined in esp32.mk
++set(LIBS libdetect.a base/libbase.a ${ENGINE_LIBS}
++	engines/libengines.a gui/libgui.a backends/libbackends.a
++	video/libvideo.a image/libimage.a graphics/libgraphics.a
++	audio/libaudio.a math/libmath.a common/libcommon.a
++	common/compression/libcompression.a common/formats/libformats.a
++	)
++
++#Make scummvm dir into absolute path
++file(REAL_PATH ${COMPONENT_DIR}/../../../../.. SCUMMVM_DIR)
++
++list(TRANSFORM LIBS PREPEND "${SCUMMVM_DIR}/")
++
++idf_component_register(
++	SRCS
++		"${SCUMMVM_DIR}/backends/fs/posix/posix-fs.cpp"
++		"${SCUMMVM_DIR}/backends/fs/posix/posix-iostream.cpp"
++		"${SCUMMVM_DIR}/backends/mixer/null/null-mixer.cpp"
++	INCLUDE_DIRS "${SCUMMVM_DIR}/"
++	WHOLE_ARCHIVE
++)
++set_source_files_properties(
++	"${SCUMMVM_DIR}/backends/fs/posix/posix-fs.cpp"
++	"${SCUMMVM_DIR}/backends/fs/posix/posix-iostream.cpp"
++	PROPERTIES COMPILE_DEFINITIONS "POSIX;HAVE_CONFIG_H"
++)
++set_source_files_properties(
++	"${SCUMMVM_DIR}/backends/mixer/null/null-mixer.cpp"
++	PROPERTIES COMPILE_DEFINITIONS HAVE_CONFIG_H
++)
++idf_build_set_property(COMPILE_OPTIONS "-Wno-error=deprecated-enum-float-conversion" APPEND)
++idf_build_set_property(COMPILE_OPTIONS "-Wno-error=reorder" APPEND)
++
++include(ExternalProject)
++
++idf_build_set_property(COMPILE_OPTIONS "-Wno-format" APPEND)
++
++get_property(COMPILE_FLAGS GLOBAL PROPERTY COMPILE_FLAGS)
++string(REPLACE "\"" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
++string(REPLACE "\"" "" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
++string(APPEND CMAKE_CXX_FLAGS " -frtti")
++
++get_filename_component(compilerfile ${CMAKE_C_COMPILER} NAME)
++set(hostalias xtensa-esp32s3-elf)
++
++externalproject_add(scummvm_build
++	PREFIX "${CMAKE_BINARY_DIR}/scummvm-build"
++	SOURCE_DIR "${SCUMMVM_DIR}"
++	CONFIGURE_COMMAND cd ${SCUMMVM_DIR}
++		#Note script uses this to figure out prefix
++		COMMAND export HOST_ALIAS=${hostalias}
++		COMMAND export CXXFLAGS=${CMAKE_CXX_FLAGS}\ -DESP_PLATFORM=1
++		COMMAND export CFLAGS=${CMAKE_C_FLAGS}\ -DESP_PLATFORM=1
++		COMMAND ./configure --host=esp32 --disable-vkeybd --disable-all-engines --disable-detection-full --disable-mt32emu ${ENGINE_SW}
++	BUILD_IN_SOURCE 1
++	BUILD_ALWAYS 0
++	BUILD_COMMAND make -j -C "${SCUMMVM_DIR}" libs
++	BUILD_BYPRODUCTS ${LIBS}
++	INSTALL_COMMAND ""
++	USES_TERMINAL_CONFIGURE TRUE
++	USES_TERMINAL_BUILD TRUE
++	)
++
++target_link_libraries(${COMPONENT_LIB} INTERFACE ${LIBS} scummvm_lib)
++
++add_prebuilt_library(scummvm_lib ${LIBS} PRIV_REQUIRES espressif__zlib georgik__ogg espressif__libpng)
++
++add_dependencies(scummvm_lib scummvm_build)
+diff --git a/backends/platform/esp32/esp32.mk b/backends/platform/esp32/esp32.mk
+new file mode 100644
+--- /dev/null
++++ b/backends/platform/esp32/esp32.mk
+@@ -0,0 +1,4 @@
++# Picked up by ScummVM's make system to archive enabled detection objects.
++libs: $(DETECT_OBJS) $(OBJS)
++	$(AR)P libdetect.a $(DETECT_OBJS)
++	$(RANLIB) libdetect.a
+diff --git a/backends/platform/esp32/components/scummvm/idf_component.yml b/backends/platform/esp32/components/scummvm/idf_component.yml
+new file mode 100644
+index 00000000..8a803833
+--- /dev/null
++++ b/backends/platform/esp32/components/scummvm/idf_component.yml
+@@ -0,0 +1,5 @@
++## IDF Component Manager Manifest File
++dependencies:
++  espressif/zlib: "^1.3.0"
++  georgik/ogg: "^1.3.5~1"
++  espressif/libpng: "^1.6.39~1"

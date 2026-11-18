@@ -2,6 +2,7 @@
 #include "board_sunton.h"
 
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_log.h"
@@ -9,15 +10,79 @@
 #include "freertos/semphr.h"
 
 enum { WIDTH = 800, HEIGHT = 480 };
+static const char *TAG = "sunton-display";
 static esp_lcd_panel_handle_t panel;
-static uint16_t *framebuffer;
+static uint16_t *framebuffers[2];
+static unsigned displayed_framebuffer;
+static unsigned pending_framebuffer;
+static volatile uint32_t frame_complete_count;
+static uint32_t pending_completion_count;
+static uint32_t presented_frame_count;
+static uint32_t frame_sync_timeout_count;
 static SemaphoreHandle_t screen_lock;
+static SemaphoreHandle_t render_lock;
+static SemaphoreHandle_t frame_complete;
+static bool swap_pending;
+static bool swap_uncertain;
+static bool frame_sync_warning_logged;
 static bool display_ready;
+
+static bool IRAM_ATTR on_frame_buf_complete(esp_lcd_panel_handle_t panel,
+                                            const esp_lcd_rgb_panel_event_data_t *event_data,
+                                            void *user_ctx)
+{
+    (void)panel;
+    (void)event_data;
+    (void)user_ctx;
+    BaseType_t higher_priority_task_woken = pdFALSE;
+    ++frame_complete_count;
+    xSemaphoreGiveFromISR(frame_complete, &higher_priority_task_woken);
+    return higher_priority_task_woken == pdTRUE;
+}
+
+static bool resolve_pending_swap(void)
+{
+    if (swap_uncertain) {
+        return false;
+    }
+    if (swap_pending && frame_complete_count != pending_completion_count) {
+        displayed_framebuffer = pending_framebuffer;
+        swap_pending = false;
+        if (frame_sync_warning_logged) {
+            ESP_LOGI(TAG, "framebuffer ownership recovered; displayed=%u callbacks=%u",
+                     displayed_framebuffer, (unsigned)frame_complete_count);
+            frame_sync_warning_logged = false;
+        }
+    }
+    return !swap_pending;
+}
+
+static bool wait_for_pending_swap(TickType_t timeout)
+{
+    TickType_t started = xTaskGetTickCount();
+    while (!resolve_pending_swap()) {
+        TickType_t elapsed = xTaskGetTickCount() - started;
+        if (elapsed >= timeout) {
+            return false;
+        }
+        TickType_t remaining = timeout - elapsed;
+        xSemaphoreTake(frame_complete, remaining);
+    }
+    return true;
+}
 
 esp_err_t sunton_display_init(void)
 {
     screen_lock = xSemaphoreCreateMutex();
     if (!screen_lock) {
+        return ESP_ERR_NO_MEM;
+    }
+    render_lock = xSemaphoreCreateMutex();
+    if (!render_lock) {
+        return ESP_ERR_NO_MEM;
+    }
+    frame_complete = xSemaphoreCreateBinary();
+    if (!frame_complete) {
         return ESP_ERR_NO_MEM;
     }
     esp_lcd_rgb_panel_config_t config = {
@@ -29,7 +94,7 @@ esp_err_t sunton_display_init(void)
             .flags.pclk_active_neg = true,
         },
         .data_width = 16,
-        .num_fbs = 1,
+        .num_fbs = 2,
         .bounce_buffer_size_px = 20 * WIDTH,
         .dma_burst_size = 64,
         .hsync_gpio_num = 39, .vsync_gpio_num = 41, .de_gpio_num = 40,
@@ -41,18 +106,27 @@ esp_err_t sunton_display_init(void)
     if (err != ESP_OK) {
         return err;
     }
+    const esp_lcd_rgb_panel_event_callbacks_t callbacks = {
+        .on_frame_buf_complete = on_frame_buf_complete,
+    };
+    if ((err = esp_lcd_rgb_panel_register_event_callbacks(panel, &callbacks, NULL)) != ESP_OK) {
+        return err;
+    }
     if ((err = esp_lcd_panel_reset(panel)) != ESP_OK ||
         (err = esp_lcd_panel_init(panel)) != ESP_OK ||
-        (err = esp_lcd_rgb_panel_get_frame_buffer(panel, 1, (void **)&framebuffer)) != ESP_OK) {
+        (err = esp_lcd_rgb_panel_get_frame_buffer(panel, 2,
+                                                   (void **)&framebuffers[0],
+                                                   (void **)&framebuffers[1])) != ESP_OK) {
         return err;
     }
     static const uint16_t colors[] = {0xffff, 0xffe0, 0x07ff, 0x07e0, 0xf81f, 0xf800, 0x001f, 0};
     for (unsigned y = 0; y < HEIGHT; ++y) {
         for (unsigned x = 0; x < WIDTH; ++x) {
-            framebuffer[y * WIDTH + x] = colors[x / 100];
+            framebuffers[0][y * WIDTH + x] = colors[x / 100];
         }
     }
-    if ((err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffer)) != ESP_OK) {
+    displayed_framebuffer = 0;
+    if ((err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffers[0])) != ESP_OK) {
         return err;
     }
     gpio_config_t backlight = {.pin_bit_mask = 1ULL << 2, .mode = GPIO_MODE_OUTPUT};
@@ -69,7 +143,9 @@ bool sunton_screen_acquire(protocol_screen_t *screen)
     if (!display_ready || xSemaphoreTake(screen_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
         return false;
     }
-    *screen = (protocol_screen_t){WIDTH, HEIGHT, (const uint8_t *)framebuffer};
+    resolve_pending_swap();
+    *screen = (protocol_screen_t){WIDTH, HEIGHT,
+                                  (const uint8_t *)framebuffers[displayed_framebuffer]};
     return true;
 }
 
@@ -78,11 +154,112 @@ void sunton_screen_release(void)
     xSemaphoreGive(screen_lock);
 }
 
+esp_err_t sunton_screen_begin_render(uint16_t **pixels)
+{
+    if (!pixels || !display_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(render_lock, portMAX_DELAY) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    if (xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
+        xSemaphoreGive(render_lock);
+        return ESP_ERR_TIMEOUT;
+    }
+    bool available = resolve_pending_swap();
+    if (available) {
+        *pixels = framebuffers[displayed_framebuffer ^ 1];
+    } else if (!frame_sync_warning_logged) {
+        ESP_LOGW(TAG, "render skipped: framebuffer ownership is uncertain; displayed=%u target=%u callbacks=%u",
+                 displayed_framebuffer, pending_framebuffer,
+                 (unsigned)frame_complete_count);
+        frame_sync_warning_logged = true;
+    }
+    xSemaphoreGive(screen_lock);
+    if (!available) {
+        xSemaphoreGive(render_lock);
+        return swap_uncertain ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
+    }
+    return ESP_OK;
+}
+
+void sunton_screen_cancel_render(void)
+{
+    xSemaphoreGive(render_lock);
+}
+
+esp_err_t sunton_screen_present(const uint16_t *pixels)
+{
+    if (!pixels || !display_ready) {
+        if (display_ready) {
+            xSemaphoreGive(render_lock);
+        }
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
+        xSemaphoreGive(render_lock);
+        return ESP_ERR_TIMEOUT;
+    }
+    if (!resolve_pending_swap() || pixels != framebuffers[displayed_framebuffer ^ 1]) {
+        xSemaphoreGive(screen_lock);
+        xSemaphoreGive(render_lock);
+        return swap_uncertain ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
+    }
+    pending_framebuffer = displayed_framebuffer ^ 1;
+    esp_err_t err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT,
+                                               framebuffers[pending_framebuffer]);
+    if (err == ESP_OK) {
+        swap_pending = true;
+        pending_completion_count = frame_complete_count;
+        if (wait_for_pending_swap(pdMS_TO_TICKS(100))) {
+            ++presented_frame_count;
+            if (presented_frame_count % 100 == 0) {
+                ESP_LOGI(TAG, "presented=%u frame_callbacks=%u timeouts=%u",
+                         (unsigned)presented_frame_count,
+                         (unsigned)frame_complete_count,
+                         (unsigned)frame_sync_timeout_count);
+            }
+        } else {
+            ++frame_sync_timeout_count;
+            if (!frame_sync_warning_logged) {
+                ESP_LOGW(TAG, "frame-sync timeout; update skipped and both buffers retained (displayed=%u target=%u callbacks=%u timeouts=%u)",
+                         displayed_framebuffer, pending_framebuffer,
+                         (unsigned)frame_complete_count,
+                         (unsigned)frame_sync_timeout_count);
+                frame_sync_warning_logged = true;
+            }
+            err = ESP_ERR_TIMEOUT;
+        }
+    } else {
+        swap_uncertain = true;
+        ESP_LOGE(TAG, "framebuffer selection failed; buffer ownership is uncertain: %s",
+                 esp_err_to_name(err));
+    }
+    xSemaphoreGive(screen_lock);
+    xSemaphoreGive(render_lock);
+    return err;
+}
+
 void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length)
 {
-    if (!display_ready || xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
+    uint16_t *pixels;
+    if (sunton_screen_begin_render(&pixels) != ESP_OK) {
         return;
     }
+    if (xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
+        sunton_screen_cancel_render();
+        return;
+    }
+    resolve_pending_swap();
+    if (swap_pending || swap_uncertain) {
+        xSemaphoreGive(screen_lock);
+        sunton_screen_cancel_render();
+        return;
+    }
+    memcpy(pixels, framebuffers[displayed_framebuffer],
+           WIDTH * HEIGHT * sizeof(*pixels));
+    xSemaphoreGive(screen_lock);
+
     unsigned x = 0, y = 0;
     if (opcode == 0x20 && length == 5) {
         x = payload[1] | (unsigned)payload[2] << 8;
@@ -93,12 +270,11 @@ void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t lengt
     }
     for (unsigned yy = y; yy < y + 10 && yy < HEIGHT; ++yy) {
         for (unsigned xx = x; xx < x + 10 && xx < WIDTH; ++xx) {
-            framebuffer[yy * WIDTH + xx] ^= 0xffff;
+            pixels[yy * WIDTH + xx] ^= 0xffff;
         }
     }
-    esp_err_t err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffer);
-    xSemaphoreGive(screen_lock);
+    esp_err_t err = sunton_screen_present(pixels);
     if (err != ESP_OK) {
-        ESP_LOGE("sunton-display", "input display update failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "input display update failed: %s", esp_err_to_name(err));
     }
 }

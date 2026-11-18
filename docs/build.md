@@ -2,9 +2,11 @@
 
 ## Pinned baseline
 
-`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD smoke, and serial-input/screenshot code; ScummVM and audio are not integrated.
+`config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD access, and serial-input/screenshot code. M3 detects Greg's DOS/English EOB1 and loads its engine data; Greg saw the intro or title and character generation, and reported a steady panel in a brief check. Sustained physical stability and power-cycle restart behavior remain unverified.
 
 The connected PCB is marked `ESP32-8048S050`; runtime probes confirmed 16 MB flash, 8 MiB octal PSRAM and a GT911 touch controller. The module suffix and the meaning of its `TF1 V1.2` marking are not confirmed. The default partition table is only a build baseline, not a product partition layout.
+
+For limited local detection troubleshooting, Greg may place a GOG copy under `local/games/`. `/local/` is git-ignored and excluded from the build-manifest source-tree hash; it is not a build input. Inspect only file names, sizes, and MD5s needed for detection. Never stage, commit, publish, upload, modify, or include these files in ScummVM source, build inputs, firmware, or CI. The original SD card remains read-only.
 
 ## 1. Prepare an isolated SBX
 
@@ -42,7 +44,11 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -v'
 ```
 
-`tools/build.sh` deletes and rebuilds `build/` and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py --build-dir build --image ... --source-revision "$REV" --output ...` to record the revision, source-tree hash, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in source or build inputs. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+`tools/build.sh` deletes and rebuilds `build/` and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py --build-dir build --image ... --source-revision "$REV" --output ...` to record the revision, source-tree hash, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+
+`tools/build.sh` also chooses a ScummVM source-cache path keyed by the sorted patch-set SHA-256. `tools/prepare_scummvm.sh` clones the exact pinned tag when that path is absent, verifies the peeled commit and clean checkout, then runs `git apply --check` followed by `git apply` for every `patches/scummvm/*.patch`. A matching cached checkout is reused only when its patch hash matches and every patch passes reverse-check. Dirty checkouts, mismatched hashes, and patch failures stop the build; use a fresh path rather than accepting an already-patched variant. Git operations on the project worktree and commits remain on the host; the pinned dependency checkout is cloned/patched inside SBX. `tools/scummvm_patches.py` prints the aggregate and per-file hashes; the firmware manifest records both. The review rationale for each patch is in [patches/scummvm/README.md](../patches/scummvm/README.md).
+
+The patches add ESP32-S3 build integration, the ESP-only recursive detector path, and a small Kyra text-input ordering fix. The ScummVM source cache must not contain `backends/platform/esp32/flash_data/games/`; preparation refuses that path if it contains files. The app builds only Kyra's EOB subengine, disables full-engine detection and the unused MT-32 emulator, and uses a null mixer. The startup scanner is restricted to Kyra EOB1 under `/sdcard/games`; the SD block device and ScummVM filesystem nodes refuse writes. The LittleFS image is created from `dists/engine-data/kyra.dat` alone. Never stage or commit game files, including the optional `local/games/` inspection copy; never copy them into ScummVM source, build inputs, firmware, or CI.
 
 All builds, tests, and screenshot decoding/conversion run in SBX. For a raw screenshot-frame capture shared in the worktree:
 
@@ -52,6 +58,28 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 ```
 
 The M1 decoder outputs a BMP from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete.
+
+For each hardware candidate, preserve the ELF and manifest before rebuilding (both are
+generated build artifacts, not game data), and decode backtraces in SBX after capturing:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1
+   mkdir -p captures/run-1
+   cp build/esp_of_the_beholder.elf captures/run-1/firmware.elf
+   cp dist/esp-of-the-beholder-sunton.json captures/run-1/firmware.json'
+# Capture on the host using --manifest captures/run-1/firmware.json.
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1
+   python -m tools.decode_backtrace captures/run-1/boot.raw captures/run-1/firmware.elf \
+     --output captures/run-1/backtrace.txt'
+```
+
+The decoder extracts PC:SP pairs from `Backtrace:` lines, including failed
+allocation reports, and uses the bundled Xtensa `addr2line`. It writes a text
+file, reports when no frames exist, and fails on a missing ELF or tool. Match
+the ELF and manifest to the flashed image; decoding against a later build is
+misleading.
 
 ## 3. Host-only USB commands
 
@@ -81,16 +109,16 @@ It writes the bootloader, partition table, app, and bytes between those segments
 
 The flash tool checks target, no-game-data flag, image length and hash against the sidecar before invoking esptool; it does not prove which physical device is connected. Host esptool 4.7.0 requires the compatible `write_flash` spelling used by the tool; the bundled 5.6.0 also works. A missing dependency should be installed with the host requirements, not by downgrading the IDF toolchain.
 
-All host commands require `--port`; `--baud` defaults to 115200. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
+All host commands require `--port`. `--baud` defaults to `ESPTOOL_BAUD` when set, otherwise 115200; for flashing it is passed to esptool, and for serial commands it sets the UART rate. The firmware console remains at 115200, so pass `--baud 115200` to monitor/screenshot when `ESPTOOL_BAUD` is set for faster flashing. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
 
 Capture a bounded boot/runtime log. The optional manifest must identify firmware independently known to be installed, not merely the latest build. The output is raw UART plus a `.json` timestamp, count and SHA-256 sidecar; no manifest is recorded if omitted.
 
 ```sh
-python -m tools.host_device monitor --port "$PORT" --seconds 15 \
+python -m tools.host_device monitor --port "$PORT" --seconds 15 --reset \
   --output captures/boot.raw --manifest dist/esp-of-the-beholder-sunton.json
 ```
 
-If reset output is missed, reset the board while the monitor is open. `--seconds 0` captures until interrupted. Only one program can own the serial port at a time; stop the monitor before issuing other commands. Inspect captured data in SBX, for example:
+The optional `--reset` holds DTR at the run-mode level and pulses RTS using esptool's hard-reset sequence immediately before capture, so startup logs are not missed; the sidecar records whether it was requested. `--seconds 0` captures until interrupted. Only one program can own the serial port at a time; stop the monitor before issuing other commands. Inspect captured data in SBX, for example:
 
 ```sh
 sbx exec -w "$PWD" "$SBX" bash -lc \
@@ -106,7 +134,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
 ```
 
-The host command saves frames and a sidecar containing the caller-supplied manifest, hash, byte count and elapsed time. The sidecar is not proof of installed firmware; match the boot log independently. The host command only waits for an end frame; the decoder validates dimensions, sequence, ordering, length and image CRC before producing a BMP. At 115200 baud a full capture currently takes about 68 seconds and locks the framebuffer and serial log for the transfer. Queued physical input can be delayed; queue overflow is logged. A framebuffer capture does **not** show physical panel flicker or drift.
+The host command reads the raw UART stream in batches and saves it with a sidecar containing the caller-supplied manifest, hash, byte count and elapsed time. The sidecar is not proof of installed firmware; match the boot log independently. The host command only waits for an end frame; the decoder validates dimensions, sequence, ordering, length and image CRC before producing a BMP. Frame-by-frame reads lost two chunks on the M3 candidate; a bulk-read capture decoded successfully. M2 measured full 800×480 RGB565 captures at 68.060 and 68.040 seconds at 115200 baud (the 768,000-byte payload alone has a 66.7-second 8N1 wire-time floor). The transfer locks the framebuffer and serial log; queued physical input can be delayed and queue overflow is logged. A framebuffer capture does **not** show physical panel flicker or drift.
 
 Inject inputs with the host client. Coordinates are screen pixels (`x` 0–799, `y` 0–479), keycodes are unsigned 16-bit integers, and text is 1–256 UTF-8 bytes with no NUL. The `--log-output` option captures raw replies and device logs (including binary frames) while the command executes and for one second afterward; it overwrites the named file and does not add a build-identity sidecar.
 
@@ -115,11 +143,13 @@ python -m tools.host_device tap --port "$PORT" --log-output captures/tap.raw 120
 python -m tools.host_device drag --port "$PORT" --log-output captures/drag.raw 200 200 250 230
 python -m tools.host_device key --port "$PORT" --log-output captures/key.raw 65
 python -m tools.host_device text --port "$PORT" --log-output captures/text.raw 'M2'
+python -m tools.host_device text --port "$PORT" 'GREG'
+python -m tools.host_device key --port "$PORT" 13  # Enter
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -a "input source=injected" captures/{tap,drag,key,text}.raw'
 ```
 
-An ACK means the input queue accepted the event, not that it was consumed or acted on. Check the `input source=injected` consumer log or compare decoded framebuffer captures. Record the installed source revision from boot separately. The one-second log window is bounded and may miss delayed events; a missing consumer log is not proof of success.
+An ACK means the input queue accepted the event, not that it was consumed or acted on. Text is expanded to key-down/up pairs for ScummVM; keycodes are its `Common::KeyCode` values (Enter 13, Backspace 8, Escape 27). See [serial-protocol.md](serial-protocol.md) for character limits. Check the `input source=injected` consumer log or compare decoded framebuffer captures. Record the installed source revision from boot separately. The one-second log window is bounded and may miss delayed events; a missing consumer log is not proof of success.
 
 `tap` sends down then up, `drag` sends down, one move, then up, and `key` sends press then release. `text` sends one UTF-8 payload. These are smoke-test inputs, not a general gesture recorder. The shared framing and decoder implementation is `tools/serial_protocol.py`; its wire limits, status codes, CRC and screenshot format are specified in [serial-protocol.md](serial-protocol.md).
 
@@ -132,6 +162,10 @@ For **physical** verification, run bounded `monitor`, ask a person to tap and dr
 - **Screenshot timeout or decode failure:** confirm the endpoint booted, use 115200 baud, and keep the port open through the full transfer. The decoder intentionally rejects incomplete, reordered or corrupt chunks. Do not interpret a partial file as a screenshot.
 - **Touch missing:** verify the controller ID and both candidate I²C addresses. This board's R17 is unpopulated; do not assume GPIO18 controls INT or enable audio before the touch reset/address behavior is understood.
 - **SD mount failure:** preserve the card and report the error; never retry with formatting or a writable mount. An early M2 crash resulted from an uninitialized FatFS object; zero-initialize it before mount.
+- **`KYRA.DAT` missing/corrupted:** the engine-data LittleFS image contains only ScummVM's `kyra.dat`; an earlier build logged `esp_littlefs: failed to read ... err=257` (`ESP_ERR_NO_MEM`) and internal-memory allocation failures. After a USB power cycle the PSRAM-first candidate mounted SD, detected EOB1 and reported `kyra.dat checksum PASS` without allocation failures. Repeating the diagnostic checksum on every archive-member open caused multi-minute startup and idle-task watchdog warnings. The verified game-start candidate checks only the first open and yields during long reads; it still logged one nonfatal idle-task watchdog warning during rapid small archive-member opens. Do not alter or copy Greg's game files.
+- **Memory diagnostics:** after board initialization and before the ScummVM task, `heap_caps_malloc_extmem_enable(0)` makes normal allocations try PSRAM first. FreeRTOS task stacks and objects still use internal RAM; the shared 4 KiB read buffer and its mutex use static internal storage. `memory:` logs report free, largest block, and summed per-heap minimum-free values for internal, DMA, PSRAM, and RTC RAM, plus stack high-water bytes. These overlapping capability totals and summed low-water values are not additive or an exact simultaneous global minimum. Check `backend-ready`, `engine-start`, GUI, EOB PAK, `kyra-before-open`, `kyra-after-open`, `kyra-after-checksum`, and periodic `runtime` logs; `kyra.dat checksum PASS` is the app-side footer/MD5 check, not by itself proof that the engine loaded the archive. `ALLOC_FAIL` logs the first eight failed allocations with capability bits and up to six backtrace frames; `allocation_failures` retains the total. The diagnostic checksum reads only ScummVM engine data and adds startup I/O.
+- **SD initialization after reset:** the PSRAM-first candidate (image SHA-256 `d7d0235d5769d76a247e698c5a0daee3add02cecc2d57e0315838e66a91f1da1`) failed read-only SD initialization on three reset attempts (`ESP_ERR_INVALID_SIZE`, `ESP_ERR_NOT_SUPPORTED`, `ESP_ERR_INVALID_ARG`); a USB power cycle restored mounting. Leave the SD card untouched, and capture a new bounded boot. Never format or write the SD card.
+- **Display frame-sync timeout:** do not make a missed completion fatal or overwrite a buffer with uncertain ownership. The driver logs and skips the update, retains both buffers, and resumes only after a later frame-buffer-complete callback. The final boot had two recovered timeouts and no reboot; physical stability still needs a fresh check.
 - **Physical stability:** successful IDF initialization or a framebuffer BMP is not a panel test. Record a human observation and its duration; a short smoke check does not prove long-term stability.
 
 ## M1 verification and limits
@@ -151,3 +185,51 @@ Two complete 800×480 RGB565 framebuffer captures on that revision decoded succe
 The second capture showed changes after acknowledged injected touch/drag, key, and text commands; a separate raw log records each kind reaching the device input consumer. The framebuffer comparison is not proof of physical panel stability. Greg observed stable vertical color bars without flicker, shimmer, tearing or drift on revision `d2754e930d3de2e19fdd82e030dbe4a221d5743d`; this is a short human observation, not a long-duration stability test. During Greg's physical tap and drag test on that revision, the device log recorded GT911 down, move and up events in the input consumer, including near-edge coordinates. This is separate from the injected-input test.
 
 The local, ignored evidence under `captures/` includes `m2-final-boot.raw`, `m2-physical-touch.raw` (previous revision), `m2-final-input-and-capture.raw`, and the decoded `m2-final-screen-1.png` and `m2-final-screen-2.png`. Host-tool `m2-host-tool-input.raw` separately demonstrates `--log-output`. The normal monitor and screenshot captures have sidecars with hashes; caller-supplied build identity must be checked against the boot log. These files are not game data and are not firmware inputs.
+
+## M3 software build evidence and remaining hardware work
+
+On image SHA-256 `a2c467b1bf8fd7f90e11f0f35b89ae42a1a2f65cf7fe3bdc3edd34237a8e8719`, built from revision `0aba749b4c5f10f99b463109e448670c9c5be97d`, the SD card mounted read-only, EOB1 was detected, `kyra.dat` passed the app-side checksum, and Greg saw the intro or title and reached character generation. A CRC-checked framebuffer showed character generation. He reported no flicker or horizontal shift during a brief physical check; longer physical stability is unverified.
+
+The bounded boot reported no failed allocations or LittleFS errors. Internal free / largest / summed minimum in bytes were: backend ready `122891 / 40960 / 82400`; engine start `122891 / 40960 / 82400`; GUI overlay `122891 / 40960 / 82400`; PAK before and after open `122891 / 40960 / 82400`; KYRA before open `122891 / 40960 / 82400`; after open and checksum `122215 / 40960 / 82400`; runtime `122891 / 40960 / 82400`. The minimum exceeds 32 KiB but is not an exact simultaneous global minimum. The run logged one nonfatal idle-task watchdog warning during static-resource loading; a bounded runtime showed thousands of presentations with zero frame-sync timeouts. This is not a sustained physical display test or a power-cycle restart demonstration.
+
+On image `6f650db4ee3784f7399d4e38d818580ad03b42d63de753cbc42ee0ee89cff510` from revision `83d37309608fb880f4ed655d2fc4ab9b8ecc7dbf`, a software-reset boot again mounted SD and passed the `kyra.dat` checksum without allocation failures or LittleFS errors. Internal free / largest / summed minimum in bytes were: backend ready, engine start, GUI, PAK before and after open, KYRA before open and runtime `122631 / 40960 / 81964`; KYRA after open and checksum `121955 / 40960 / 81964`. One startup frame-sync timeout recovered without a reboot; no idle-task watchdog warning occurred in the bounded boot. Injected touch and keys navigated character creation; a `GREG` text payload appeared correctly and Enter confirmed it in CRC-checked screenshots. After allowing the stats screen to render and explicitly tapping Keep, injected text and Enter completed a four-character party; tapping Play reached the dungeon in a CRC-checked screenshot. An incomplete screenshot transfer was rejected and successfully recaptured. A prior candidate's queued text rendered `GREG` as `GGGG`, motivating the reviewable Kyra patch. A separate preceding candidate (`efc1a6ec8e0b9a276b5f5ca60b1e61215082a0a8ac802049f13a137ba9e4ef74`) produced CRC-checked intro and title screenshots. The newer candidate has not received a physical-panel check or a true power-cycle restart test; movement, combat and sustained gameplay remain unverified.
+
+The clean build used ScummVM `7d2709da5136866589f7602f5f5a7b17de03420e`, ESP-IDF 6.1.1, and the unified patches documented above. `git apply --check` and application succeeded on a fresh checkout, a repeat preparation passed reverse-check, and the checkout contained no demo game assets. The earlier final-night app binary is `0x430bb0` bytes; its 11 MiB app partition has `0x6cf450` bytes (62%) free. Bootloader size is `0x50b0` bytes, leaving `0x2f50` bytes in its partition gap.
+
+The earlier final-night 30-second boot log recorded 271,423 bytes free internal heap and 8,386,156 bytes free PSRAM at startup; after ScummVM backend initialization it recorded 94,335 bytes and 6,029,480 bytes respectively. That earlier candidate selected EOB1 and opened an EOB data PAK, but Greg observed the `KYRA.DAT` missing/corrupted modal.
+
+The earlier final-night build manifest reports `game_data_included: false`, its two per-file patch hashes, aggregate patch hash, image size, and image SHA-256. The merged image is 15,794,176 bytes (`0xf10000`); the generated LittleFS input directory contains only `kyra.dat`. Later manifests include all three patch hashes. No ScummVM sample game, user data, or SD content is copied into the repository or image.
+
+The final-night image SHA-256 is `29419e930dded0f07056932d66d6b2c262085fdfdbdbf1bab0e8066907105c2a`; its manifest source-tree SHA-256 is `6c6f339dbb14819ec92704fce4c0e5995494f5271d3c73fb107a778324cac986` and `game_data_included` is false. These identify the flashed, pre-commit tree; the manifest's `source_revision` is the prior commit because the M3 work was uncommitted at build time.
+
+### Display flicker investigation
+
+Greg reported periodic flicker and horizontal shifts on the first M3 build, source revision `e08b76e57b4414d3efdbd505b864f2222b7d32c5`; M2 color bars had appeared stable. That M3 renderer updated the one PSRAM framebuffer while the RGB panel was scanning it. This makes tearing a plausible cause, but does not establish whether the panel also experienced DMA underruns. The observed `updateScreen` duration was about 109 ms, so the display update overlaps multiple refresh intervals.
+
+The current fix uses two PSRAM framebuffers, draws only into the inactive one, and waits for the RGB driver's frame-buffer-complete callback before reusing the prior frame. A timed-out swap retains both buffers, skips that update, logs the timeout, and recovers ownership only after a later callback; the final 30-second log recorded two recovered timeouts and no reset. This does not prove physical stability. An earlier brief check on a prior candidate reported no tearing; Greg must recheck the final image and correlate any shift with SD scans, ScummVM rendering, serial/screenshot traffic, and flash activity. Inspect logs for `LCD underrun`.
+
+The M3 final-night flash used the dedicated Sunton at `/dev/cu.usbserial-1120` (USB VID:PID `1A86:7523`), after the read-only ESP32-S3 v0.2/16 MB flash-ID check. At 460800 baud, esptool wrote and verified the 15,794,176-byte image in 112.8 seconds (140.39 seconds total command time). A prior 921600-baud attempt was not reliable on this CH340C/Mac link; 460800 is the measured working rate. The monitor used 115200 baud, matching the firmware console. The successful final flash and boot capture are recorded in ignored `captures/m3-final-night.raw`; no sustained test or restart demonstration was done.
+
+```sh
+ESPTOOL_BAUD=460800 python -m tools.host_device flash --port "$PORT" --confirm-layout-write
+python -m tools.host_device monitor --port "$PORT" --baud 115200 --seconds 30 \
+  --reset --output captures/m3-boot.raw --manifest dist/esp-of-the-beholder-sunton.json
+```
+
+In SBX, inspect startup, read-only SD scan, ScummVM detection/return, and heap/PSRAM logs; reproduce the static size and data-input checks with:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && idf.py size && python tools/scummvm_patches.py && find build/scummvm-data -maxdepth 1 -type f -print'
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -aE "backend ready|before ScummVM|scummvm_main returned|read-only SD|games entries|starting recursive|free internal=" captures/m3-boot.raw'
+```
+
+For the restart demonstration, capture another bounded log and reset the same board during capture:
+
+```sh
+python -m tools.host_device monitor --port "$PORT" --seconds 30 \
+  --reset --output captures/m3-restart.raw --manifest dist/esp-of-the-beholder-sunton.json
+```
+
+If `/sdcard/games` is readable but EOB1 is not detected, stop before changing the mount or copying files; ask Greg for the exact DOS edition/language and inspect only the card in place. Do not format, write, or copy SD contents. A successful build, manifest, or directory listing is not evidence that the game intro appears.

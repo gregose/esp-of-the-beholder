@@ -1,0 +1,251 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+#define FORBIDDEN_SYMBOL_ALLOW_ALL
+#define FORBIDDEN_SYMBOL_EXCEPTION_FILE
+
+#include <time.h>
+#include <sys/time.h>
+
+#include "backends/events/default/default-events.h"
+#include "backends/mixer/null/null-mixer.h"
+#include "backends/modular-backend.h"
+#include "backends/saves/default/default-saves.h"
+#include "backends/timer/default/default-timer.h"
+#include "base/main.h"
+#include "common/config-manager.h"
+#include "common/fs.h"
+#include "common/system.h"
+#include "esp-graphics.h"
+#include "esp-mutex.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "device_input.h"
+#include "posixesp-fs-factory.h"
+#include "memory_diagnostics.h"
+#include "text_input.h"
+
+static const char *TAG = "scummvm";
+static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
+static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
+extern "C" OSystem *OSystem_esp32_create(void);
+
+class OSystem_esp32 final : public ModularMixerBackend,
+                            public ModularGraphicsBackend,
+                            public Common::EventSource {
+public:
+	OSystem_esp32() {
+		_fsFactory = new POSIXESPFilesystemFactory();
+		_mousePos = Common::Point(0, 0);
+	}
+
+	void initBackend() override {
+		_timerManager = new DefaultTimerManager();
+		_eventManager = new DefaultEventManager(this);
+		_savefileManager = new DefaultSaveFileManager();
+
+		EspGraphicsManager *graphics = new EspGraphicsManager();
+		_graphicsManager = graphics;
+		graphics->init();
+
+		_mixerManager = new NullMixerManager();
+		_mixerManager->init();
+
+		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
+		BaseBackend::initBackend();
+		ESP_LOGI(TAG, "backend ready; free internal=%u psram=%u",
+		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+		memory_checkpoint("backend-ready");
+	}
+
+	void engineInit() override {
+		memory_checkpoint("engine-start");
+	}
+
+	bool pollEvent(Common::Event &event) override {
+		static uint32 lastMemoryLog = 0;
+		uint32 now = getMillis();
+		if (now - lastMemoryLog >= 10000) {
+			lastMemoryLog = now;
+			memory_checkpoint("runtime");
+		}
+		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
+		event.type = Common::EVENT_INVALID;
+		if (nextTextEvent(event)) return true;
+
+		device_input_event_t input;
+		while (device_poll_input(&input)) {
+			if (input.opcode == 0x21 && input.length == 3) {
+				uint16 code = input.payload[1] | (uint16)input.payload[2] << 8;
+				if (!code || code >= Common::KEYCODE_LAST) {
+					ESP_LOGE(TAG, "invalid injected keycode=%u", code);
+					continue;
+				}
+				uint16 ascii = code <= 127 ? code : 0;
+				if (code >= Common::KEYCODE_KP0 && code <= Common::KEYCODE_KP9)
+					ascii = '0' + code - Common::KEYCODE_KP0;
+				if (code == Common::KEYCODE_KP_ENTER) ascii = '\r';
+				event.type = input.payload[0] ? Common::EVENT_KEYDOWN : Common::EVENT_KEYUP;
+				event.kbd = Common::KeyState(static_cast<Common::KeyCode>(code), ascii);
+				return true;
+			}
+			if (input.opcode == 0x22) {
+				if (!text_input_start(&_textInput, input.payload, input.length)) {
+					ESP_LOGE(TAG, "cannot queue injected text");
+					continue;
+				}
+				if (nextTextEvent(event)) return true;
+				continue;
+			}
+			if (input.opcode != 0x20 || input.length != 5 || input.payload[0] > 2) {
+				continue;
+			}
+			const int panelX = input.payload[1] | (int)input.payload[2] << 8;
+			const int panelY = input.payload[3] | (int)input.payload[4] << 8;
+			int x = panelX;
+			int y = panelY;
+			EspGraphicsManager *graphics = static_cast<EspGraphicsManager *>(_graphicsManager);
+			if (!_graphicsManager->isOverlayVisible() &&
+			    !graphics->mapPanelPoint(panelX, panelY, x, y)) {
+				continue;
+			}
+			_mousePos = Common::Point(x, y);
+			graphics->warpMouse(x, y);
+			if (input.payload[0] == 0) {
+				event.type = Common::EVENT_LBUTTONDOWN;
+			} else if (input.payload[0] == 2) {
+				event.type = Common::EVENT_LBUTTONUP;
+			} else {
+				event.type = Common::EVENT_MOUSEMOVE;
+			}
+			event.mouse = _mousePos;
+			return true;
+		}
+		return false;
+	}
+
+	Common::MutexInternal *createMutex() override {
+		return createEspMutexInternal();
+	}
+
+	uint32 getMillis(bool skipRecord = false) override {
+		(void)skipRecord;
+		return (uint32)(esp_timer_get_time() / 1000);
+	}
+
+	void delayMillis(uint msecs) override {
+		vTaskDelay(pdMS_TO_TICKS(msecs));
+	}
+
+	void getTimeAndDate(TimeDate &date, bool skipRecord = false) const override {
+		(void)skipRecord;
+		time_t now = time(nullptr);
+		struct tm localTime;
+		localtime_r(&now, &localTime);
+		date.tm_sec = localTime.tm_sec;
+		date.tm_min = localTime.tm_min;
+		date.tm_hour = localTime.tm_hour;
+		date.tm_mday = localTime.tm_mday;
+		date.tm_mon = localTime.tm_mon;
+		date.tm_year = localTime.tm_year;
+		date.tm_wday = localTime.tm_wday;
+	}
+
+	void quit() override {
+		esp_restart();
+	}
+
+	void logMessage(LogMessageType::Type type, const char *message) override {
+		if (type == LogMessageType::kInfo || type == LogMessageType::kDebug) {
+			ESP_LOGI(TAG, "%s", message);
+		} else {
+			ESP_LOGW(TAG, "%s", message);
+		}
+	}
+
+	void addSysArchivesToSearchSet(Common::SearchSet &searchSet, int priority) override {
+		searchSet.add("engine-data", new Common::FSDirectory("/scummvm-data/", 1), priority);
+	}
+
+protected:
+	Common::Path getDefaultConfigFileName() override {
+		return "/scummvm-data/scummvm.ini";
+	}
+
+	Common::Path getDefaultLogFileName() override {
+		return "/scummvm-data/scummvm.log";
+	}
+
+private:
+	bool nextTextEvent(Common::Event &event) {
+		uint16 character;
+		bool pressed;
+		if (!text_input_next(&_textInput, &character, &pressed)) return false;
+		uint16 code = character;
+		byte flags = 0;
+		if (character >= 'A' && character <= 'Z') {
+			code = character + ('a' - 'A');
+			flags = Common::KBD_SHIFT;
+		} else if (character == '~') {
+			code = Common::KEYCODE_TILDE;
+		} else if (character > 127) {
+			code = Common::KEYCODE_INVALID;
+		}
+		event.type = pressed ? Common::EVENT_KEYDOWN : Common::EVENT_KEYUP;
+		event.kbd = Common::KeyState(static_cast<Common::KeyCode>(code), character, flags);
+		return true;
+	}
+
+	Common::Point _mousePos;
+	text_input_t _textInput = {};
+};
+
+static void scummvm_task(void *argument) {
+	(void)argument;
+	const char *argv[] = {
+		"scummvm",
+		"--game=eob",
+		"--path=/sdcard/games",
+		"--extrapath=/scummvm-data",
+		"--auto-detect",
+		"--recursive",
+	};
+	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games; engine data=/scummvm-data");
+	ESP_LOGI(TAG, "before ScummVM free internal=%u psram=%u",
+	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+	int result = scummvm_main(sizeof(argv) / sizeof(argv[0]), argv);
+	ESP_LOGI(TAG, "scummvm_main returned %d; free internal=%u psram=%u",
+	         result, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+	vTaskDelete(nullptr);
+}
+
+extern "C" esp_err_t scummvm_backend_start(void) {
+	memory_diagnostics_init();
+	g_system = OSystem_esp32_create();
+	if (!g_system) {
+		return ESP_ERR_NO_MEM;
+	}
+	heap_caps_malloc_extmem_enable(0);
+	memory_checkpoint("before-scummvm-task");
+	if (xTaskCreatePinnedToCore(scummvm_task, "scummvm", SCUMMVM_TASK_STACK_BYTES,
+	                            nullptr, 4, nullptr, 1) != pdPASS) {
+		return ESP_ERR_NO_MEM;
+	}
+	return ESP_OK;
+}
+
+extern "C" OSystem *OSystem_esp32_create(void) {
+	return new OSystem_esp32();
+}

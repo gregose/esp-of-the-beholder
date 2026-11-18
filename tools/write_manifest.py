@@ -9,10 +9,15 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+if __package__:
+    from .scummvm_patches import patch_manifest
+else:
+    from scummvm_patches import patch_manifest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_PATH = ROOT / "config" / "toolchain.lock.json"
-EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "build", "dist", "captures"}
+EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "build", "dist", "captures", "local"}
 
 
 def flash_offsets(flash_args: Path) -> list[dict[str, str]]:
@@ -83,6 +88,7 @@ def main() -> None:
         "esp_idf": lock["esp_idf"],
         "compiler": compiler,
         "scummvm": lock["scummvm"],
+        "scummvm_patches": patch_manifest(),
         "image": {
             "file": image.name,
             "size_bytes": image.stat().st_size,

@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 from argparse import Namespace
+from unittest.mock import patch
 
 from tools.host_device import command_flash
-from tools.write_manifest import flash_offsets
+from tools.scummvm_patches import patch_manifest
+from tools.write_manifest import flash_offsets, source_tree_sha256
 
 
 class BuildToolTests(unittest.TestCase):
@@ -31,6 +34,35 @@ class BuildToolTests(unittest.TestCase):
         args = Namespace(confirm_layout_write=False)
         with self.assertRaisesRegex(RuntimeError, "user approves"):
             command_flash(args)
+
+    def test_scummvm_patch_manifest_records_each_patch_hash(self):
+        manifest = patch_manifest()
+        self.assertEqual(
+            [entry["file"] for entry in manifest["files"]],
+            [
+                "patches/scummvm/0001-esp32-kyra-build.patch",
+                "patches/scummvm/0002-esp32-recursive-autodetect.patch",
+                "patches/scummvm/0003-kyra-text-input-order.patch",
+            ],
+        )
+        for entry in manifest["files"]:
+            patch_path = Path(__file__).resolve().parents[1] / entry["file"]
+            self.assertEqual(
+                hashlib.sha256(patch_path.read_bytes()).hexdigest(),
+                entry["sha256"],
+            )
+        self.assertEqual(len(manifest["sha256"]), 64)
+
+    def test_local_game_files_are_excluded_from_source_tree_hash(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "tracked.txt").write_text("source", encoding="utf-8")
+            with patch("tools.write_manifest.ROOT", root):
+                source_hash = source_tree_sha256()
+                game_copy = root / "local" / "games" / "sentinel"
+                game_copy.parent.mkdir(parents=True)
+                game_copy.write_bytes(b"inspection-only test data")
+                self.assertEqual(source_tree_sha256(), source_hash)
 
 
 if __name__ == "__main__":

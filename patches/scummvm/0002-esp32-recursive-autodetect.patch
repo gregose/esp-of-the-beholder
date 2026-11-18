@@ -1,0 +1,49 @@
+diff --git a/base/commandLine.cpp b/base/commandLine.cpp
+index c29d1eb0..72dec8bd 100644
+--- a/base/commandLine.cpp
++++ b/base/commandLine.cpp
+@@ -1680,7 +1680,7 @@ static DetectedGames recListGames(const Common::FSNode &dir, const Common::Strin
+ }
+ 
+ /** Display all games in the given directory, return ID of first detected game */
+-static Common::String detectGames(const Common::Path &path, const Common::String &engineId, const Common::String &gameId, bool recursive) {
++static Common::String detectGames(const Common::Path &path, const Common::String &engineId, const Common::String &gameId, bool recursive, Common::Path *detectedPath = nullptr) {
+ 	bool noPath = path.empty();
+ 	//Current directory
+ 	Common::FSNode dir(path);
+@@ -1697,6 +1697,9 @@ static Common::String detectGames(const Common::Path &path, const Common::String
+ 		return Common::String();
+ 	}
+ 	// TODO this is not especially pretty
++	if (detectedPath)
++		*detectedPath = candidates[0].path;
++
+ 	printf("GameID                         Description                                                Full Path\n");
+ 	printf("------------------------------ ---------------------------------------------------------- ---------------------------------------------------------\n");
+ 	for (const auto &v : candidates) {
+@@ -2161,6 +2164,17 @@ bool processSettings(Common::String &command, Common::StringMap &settings, Commo
+ 		return cmdDoExit;
+ 	} else if (command == "auto-detect") {
+ 		bool resursive = settings["recursive"] == "true";
++#ifdef ESP_PLATFORM
++		// The ESP32 launcher scans the read-only games directory for its pinned engine.
++		Common::Path path(Common::Path::fromConfig(settings["path"]));
++		Common::Path detectedPath;
++		command = detectGames(path, gameOption.engineId, gameOption.gameId, resursive, &detectedPath);
++		if (command.empty()) {
++			err = Common::kNoGameDataFoundError;
++			return cmdDoExit;
++		}
++		settings["path"] = detectedPath.toConfig();
++#else
+ 		// If auto-detects fails (returns an empty ID) return true to close ScummVM.
+ 		// If we get a non-empty ID, we store it in command so that it gets processed together with the
+ 		// other command line options below.
+@@ -2179,6 +2193,7 @@ bool processSettings(Common::String &command, Common::StringMap &settings, Commo
+ 				return cmdDoExit;
+ 			}
+ 		}
++#endif
+ 	} else if (command == "detect") {
+ 		Common::Path path(Common::Path::fromConfig(settings["path"]));
+ 		detectGames(path, gameOption.engineId, gameOption.gameId, settings["recursive"] == "true");

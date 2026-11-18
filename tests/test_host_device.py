@@ -11,13 +11,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from tools.host_device import command_flash, command_monitor, command_protocol, read_frame
+from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, read_frame
 from tools.serial_protocol import OP_ACK, OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_END, encode_frame
 
 
 class FakeSerialPort:
     def __init__(self, chunks=()):
         self.chunks = list(chunks)
+        self.rts_states = []
+        self.dtr_states = []
 
     def __enter__(self):
         return self
@@ -27,6 +29,12 @@ class FakeSerialPort:
 
     def read(self, _size):
         return self.chunks.pop(0) if self.chunks else b""
+
+    def setRTS(self, state):
+        self.rts_states.append(state)
+
+    def setDTR(self, state):
+        self.dtr_states.append(state)
 
 
 def flash_args(directory, target="esp32s3", digest=None):
@@ -47,6 +55,7 @@ def flash_args(directory, target="esp32s3", digest=None):
         image=image,
         manifest=manifest_path,
         port="/dev/ttyTEST",
+        baud=460800,
     )
 
 
@@ -84,6 +93,8 @@ class HostFlashTests(unittest.TestCase):
                     "esp32s3",
                     "--port",
                     args.port,
+                    "--baud",
+                    str(args.baud),
                     "write_flash",
                     "0x0",
                     str(args.image.resolve()),
@@ -104,6 +115,7 @@ class HostMonitorTests(unittest.TestCase):
                 output=output,
                 seconds=2.0,
                 manifest=None,
+                reset=False,
             )
             with patch("tools.host_device.import_serial", return_value=serial_module), patch(
                 "tools.host_device.time.monotonic", side_effect=[0.0, 0.5, 2.1]
@@ -117,7 +129,37 @@ class HostMonitorTests(unittest.TestCase):
             self.assertEqual(sidecar["bytes_captured"], len(data))
             self.assertEqual(sidecar["sha256"], hashlib.sha256(data).hexdigest())
             self.assertIsNone(sidecar["build_manifest"])
+            self.assertFalse(sidecar["reset_on_open"])
             serial_module.Serial.assert_called_once_with(args.port, args.baud, timeout=0.25)
+
+    def test_reset_option_toggles_rts_before_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "capture.raw"
+            port = FakeSerialPort([b"boot log"])
+            serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+            args = Namespace(
+                port="/dev/ttyTEST",
+                baud=115200,
+                output=output,
+                seconds=1.0,
+                manifest=None,
+                reset=True,
+            )
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.time.monotonic", side_effect=[0.0, 0.5, 1.1]
+            ), patch("tools.host_device.time.sleep") as sleep:
+                with redirect_stdout(io.StringIO()):
+                    command_monitor(args)
+
+            self.assertEqual(port.rts_states, [False, True, False])
+            self.assertEqual(port.dtr_states, [False])
+            self.assertEqual(
+                [call_args for call_args, _ in sleep.call_args_list],
+                [(0.1,), (0.1,)],
+            )
+            sidecar = json.loads(output.with_suffix(".raw.json").read_text(encoding="utf-8"))
+            self.assertTrue(sidecar["reset_on_open"])
+            self.assertEqual(output.read_bytes(), b"boot log")
 
     def test_open_port_error_is_not_swallowed(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -127,6 +169,7 @@ class HostMonitorTests(unittest.TestCase):
                 output=Path(temporary) / "capture.raw",
                 seconds=1.0,
                 manifest=None,
+                reset=False,
             )
             serial_module = SimpleNamespace(Serial=Mock(side_effect=OSError("port busy")))
             with patch("tools.host_device.import_serial", return_value=serial_module):
@@ -185,6 +228,19 @@ class HostMonitorTests(unittest.TestCase):
             sidecar = json.loads(output.with_suffix(".frames.json").read_text(encoding="utf-8"))
             self.assertGreaterEqual(sidecar["duration_seconds"], 0)
             self.assertEqual(sidecar["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+
+    def test_screenshot_bulk_capture_preserves_noise_and_split_frames(self):
+        raw = (b"boot noise\n" + encode_frame(OP_ACK, 7, b"\0") +
+               encode_frame(OP_SCREENSHOT_BEGIN, 7, b"header") +
+               encode_frame(OP_SCREENSHOT_END, 7))
+        capture = io.BytesIO()
+        capture_screenshot(FakeSerialPort([raw[:1], raw[1:19], raw[19:31], raw[31:]]), capture, 7)
+        self.assertEqual(capture.getvalue(), raw)
+
+    def test_screenshot_rejects_unsuccessful_ack(self):
+        raw = encode_frame(OP_ACK, 7, b"\1")
+        with self.assertRaisesRegex(ValueError, "not acknowledged"):
+            capture_screenshot(FakeSerialPort([raw]), io.BytesIO(), 7)
 
     def test_input_can_capture_raw_device_logs(self):
         class CapturePort(FakeSerialPort):
