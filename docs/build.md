@@ -4,61 +4,135 @@
 
 `config/toolchain.lock.json` pins the ESP-IDF 6.1.1 image by OCI digest and ScummVM `v2026.4.0` by its peeled Git commit. The IDF image supplies the Xtensa compiler and esptool. M2 adds Sunton display, touch, read-only SD smoke, and serial-input/screenshot code; ScummVM and audio are not integrated.
 
-The connected Sunton board's physical flash capacity was reported as 16 MB by a read-only `esptool flash-id` probe. `sdkconfig.defaults` selects that capacity; the exact board/module SKU remains unverified. The M1 default partition table is only a build baseline, not a product partition layout.
+The connected PCB is marked `ESP32-8048S050`; runtime probes confirmed 16 MB flash, 8 MiB octal PSRAM and a GT911 touch controller. The module suffix and the meaning of its `TF1 V1.2` marking are not confirmed. The default partition table is only a build baseline, not a product partition layout.
 
-## Build and tests in SBX
+## 1. Prepare an isolated SBX
 
-Create the local sandbox for this worktree using the approved no-credentials/no-MCP pattern and the pinned image. Keep the worktree mounted at the same absolute path. Source the image's actual export script inside every command:
+Use your session's worktree, never the primary checkout. Keep Git operations on the host. The following creates a separate local sandbox with only this worktree mounted at the same absolute path, no shared skills, no static MCP servers, and blank GitHub/MCP forwarding variables. Use a unique sandbox name per worktree:
 
 ```sh
-SBX=esp-beholder-m1-sunton
+SBX=esp-beholder-my-worktree
+sbx create --name "$SBX" --skills off --static-mcp none \
+  --env GH_TOKEN= --env MCP_GATEWAY_URL= --env MCP_SENTINEL_TOKEN_NAME= \
+  --template 'docker.io/espressif/idf:v6.1.1@sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d' \
+  shell "$PWD"
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'set -eu
+   source "$IDF_PATH/export.sh" >/dev/null 2>&1
+   idf.py --version; xtensa-esp32s3-elf-gcc --version | head -1
+   printf "worktree=%s\n" "$PWD"
+   findmnt -rn -o TARGET,SOURCE,FSTYPE | grep " host\\["
+   test "${GH_TOKEN+x}" = x && test -z "$GH_TOKEN"
+   test "${MCP_GATEWAY_URL+x}" = x && test -z "$MCP_GATEWAY_URL"
+   test "${MCP_SENTINEL_TOKEN_NAME+x}" = x && test -z "$MCP_SENTINEL_TOKEN_NAME"
+   echo "Forwarding variables are empty."'
+```
+
+Verify the single host-backed mount is this worktree, the three values are empty, and IDF is v6.1.1 before continuing. Source the image's `$IDF_PATH/export.sh` **inside every SBX execution**. SDK, dependencies, and caches remain in SBX. If downloads are blocked, inspect `sbx policy log "$SBX"`; ask before widening network policy. Do not use RFC2217 without separate approval.
+
+## 2. Build and test in SBX
+
+Commit the implementation first so the embedded source revision identifies the actual tested firmware. The external worktree Git metadata is not mounted, so pass the revision from the host:
+
+```sh
 REV=$(git rev-parse HEAD)
 sbx exec -e PROJECT_SOURCE_REV="$REV" -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'python -m unittest discover -s tests -v'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -v'
 ```
 
-The build starts clean, sets the target to `esp32s3`, compiles the startup firmware, merges the IDF flash segments into `dist/esp-of-the-beholder-sunton.bin`, and writes a JSON sidecar with the source commit and worktree tree hash, toolchain identity, flash offsets, image size, SHA-256, and an explicit no-game-data field. The merged raw image is compact (it is not padded to all 16 MB), but includes `0xFF` between flash segments. The manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+`tools/build.sh` deletes and rebuilds `build/` and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py --build-dir build --image ... --source-revision "$REV" --output ...` to record the revision, source-tree hash, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in source or build inputs. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
 
 All builds, tests, and screenshot decoding/conversion run in SBX. For a raw screenshot-frame capture shared in the worktree:
 
 ```sh
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
 ```
 
 The M1 decoder outputs a BMP from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete.
 
-## Host-only USB commands
+## 3. Host-only USB commands
 
-Install the small host dependencies in a host Python virtual environment (not in the SBX):
+Only USB probing, flashing, raw capture, and protocol I/O run on the host. Install the small host dependencies in a host Python virtual environment outside the worktree so they do not contaminate the source-tree hash:
 
 ```sh
-python3 -m venv .venv-host
-. .venv-host/bin/activate
+python3 -m venv "$HOME/.venvs/esp-beholder-host"
+. "$HOME/.venvs/esp-beholder-host/bin/activate"
 python -m pip install -r requirements-host.txt
 ```
 
-`python -m tools.host_device monitor` captures raw UART bytes and writes timestamp/hash metadata alongside them. Its build-manifest field is empty unless `--manifest` is given for firmware independently known to be installed; it must not be used to attribute logs from an unknown preexisting image to the latest build. `screenshot`, `tap`, `drag`, `key`, and `text` use the M2 protocol endpoint.
+Find the actual host serial port without assuming its name; if more than one device could be the board, establish its identity before writing. A read-only `python -m esptool --chip esp32s3 --port "$PORT" flash_id` checks the chip and flash size but resets the device and does not identify the PCB. Set `PORT` to the verified endpoint, for example:
+
+```sh
+PORT=/dev/cu.usbserial-EXAMPLE
+python -m tools.host_device --help
+```
 
 The flash command is deliberately gated:
 
 ```sh
-python -m tools.host_device flash --port /dev/cu.usbmodem... \
+python -m tools.host_device flash --port "$PORT" \
   --confirm-layout-write
 ```
 
 It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. Greg has authorized these writes, full erasure, and partition changes on his dedicated Sunton development board without repeated approval. Confirm its identity first if ambiguous; obtain appropriate approval before destructive writes to other devices. This authorization does not cover formatting or deleting an SD card or game files. The explicit command-line confirmation remains a safeguard against accidental layout writes.
 
-For M2, request a raw screenshot capture on the host and decode it in SBX:
+The flash tool checks target, no-game-data flag, image length and hash against the sidecar before invoking esptool; it does not prove which physical device is connected. Host esptool 4.7.0 requires the compatible `write_flash` spelling used by the tool; the bundled 5.6.0 also works. A missing dependency should be installed with the host requirements, not by downgrading the IDF toolchain.
+
+All host commands require `--port`; `--baud` defaults to 115200. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
+
+Capture a bounded boot/runtime log. The optional manifest must identify firmware independently known to be installed, not merely the latest build. The output is raw UART plus a `.json` timestamp, count and SHA-256 sidecar; no manifest is recorded if omitted.
 
 ```sh
-python -m tools.host_device screenshot --port /dev/cu.usbmodem... \
+python -m tools.host_device monitor --port "$PORT" --seconds 15 \
+  --output captures/boot.raw --manifest dist/esp-of-the-beholder-sunton.json
+```
+
+If reset output is missed, reset the board while the monitor is open. `--seconds 0` captures until interrupted. Only one program can own the serial port at a time; stop the monitor before issuing other commands. Inspect captured data in SBX, for example:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -aE "source=|psram|touch|SD|ready" captures/boot.raw'
+```
+
+Request a raw screenshot on the host and decode it in SBX:
+
+```sh
+python -m tools.host_device screenshot --port "$PORT" \
   --output captures/screen.frames
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
 ```
+
+The host command saves frames and a sidecar containing the caller-supplied manifest, hash, byte count and elapsed time. The sidecar is not proof of installed firmware; match the boot log independently. The host command only waits for an end frame; the decoder validates dimensions, sequence, ordering, length and image CRC before producing a BMP. At 115200 baud a full capture currently takes about 68 seconds and locks the framebuffer and serial log for the transfer. Queued physical input can be delayed; queue overflow is logged. A framebuffer capture does **not** show physical panel flicker or drift.
+
+Inject inputs with the host client. Coordinates are screen pixels (`x` 0–799, `y` 0–479), keycodes are unsigned 16-bit integers, and text is 1–256 UTF-8 bytes with no NUL. The `--log-output` option captures raw replies and device logs (including binary frames) while the command executes and for one second afterward; it overwrites the named file and does not add a build-identity sidecar.
+
+```sh
+python -m tools.host_device tap --port "$PORT" --log-output captures/tap.raw 120 120
+python -m tools.host_device drag --port "$PORT" --log-output captures/drag.raw 200 200 250 230
+python -m tools.host_device key --port "$PORT" --log-output captures/key.raw 65
+python -m tools.host_device text --port "$PORT" --log-output captures/text.raw 'M2'
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -a "input source=injected" captures/{tap,drag,key,text}.raw'
+```
+
+An ACK means the input queue accepted the event, not that it was consumed or acted on. Check the `input source=injected` consumer log or compare decoded framebuffer captures. Record the installed source revision from boot separately. The one-second log window is bounded and may miss delayed events; a missing consumer log is not proof of success.
+
+`tap` sends down then up, `drag` sends down, one move, then up, and `key` sends press then release. `text` sends one UTF-8 payload. These are smoke-test inputs, not a general gesture recorder. The shared framing and decoder implementation is `tools/serial_protocol.py`; its wire limits, status codes, CRC and screenshot format are specified in [serial-protocol.md](serial-protocol.md).
+
+For **physical** verification, run bounded `monitor`, ask a person to tap and drag while it is active, then inspect `input source=physical` down/move/up logs in SBX. Ask them separately whether the physical panel is stable. Keep these observations distinct from synthetic injection and framebuffer screenshots. The SD smoke test reports whether `games/` can be read using an adapter that rejects every disk write; it never formats the card or copies game files. A successful directory check is not a game boot test.
+
+## Troubleshooting
+
+- **Sandbox or source identity:** verify the mount, blank forwarding variables, image digest and IDF version as above. The host revision is passed explicitly; a dirty worktree means that revision alone does not identify the sources, though the sidecar also records a tree hash.
+- **Serial busy or no logs:** stop other monitor/client processes, confirm the verified port, and capture while resetting. Boot logs can precede a late monitor.
+- **Screenshot timeout or decode failure:** confirm the endpoint booted, use 115200 baud, and keep the port open through the full transfer. The decoder intentionally rejects incomplete, reordered or corrupt chunks. Do not interpret a partial file as a screenshot.
+- **Touch missing:** verify the controller ID and both candidate I²C addresses. This board's R17 is unpopulated; do not assume GPIO18 controls INT or enable audio before the touch reset/address behavior is understood.
+- **SD mount failure:** preserve the card and report the error; never retry with formatting or a writable mount. An early M2 crash resulted from an uninitialized FatFS object; zero-initialize it before mount.
+- **Physical stability:** successful IDF initialization or a framebuffer BMP is not a panel test. Record a human observation and its duration; a short smoke check does not prove long-term stability.
 
 ## M1 verification and limits
 
@@ -66,14 +140,14 @@ Verified with the actual `espressif/idf:v6.1.1` environment: `idf.py --version` 
 
 The read-only host follow-up found one matching USB serial port. Before flashing, a five-second capture returned 0 bytes from unidentified firmware. `esptool flash-id` reported ESP32-S3 revision v0.2 and 16 MB physical flash, then issued a hard reset; this identifies the silicon and flash capacity, not the board/module SKU. After explicit approval, the host tool wrote the merged image without a full-chip erase; esptool verified the written hash. A bounded post-write capture contained 1,974 bytes, its sidecar hash matched, and the startup log reported source revision `0dbe51933cc40cbff19334dadee2aa1a5f1fed6a`, ESP-IDF v6.1.1, and target `esp32s3`.
 
-## M2 evidence to date
+## M2 smoke evidence
 
-The connected PCB is marked `ESP32-8048S050`; user photos show R17 unpopulated. Revision `d2754e930d3de2e19fdd82e030dbe4a221d5743d` reports 8 MiB octal PSRAM with the IDF memory test passing, initializes the RGB driver with internal bounce buffers, identifies GT911 at `0x5d` without driving GPIO18, and checks the `games/` directory using a disk adapter that refuses all writes. The card's contents remain user-owned.
+The connected PCB is marked `ESP32-8048S050`; user photos show R17 unpopulated. Firmware revision `eb6c565f00807f9bb81dbdb1b130c1202d8fb7b3` reports 8 MiB octal PSRAM with the IDF memory test passing, initializes the RGB driver with internal bounce buffers, identifies GT911 at `0x5d` without driving GPIO18, and checks the `games/` directory using a disk adapter that refuses all writes. The card's contents remain user-owned.
 
 The boot log reports 358,015 bytes free internal heap and 8,386,156 bytes free PSRAM before display setup, and 270,763 / 7,612,052 bytes respectively after display, touch, serial, and SD initialization. These are runtime snapshots, not ScummVM memory requirements. The first SD mount attempt crashed because its FatFS object was not initialized; the revision above fixes it and the subsequent bounded boot completed.
 
-Three complete 800×480 RGB565 framebuffer captures decoded successfully in SBX. The first two took approximately 68.06 seconds each over 115200 baud; the third device-side measurement was 68.039 seconds. Its free internal heap was 279,575 bytes before and after the transfer and free PSRAM was 7,612,052 bytes before and after. The framebuffer is locked during capture; physical input can queue, but a full queue is reported rather than silently accepted.
+Two complete 800×480 RGB565 framebuffer captures on that revision decoded successfully in SBX. The first took 68.060 seconds at 115200 baud; the second device-side measurement was 68.040 seconds. Free internal heap was 279,575 bytes before and after the second transfer and free PSRAM was 7,612,052 bytes before and after. The framebuffer is locked during capture; physical input can queue, but a full queue is reported rather than silently accepted.
 
 The second capture showed changes after acknowledged injected touch/drag, key, and text commands; a separate raw log records each kind reaching the device input consumer. The framebuffer comparison is not proof of physical panel stability. Greg observed stable vertical color bars without flicker, shimmer, tearing or drift on revision `d2754e930d3de2e19fdd82e030dbe4a221d5743d`; this is a short human observation, not a long-duration stability test. During Greg's physical tap and drag test on that revision, the device log recorded GT911 down, move and up events in the input consumer, including near-edge coordinates. This is separate from the injected-input test.
 
-The local, ignored evidence under `captures/` includes `m2-boot-fixed.raw`, `m2-physical-touch.raw`, `m2-input-and-capture.raw`, and the decoded `m2-screen-1.png` and `m2-screen-2.png`. Capture sidecars contain build identity and hashes; these files are not game data and are not firmware inputs.
+The local, ignored evidence under `captures/` includes `m2-final-boot.raw`, `m2-physical-touch.raw` (previous revision), `m2-final-input-and-capture.raw`, and the decoded `m2-final-screen-1.png` and `m2-final-screen-2.png`. Host-tool `m2-host-tool-input.raw` separately demonstrates `--log-output`. The normal monitor and screenshot captures have sidecars with hashes; caller-supplied build identity must be checked against the boot log. These files are not game data and are not firmware inputs.

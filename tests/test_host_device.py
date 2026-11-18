@@ -186,6 +186,39 @@ class HostMonitorTests(unittest.TestCase):
             self.assertGreaterEqual(sidecar["duration_seconds"], 0)
             self.assertEqual(sidecar["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
 
+    def test_input_can_capture_raw_device_logs(self):
+        class CapturePort(FakeSerialPort):
+            def __init__(self):
+                self.data = (encode_frame(OP_ACK, 7, b"\0") +
+                             b"input source=injected key down\n" +
+                             encode_frame(OP_ACK, 7, b"\0") +
+                             b"input source=injected key up\n")
+
+            def read(self, size):
+                result, self.data = self.data[:size], self.data[size:]
+                if not result:
+                    import time
+                    time.sleep(0.01)
+                return result
+
+            def write(self, data):
+                return len(data)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "input.raw"
+            args = Namespace(command="key", port="/dev/ttyTEST", baud=115200,
+                             keycode=65, log_output=output)
+            serial_module = SimpleNamespace(Serial=Mock(return_value=CapturePort()))
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.next_sequence", return_value=7
+            ), redirect_stdout(io.StringIO()):
+                command_protocol(args)
+            self.assertIn(b"input source=injected key down", output.read_bytes())
+            self.assertIn(b"input source=injected key up", output.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()
