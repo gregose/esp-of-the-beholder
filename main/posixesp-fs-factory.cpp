@@ -98,6 +98,11 @@ public:
 			total += static_cast<uint32>(bytes_read);
 		}
 		xSemaphoreGive(readBufferLock);
+		_bytesSinceYield += total;
+		if (_bytesSinceYield >= 64 * 1024) {
+			_bytesSinceYield = 0;
+			vTaskDelay(1);
+		}
 		return total;
 	}
 
@@ -129,6 +134,7 @@ private:
 	int64 _size;
 	mutable bool _error = false;
 	bool _eos = false;
+	uint32 _bytesSinceYield = 0;
 };
 
 class FileWriteStream final : public Common::SeekableWriteStream {
@@ -214,7 +220,8 @@ public:
 
 	Common::SeekableReadStream *createReadStream() override {
 		Common::String path = getPath();
-		const bool kyra = path.hasSuffixIgnoreCase("/kyra.dat");
+		static bool kyraDiagnosticDone = false;
+		const bool kyra = !kyraDiagnosticDone && path.hasSuffixIgnoreCase("/kyra.dat");
 		const bool pak = path.hasSuffixIgnoreCase("/EOBDATA3.PAK");
 		if (kyra) memory_checkpoint("kyra-before-open");
 		if (pak) memory_checkpoint("eobpak-before-open");
@@ -231,6 +238,7 @@ public:
 		ReadOnlyFileStream *stream = new ReadOnlyFileStream(fd, static_cast<int64>(info.st_size));
 		if (pak) memory_checkpoint("eobpak-after-open");
 		if (kyra) {
+			kyraDiagnosticDone = true;
 			memory_checkpoint("kyra-after-open");
 			uint8 expected[16], actual[16];
 			bool valid = info.st_size >= 16 && stream->seek(info.st_size - 16) &&
