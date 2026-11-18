@@ -49,7 +49,7 @@ python -m tools.host_device flash --port /dev/cu.usbmodem... \
   --confirm-layout-write
 ```
 
-**Do not run it without explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. The M1 smoke test wrote this image after approval, without a full-chip erase or partition-layout change. Do not erase flash or change the device partition layout without asking.
+**Do not run it without explicit approval.** It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. The M1 smoke test wrote this image after approval without a full-chip erase; the M1 partition table was written and may replace the prior layout. Do not erase flash or change the device partition layout without asking.
 
 For M2, request a raw screenshot capture on the host and decode it in SBX:
 
