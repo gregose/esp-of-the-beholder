@@ -1,0 +1,12 @@
+diff --git a/engines/kyra/gui/gui_eob.cpp b/engines/kyra/gui/gui_eob.cpp
+index a3ed5e6f..e7232650 100644
+--- a/engines/kyra/gui/gui_eob.cpp
++++ b/engines/kyra/gui/gui_eob.cpp
+@@ -3009,6 +3009,7 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
+ 							in = 0x89;
+ 						}
+ 					}
++					break;
+ 				}
+ 			}
+ 			_vm->removeInputTop();

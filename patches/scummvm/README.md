@@ -44,6 +44,10 @@ objects without a fork or another source download.
   engine; otherwise ScummVM receives only the search root and reports missing
   game data when the game is nested. The launcher restricts the scan to Kyra
   EOB1 on the read-only SD mount; other ScummVM targets retain their behavior.
+- `0003-kyra-text-input-order.patch` stops scanning at the first key-down in
+  the EOB text-input event list. The input loop removes one event at a time;
+  without this fix a burst such as `GREG` is rendered as `GGGG`. This
+  platform-independent correction is a candidate for upstream.
 
 The patches add no game data or demo assets. `kyra.dat` is ScummVM engine data,
 not a game, and is the only ScummVM data file placed in the firmware image.
