@@ -198,7 +198,7 @@ The clean build used ScummVM `7d2709da5136866589f7602f5f5a7b17de03420e`, ESP-IDF
 
 The earlier final-night 30-second boot log recorded 271,423 bytes free internal heap and 8,386,156 bytes free PSRAM at startup; after ScummVM backend initialization it recorded 94,335 bytes and 6,029,480 bytes respectively. That earlier candidate selected EOB1 and opened an EOB data PAK, but Greg observed the `KYRA.DAT` missing/corrupted modal.
 
-The build manifest reports `game_data_included: false`, the two per-file patch hashes, aggregate patch hash, image size, and image SHA-256. The merged image is 15,794,176 bytes (`0xf10000`); the generated LittleFS input directory contains only `kyra.dat`. No ScummVM sample game, user data, or SD content is copied into the repository or image.
+The earlier final-night build manifest reports `game_data_included: false`, its two per-file patch hashes, aggregate patch hash, image size, and image SHA-256. The merged image is 15,794,176 bytes (`0xf10000`); the generated LittleFS input directory contains only `kyra.dat`. Later manifests include all three patch hashes. No ScummVM sample game, user data, or SD content is copied into the repository or image.
 
 The final-night image SHA-256 is `29419e930dded0f07056932d66d6b2c262085fdfdbdbf1bab0e8066907105c2a`; its manifest source-tree SHA-256 is `6c6f339dbb14819ec92704fce4c0e5995494f5271d3c73fb107a778324cac986` and `game_data_included` is false. These identify the flashed, pre-commit tree; the manifest's `source_revision` is the prior commit because the M3 work was uncommitted at build time.
 
