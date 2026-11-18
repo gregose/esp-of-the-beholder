@@ -12,6 +12,13 @@
 #define FORBIDDEN_SYMBOL_EXCEPTION_random
 #define FORBIDDEN_SYMBOL_EXCEPTION_srandom
 
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <string.h>
+#include <unistd.h>
+
 #include "esp_log.h"
 
 #include "posixesp-fs-factory.h"
@@ -19,41 +26,54 @@
 #include "backends/fs/posix/posix-fs.h"
 #include "common/stream.h"
 
-#include <dirent.h>
-#include <errno.h>
-#include <sys/stat.h>
-#include <string.h>
-
 namespace {
 
 static const char *TAG = "scummvm-fs";
 
-class CachedSizeReadStream final : public Common::SeekableReadStream {
+class ReadOnlyFileStream final : public Common::SeekableReadStream {
 public:
-	CachedSizeReadStream(Common::SeekableReadStream *stream, int64 size) : _stream(stream), _size(size) {}
+	ReadOnlyFileStream(int fd, int64 size) : _fd(fd), _size(size) {}
 
-	~CachedSizeReadStream() override {
-		delete _stream;
+	~ReadOnlyFileStream() override {
+		close(_fd);
 	}
 
 	bool err() const override {
-		return _stream->err();
+		return _error;
 	}
 
 	void clearErr() override {
-		_stream->clearErr();
+		_error = false;
+		_eos = false;
 	}
 
 	bool eos() const override {
-		return _stream->eos();
+		return _eos;
 	}
 
 	uint32 read(void *data, uint32 size) override {
-		return _stream->read(data, size);
+		if (!size) {
+			return 0;
+		}
+		ssize_t bytes_read;
+		do {
+			bytes_read = ::read(_fd, data, size);
+		} while (bytes_read < 0 && errno == EINTR);
+		if (bytes_read < 0) {
+			_error = true;
+			return 0;
+		}
+		_eos = bytes_read == 0;
+		return static_cast<uint32>(bytes_read);
 	}
 
 	int64 pos() const override {
-		return _stream->pos();
+		off_t position = ::lseek(_fd, 0, SEEK_CUR);
+		if (position < 0) {
+			_error = true;
+			return -1;
+		}
+		return static_cast<int64>(position);
 	}
 
 	int64 size() const override {
@@ -61,12 +81,20 @@ public:
 	}
 
 	bool seek(int64 offset, int whence = SEEK_SET) override {
-		return _stream->seek(offset, whence);
+		off_t seek_offset = static_cast<off_t>(offset);
+		if (static_cast<int64>(seek_offset) != offset || ::lseek(_fd, seek_offset, whence) < 0) {
+			_error = true;
+			return false;
+		}
+		_eos = false;
+		return true;
 	}
 
 private:
-	Common::SeekableReadStream *_stream;
+	int _fd;
 	int64 _size;
+	mutable bool _error = false;
+	bool _eos = false;
 };
 
 class ReadOnlyPOSIXFilesystemNode : public POSIXFilesystemNode {
@@ -75,15 +103,16 @@ public:
 
 	Common::SeekableReadStream *createReadStream() override {
 		Common::String path = getPath();
+		int fd = ::open(path.c_str(), O_RDONLY);
+		if (fd < 0) {
+			return nullptr;
+		}
 		struct stat info;
-		if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
+		if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+			::close(fd);
 			return nullptr;
 		}
-		Common::SeekableReadStream *stream = POSIXFilesystemNode::createReadStream();
-		if (!stream) {
-			return nullptr;
-		}
-		return new CachedSizeReadStream(stream, static_cast<int64>(info.st_size));
+		return new ReadOnlyFileStream(fd, static_cast<int64>(info.st_size));
 	}
 
 	Common::SeekableWriteStream *createWriteStream(bool atomic) override {
