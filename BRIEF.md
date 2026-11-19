@@ -1,35 +1,18 @@
 # ESP of the Beholder: Project Brief
 
-This brief is for the coding agent that will build ESP of the Beholder. It covers what Greg wants, the hard constraints, the hardware, what already exists to build on, and design ideas worth considering. **It is not a step-by-step plan.** The current roadmap is in `PLAN.md`; maintain it as implementation evidence and decisions evolve.
+This brief captures the product goals, constraints, hardware, existing code and design context for developers and coding agents. **It is not a roadmap or status tracker.** The [GitHub roadmap issue](https://github.com/gregose/esp-of-the-beholder/issues/22) is the source of truth for prioritized work; keep verification evidence in `docs/build.md` and durable decisions in `docs/decisions.md`.
 
 ## 1. What Greg wants
 
-**Right now:** play **Eye of the Beholder 1** on his existing **Sunton ESP32-8048S050** (ESP32-S3, 5" 800×480 touchscreen) **as soon as possible**. Reach the dungeon quickly by staging features, not by taking shortcuts that create technical debt. The Sunton is a maintained target and may be the final hardware; test whether EOB is comfortable by touch and whether its screen is big enough.
+**Current focus:** deliver a robust **Eye of the Beholder 1 and 2** port on Greg's **Sunton ESP32-8048S050** (ESP32-S3, 5" 800×480 touchscreen). Greg confirmed the 5" size is good; a speaker is attached. Focus on this hardware until more boards are ordered. Maintain the Sunton implementation and tests rather than treating it as a disposable prototype. EOB1 reaches the dungeon with serial text/key input, but movement, combat, audio, and sustained play remain work to verify or complete; see the [roadmap](https://github.com/gregose/esp-of-the-beholder/issues/22) and [device evidence](docs/build.md).
 
-**Then:** a purpose-built touchscreen handheld, in priority order:
-1. Eye of the Beholder 1 and 2 (DOS), fully playable with comfortable touch controls and working sound/OPL on the maintained Sunton target.
-2. Handheld polish on Sunton: settings, volume, brightness, battery indicator where supported, suspend, autosave, crash logs, easy firmware updates.
-3. The other games ScummVM's Kyra engine runs: Legend of Kyrandia 1–3 and Lands of Lore. Other ScummVM engines are welcome if they cost little.
-4. Optionally add support for the Waveshare ESP32-P4 5" and 7" boards while preserving Sunton support.
-5. Eye of the Beholder 3, which needs a different engine (AESOP; see §5.6), remains last.
+**Possible later scope:** handheld polish on Sunton; other Kyra games (Legend of Kyrandia 1–3 and Lands of Lore); optional Waveshare ESP32-P4 5" and 7" support while preserving Sunton support; and Eye of the Beholder 3, which needs a different engine (AESOP; see §5.6). GitHub issue #22 owns ordering and priority.
 
 **Not wanted for now:** non-DOS game versions, MT-32 or General MIDI music, Wi-Fi features, shipping any game data.
 
-## 2. Development plan
+## 2. Project workflow
 
-The initial **`PLAN.md`** was completed during M0. Greg authorized beginning M1 after this documentation revision; future sessions should follow and update the roadmap without another plan-approval wait.
-
-- **The fastest path to EOB1 on the Sunton is the first phase.** Greg wants to be in the dungeon, walking and fighting, as early as possible. Plan short checkpoints he can try along the way, while maintaining the Sunton drivers/build coverage and focused tests from the first increments.
-- **Make it realistic.** Quick research and throwaway experiments during planning are fine and encouraged (for example, check whether the candidate base ports build in your container).
-- **The plan should cover, at minimum:**
-  - phases and milestones, each with exit criteria and rough effort;
-  - the development loop across the container and the host (§3.1), including how you'll see logs and the screen;
-  - which existing code you'll start from and why (§5);
-  - how maintained Sunton support carries forward if a Waveshare P4 is added; do not treat Sunton drivers or project code as throwaway;
-  - testing and verification, including what can be tested without hardware;
-  - risks and how you'll retire the biggest ones early;
-  - what Greg needs to do, and when (hardware, game files, flashing, playtests, decisions);
-  - decisions you need from Greg, with your recommendation for each.
+Track all prioritized and actionable work in GitHub issues, not milestone tables or status schedules in Markdown. Keep the [roadmap issue](https://github.com/gregose/esp-of-the-beholder/issues/22) ordered by priority. Use one issue per change with clear acceptance criteria; label it with `documentation` and relevant topic labels such as `sunton`, `audio`, `input`, `testing`, or `tooling`. Link the issue from the branch and pull request, and close it with `Closes #N` only when the change is merged and its acceptance criteria are met. Put reproducible hardware evidence and its limits in `docs/build.md` and the pull request; do not put logs, captures, or changing status in the roadmap or brief.
 
 Keep `docs/decisions.md` current as work proceeds.
 
@@ -61,18 +44,18 @@ These are requirements. Ask Greg before departing from any of them.
 
 ## 4. Hardware
 
-### 4.1 Sunton ESP32-8048S050 (maintained target candidate; Greg owns one)
+### 4.1 Sunton ESP32-8048S050 (maintained target; Greg owns one)
 
-From Tom's CYD-GoldBoxGameEngine board file `src/boards/esp32s3_50_rgb.hpp` (MIT), which notes its pins match LovyanGFX's Sunton 8048S050 setup. It was written for a near-identical Freenove/Hosyond board, so confirm on Greg's unit, especially audio and flash size.
+Tom's CYD-GoldBoxGameEngine board file `src/boards/esp32s3_50_rgb.hpp` (MIT) is a reference for a near-identical Freenove/Hosyond board, not proof of every detail on Greg's unit. Runtime checks on Greg's Sunton confirmed 16 MB flash, 8 MiB octal PSRAM and GT911 touch. The board is marked `ESP32-8048S050`; its exact module suffix and the meaning of `TF1 V1.2` remain unknown. See [build evidence](docs/build.md).
 
 | Item | Detail |
 |---|---|
-| SoC | ESP32-S3, dual-core Xtensa at 240 MHz, 512 KB internal SRAM. Module believed to be N16R8 (16 MB flash, 8 MB octal PSRAM). |
+| SoC | ESP32-S3, dual-core Xtensa at 240 MHz, 512 KB internal SRAM. Runtime flash and PSRAM probes confirmed 16 MB and 8 MiB octal; the module suffix is unverified. |
 | Display | 5" IPS 800×480, 16-bit parallel RGB with no controller. DE 40, VSYNC 41, HSYNC 39, PCLK 42. R0–R4 = 45 48 47 21 14; G0–G5 = 5 6 7 15 16 4; B0–B4 = 8 3 46 9 1. 13 MHz pixel clock; HSYNC and VSYNC polarity 0, front porch 4, pulse 4, back porch 8; data out on the falling clock edge. Backlight GPIO 2 (high = on). About 0.135 mm per pixel. |
-| Touch | GT911 on I²C, SDA 19, SCL 20, RST 38. The S050C reference says INT connects to GPIO18 only if R17 is bridged; the user's board photos show R17 unpopulated. GPIO18 is also the amplifier's LRCLK. Poll touch, do not assume GPIO18 controls the address, and establish reset/address behavior before starting audio. |
+| Touch | Runtime-detected GT911 at `0x5d`. The host-checked [S050C reference](https://esp3d.io/esp3d-tft/version_1x/hardware/esp32-s3/sunton-50-8048/) describes a GT911 interrupt mod using R17; Greg's board variant is not confirmed, and its photos show R17 unpopulated. The firmware polls touch. |
 | SD | SPI on its own bus: CS 10, SCLK 12, MISO 13, MOSI 11 |
-| Audio | NS4168 I²S amplifier (no codec, no enable pin), BCLK 0, LRCLK 18, DATA 17, speaker socket. GPIO 0 is also the BOOT button. |
-| Known concern | The RGB panel constantly reads its framebuffer from PSRAM, competing with the game for bandwidth. ESP-IDF's RGB panel driver supports bounce buffers in internal RAM, which usually fixes flicker and drift. |
+| Audio | A speaker is attached. The audio hardware, wiring and output have not been verified on Greg's board. |
+| Known concern | The RGB panel constantly reads its framebuffer from PSRAM, competing with the game for bandwidth. ESP-IDF's RGB panel driver supports bounce buffers in internal RAM; verify actual panel stability under load. |
 
 ### 4.2 Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (optional additional target)
 
@@ -139,7 +122,7 @@ Same SoC, memory, audio family and 720×1280 resolution. ILI9881C panel, GT9271 
 - ScummVM on the LilyGo T-Deck: ESP32-S3, 16 MB flash, 8 MB octal PSRAM, 320×240 ST7789 SPI display, MAX98357A I²S amplifier, microSD.
 - Derived from Espressif's port. Builds with ESP-IDF ≥5.3. GPL-3.0.
 - Engines enabled: SCUMM (including HE), AGI, SKY, Queen, DreamWeb. Described as "borderline" for SCUMM v6+ games.
-- A useful reference for an ESP32-S3 port, but its `2.9.0git` baseline is not the product source pin. M0's Kyra-only experiment produced static image/section measurements, not runtime proof that EOB1/2 and polish fit on Sunton. Start from the latest stable ScummVM and investigate specific integration failures rather than inheriting this port's version.
+- A useful reference for an ESP32-S3 port, but its `2.9.0git` baseline is not the product source pin. The historical Kyra-only experiment produced static image/section measurements, not runtime proof that EOB1/2 and polish fit on Sunton. Start from the pinned ScummVM version and investigate specific integration failures rather than inheriting this port's version.
 
 ### 5.4 tab5adv: `fiedoruk/tab5adv`
 
@@ -149,7 +132,7 @@ Same SoC, memory, audio family and 720×1280 resolution. ILI9881C panel, GT9271 
   - a pointer mode that moves the cursor without clicking (for hover);
   - a keyboard;
   - a quick panel with volume, rotation lock and an experimental CRT filter.
-- Status: a preview (0.3.0-rc3); 13 games reach their first playable scene. The M0-matched archive used ScummVM `2.9.0git` and ESP-IDF 5.5.5; use it as an optional P4/touch reference, not the product version baseline.
+- Status: a preview (0.3.0-rc3); 13 games reach their first playable scene. The archived release used ScummVM `2.9.0git` and ESP-IDF 5.5.5; use it as an optional P4/touch reference, not the product version baseline.
 
 ### 5.5 Tom's CYD-GoldBoxGameEngine: `tomtombombadil/CYD-GoldBoxGameEngine`
 
@@ -219,7 +202,7 @@ These come from research and discussion with Greg. Treat them as strong suggesti
 - **Character creation needs typed names** before an on-screen keyboard exists. Two shortcuts:
   - inject text over the serial console; or
   - Greg creates a party in desktop ScummVM (the same ScummVM version as the chosen product build), saves, copies the save file to the SD card, and loads it on the device.
-- **Sound can wait** for the early dungeon checkpoint if OPL emulation is too heavy during the S3 spike. Full EOB1/2 playability still requires working sound/OPL on the maintained product target; measure actual Sunton limits and bring unmet requirements to Greg rather than silently dropping them or assuming P4 solves them.
+- **Sound and OPL are part of the full EOB1/2 goal.** Measure their actual cost on the maintained Sunton and bring any unmet requirement to Greg rather than silently dropping it or assuming P4 solves it.
 
 ### 6.7 Handheld polish ideas (later)
 
@@ -257,7 +240,7 @@ These come from research and discussion with Greg. Treat them as strong suggesti
 ## 9. References
 
 - ScummVM: https://github.com/scummvm/scummvm (tag `v2026.4.0`; `engines/kyra`; `AI-GUIDELINES.md`; `dists/engine-data/kyra.dat`)
-- ESP-IDF v6.1.1 release: https://github.com/espressif/esp-idf/releases/tag/v6.1.1 (latest stable as verified 2026-11-17; confirm target support and pin in M1)
+- ESP-IDF v6.1.1 release: https://github.com/espressif/esp-idf/releases/tag/v6.1.1 (pinned in `config/toolchain.lock.json`)
 - Espressif's ScummVM port: https://github.com/espressif/esp32-scummvm (branch `esp32p4-ev`, `backends/platform/esp32`)
 - scummvm-tdeck: https://github.com/varna9000/scummvm-tdeck
 - tab5adv: https://github.com/fiedoruk/tab5adv
