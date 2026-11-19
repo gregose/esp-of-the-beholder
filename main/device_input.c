@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "zlib.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -20,9 +21,20 @@ static const char *TAG = "device";
 
 static QueueHandle_t input_queue;
 static SemaphoreHandle_t serial_lock;
-static int64_t capture_start;
-static size_t capture_internal_before;
-static size_t capture_psram_before;
+static struct {
+    uint8_t *compressed;
+    size_t compressed_capacity;
+    size_t compressed_bytes;
+    size_t transfer_bytes;
+    size_t internal_before;
+    size_t psram_before;
+    size_t psram_after_snapshot;
+    size_t psram_after_compression;
+    uint32_t snapshot_lock_us;
+    int64_t started;
+    int64_t compression_us;
+    const char *codec;
+} capture;
 
 bool device_submit_input(uint8_t opcode, const uint8_t *payload, size_t length, bool physical)
 {
@@ -77,14 +89,57 @@ static bool submit(void *context, uint8_t opcode, const uint8_t *payload, size_t
 static bool acquire(void *context, protocol_screen_t *screen)
 {
     (void)context;
-    xSemaphoreTakeRecursive(serial_lock, portMAX_DELAY);
-    if (!sunton_screen_acquire(screen)) {
-        xSemaphoreGiveRecursive(serial_lock);
+    capture.started = esp_timer_get_time();
+    capture.internal_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    capture.psram_before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    capture.compressed_bytes = 0;
+    capture.compressed_capacity = 0;
+    capture.transfer_bytes = 0;
+    capture.compression_us = 0;
+    capture.codec = "raw";
+    if (!sunton_screen_acquire(screen, &capture.snapshot_lock_us)) {
         return false;
     }
-    capture_start = esp_timer_get_time();
-    capture_internal_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    capture_psram_before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    capture.transfer_bytes = (size_t)screen->width * screen->height * 2;
+    capture.psram_after_snapshot = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    capture.psram_after_compression = capture.psram_after_snapshot;
+    return true;
+}
+
+static bool compress_screen(void *context, const uint8_t *pixels, size_t length,
+                            const uint8_t **compressed, size_t *compressed_length)
+{
+    (void)context;
+    capture.codec = "raw-fallback-no-memory";
+    uLongf capacity = compressBound((uLong)length);
+    capture.compressed = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!capture.compressed) {
+        return false;
+    }
+    capture.compressed_capacity = capacity;
+    uLongf output_length = capacity;
+    int64_t started = esp_timer_get_time();
+    int result = compress2(capture.compressed, &output_length,
+                           (const Bytef *)pixels, (uLong)length, Z_BEST_SPEED);
+    capture.compression_us = esp_timer_get_time() - started;
+    capture.psram_after_compression = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    if (result != Z_OK) {
+        capture.codec = "raw-fallback-compression-error";
+        heap_caps_free(capture.compressed);
+        capture.compressed = NULL;
+        return false;
+    }
+    if (output_length >= length) {
+        capture.codec = "raw-fallback-not-smaller";
+        heap_caps_free(capture.compressed);
+        capture.compressed = NULL;
+        return false;
+    }
+    capture.codec = "zlib-rgb565";
+    capture.compressed_bytes = output_length;
+    capture.transfer_bytes = output_length;
+    *compressed = capture.compressed;
+    *compressed_length = output_length;
     return true;
 }
 
@@ -92,11 +147,21 @@ static void release(void *context)
 {
     (void)context;
     sunton_screen_release();
-    ESP_LOGI(TAG, "capture duration_ms=%lld internal_before=%u internal_after=%u psram_before=%u psram_after=%u",
-             (long long)((esp_timer_get_time() - capture_start) / 1000),
-             (unsigned)capture_internal_before, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)capture_psram_before, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    xSemaphoreGiveRecursive(serial_lock);
+    if (capture.compressed) {
+        heap_caps_free(capture.compressed);
+        capture.compressed = NULL;
+    }
+    ESP_LOGI(TAG, "capture duration_ms=%lld snapshot_lock_us=%u codec=%s compressed_bytes=%u transfer_bytes=%u compression_ms=%lld internal_before=%u internal_after=%u psram_before=%u psram_after_snapshot=%u psram_after_compression=%u psram_after=%u snapshot_bytes=%u compression_buffer_bytes=%u",
+             (long long)((esp_timer_get_time() - capture.started) / 1000),
+             (unsigned)capture.snapshot_lock_us, capture.codec,
+             (unsigned)capture.compressed_bytes, (unsigned)capture.transfer_bytes,
+             (long long)(capture.compression_us / 1000),
+             (unsigned)capture.internal_before,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)capture.psram_before, (unsigned)capture.psram_after_snapshot,
+             (unsigned)capture.psram_after_compression,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             800u * 480u * 2u, (unsigned)capture.compressed_capacity);
 }
 
 static void serial_task(void *arg)
@@ -104,7 +169,8 @@ static void serial_task(void *arg)
     (void)arg;
     static protocol_receiver_t receiver;
     static protocol_endpoint_t endpoint = {
-        .send = send_bytes, .input = submit, .acquire_screen = acquire, .release_screen = release,
+        .send = send_bytes, .input = submit, .acquire_screen = acquire,
+        .compress_screen = compress_screen, .release_screen = release,
     };
     TickType_t last_byte = xTaskGetTickCount();
     for (;;) {

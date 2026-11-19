@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+import zlib
 from argparse import Namespace
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -12,7 +13,34 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, read_frame
-from tools.serial_protocol import OP_ACK, OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_END, encode_frame
+from tools.serial_protocol import (
+    CHUNK_OFFSET,
+    OP_ACK,
+    OP_ERROR,
+    OP_SCREENSHOT_BEGIN,
+    OP_SCREENSHOT_CHUNK,
+    OP_SCREENSHOT_COMPRESSED_REQUEST,
+    OP_SCREENSHOT_END,
+    OP_SCREENSHOT_REQUEST,
+    SCREENSHOT_BEGIN,
+    encode_frame,
+    decode_frame,
+)
+
+
+def screenshot_frames(sequence, pixel_format=1):
+    pixels = b"\0\0"
+    begin = SCREENSHOT_BEGIN.pack(
+        1, 1, pixel_format, len(pixels), zlib.crc32(pixels)
+    )
+    return b"".join(
+        (
+            encode_frame(OP_ACK, sequence, b"\0"),
+            encode_frame(OP_SCREENSHOT_BEGIN, sequence, begin),
+            encode_frame(OP_SCREENSHOT_CHUNK, sequence, CHUNK_OFFSET.pack(0) + pixels),
+            encode_frame(OP_SCREENSHOT_END, sequence),
+        )
+    )
 
 
 class FakeSerialPort:
@@ -197,17 +225,15 @@ class HostMonitorTests(unittest.TestCase):
     def test_screenshot_records_elapsed_time(self):
         class CapturePort(FakeSerialPort):
             def __init__(self):
-                self.data = b"".join((
-                    encode_frame(OP_ACK, 7, b"\0"),
-                    encode_frame(OP_SCREENSHOT_BEGIN, 7, b"header"),
-                    encode_frame(OP_SCREENSHOT_END, 7),
-                ))
+                self.data = screenshot_frames(7)
+                self.writes = []
 
             def read(self, size):
                 result, self.data = self.data[:size], self.data[size:]
                 return result
 
             def write(self, data):
+                self.writes.append(data)
                 return len(data)
 
             def flush(self):
@@ -219,23 +245,96 @@ class HostMonitorTests(unittest.TestCase):
             manifest.write_text(json.dumps({"target": "esp32s3"}), encoding="utf-8")
             output = root / "capture.frames"
             args = Namespace(command="screenshot", port="/dev/ttyTEST", baud=115200,
-                             output=output, manifest=manifest)
-            serial_module = SimpleNamespace(Serial=Mock(return_value=CapturePort()))
+                             output=output, manifest=manifest, raw=False)
+            fake_port = CapturePort()
+            serial_module = SimpleNamespace(Serial=Mock(return_value=fake_port))
             with patch("tools.host_device.import_serial", return_value=serial_module), patch(
                 "tools.host_device.next_sequence", return_value=7
             ), redirect_stdout(io.StringIO()):
                 command_protocol(args)
             sidecar = json.loads(output.with_suffix(".frames.json").read_text(encoding="utf-8"))
             self.assertGreaterEqual(sidecar["duration_seconds"], 0)
+            self.assertGreaterEqual(sidecar["request_to_capture_seconds"], 0)
+            self.assertEqual(sidecar["wire_pixel_format"], 1)
+            self.assertEqual(
+                decode_frame(fake_port.writes[0]).opcode,
+                OP_SCREENSHOT_COMPRESSED_REQUEST,
+            )
             self.assertEqual(sidecar["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
 
     def test_screenshot_bulk_capture_preserves_noise_and_split_frames(self):
-        raw = (b"boot noise\n" + encode_frame(OP_ACK, 7, b"\0") +
-               encode_frame(OP_SCREENSHOT_BEGIN, 7, b"header") +
-               encode_frame(OP_SCREENSHOT_END, 7))
+        raw = b"boot noise\n" + screenshot_frames(7)
         capture = io.BytesIO()
         capture_screenshot(FakeSerialPort([raw[:1], raw[1:19], raw[19:31], raw[31:]]), capture, 7)
         self.assertEqual(capture.getvalue(), raw)
+
+    def test_screenshot_falls_back_to_raw_for_older_firmware(self):
+        class CapturePort(FakeSerialPort):
+            def __init__(self):
+                super().__init__(
+                    [encode_frame(OP_ERROR, 7, b"\x03"), screenshot_frames(8)]
+                )
+                self.writes = []
+
+            def write(self, data):
+                self.writes.append(data)
+                return len(data)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"target": "esp32s3"}), encoding="utf-8")
+            output = root / "capture.frames"
+            args = Namespace(command="screenshot", port="/dev/ttyTEST", baud=921600,
+                             output=output, manifest=manifest, raw=False)
+            fake_port = CapturePort()
+            serial_module = SimpleNamespace(Serial=Mock(return_value=fake_port))
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.next_sequence", side_effect=[7, 8]
+            ), redirect_stdout(io.StringIO()):
+                command_protocol(args)
+            requests = [decode_frame(data).opcode for data in fake_port.writes]
+            self.assertEqual(requests, [0x11, OP_SCREENSHOT_REQUEST])
+            metadata = json.loads(output.with_suffix(".frames.json").read_text(encoding="utf-8"))
+            self.assertIn("retried raw", metadata["firmware_compatibility_fallback"])
+            self.assertEqual(metadata["wire_pixel_format"], 1)
+
+    def test_screenshot_raw_option_uses_legacy_request(self):
+        class CapturePort(FakeSerialPort):
+            def __init__(self):
+                self.data = screenshot_frames(7)
+                self.writes = []
+
+            def read(self, size):
+                result, self.data = self.data[:size], self.data[size:]
+                return result
+
+            def write(self, data):
+                self.writes.append(data)
+                return len(data)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"target": "esp32s3"}), encoding="utf-8")
+            output = root / "capture.frames"
+            args = Namespace(command="screenshot", port="/dev/ttyTEST", baud=115200,
+                             output=output, manifest=manifest, raw=True)
+            fake_port = CapturePort()
+            serial_module = SimpleNamespace(Serial=Mock(return_value=fake_port))
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.next_sequence", return_value=7
+            ), redirect_stdout(io.StringIO()):
+                command_protocol(args)
+            self.assertEqual(decode_frame(fake_port.writes[0]).opcode, OP_SCREENSHOT_REQUEST)
+            metadata = json.loads(output.with_suffix(".frames.json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["requested_codec"], "raw")
 
     def test_screenshot_rejects_unsuccessful_ack(self):
         raw = encode_frame(OP_ACK, 7, b"\1")

@@ -11,23 +11,32 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .serial_protocol import (
     HEADER,
     MAGIC,
+    MAX_HEIGHT,
     MAX_PAYLOAD,
+    MAX_WIDTH,
     VERSION,
     OP_ACK,
     OP_ERROR,
     OP_KEY,
+    OP_SCREENSHOT_BEGIN,
+    OP_SCREENSHOT_CHUNK,
+    OP_SCREENSHOT_COMPRESSED_REQUEST,
     OP_SCREENSHOT_END,
     OP_SCREENSHOT_REQUEST,
     OP_TEXT,
     OP_TOUCH,
     Frame,
     ProtocolError,
+    PIXEL_RGB565_LE,
+    PIXEL_ZLIB_RGB565_LE,
+    SCREENSHOT_BEGIN,
     decode_frame,
     encode_frame,
     key_payload,
@@ -106,9 +115,23 @@ def read_frame(port, timeout: float = 10.0) -> tuple[bytes, Frame]:
     raise TimeoutError("timed out waiting for a serial frame")
 
 
-def capture_screenshot(port, capture, sequence: int) -> None:
+class UnsupportedCompressionError(ProtocolError):
+    pass
+
+
+@dataclass(frozen=True)
+class ScreenshotTransfer:
+    width: int
+    height: int
+    pixel_format: int
+    total_bytes: int
+    image_crc32: int
+
+
+def capture_screenshot(port, capture, sequence: int) -> ScreenshotTransfer:
     pending = bytearray()
     acknowledged = False
+    transfer = None
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         data = port.read(4096)
@@ -142,11 +165,49 @@ def capture_screenshot(port, capture, sequence: int) -> None:
             if frame.sequence != sequence:
                 continue
             if not acknowledged:
+                if frame.opcode == OP_ERROR and frame.payload:
+                    if frame.payload[0] == 3:
+                        raise UnsupportedCompressionError(
+                            "device firmware does not support compressed screenshots"
+                        )
+                    raise ProtocolError(
+                        f"screenshot request failed with device error {frame.payload[0]}"
+                    )
                 if frame.opcode != OP_ACK or not frame.payload or frame.payload[0] != 0:
                     raise ProtocolError("screenshot request was not acknowledged")
                 acknowledged = True
+            elif frame.opcode == OP_SCREENSHOT_BEGIN:
+                if transfer is not None or len(frame.payload) != SCREENSHOT_BEGIN.size:
+                    raise ProtocolError("invalid or duplicate screenshot header")
+                width, height, pixel_format, total_bytes, image_crc32 = SCREENSHOT_BEGIN.unpack(
+                    frame.payload
+                )
+                image_size = width * height * 2
+                if pixel_format not in (PIXEL_RGB565_LE, PIXEL_ZLIB_RGB565_LE):
+                    raise ProtocolError(f"unsupported screenshot pixel format {pixel_format}")
+                if (
+                    not 0 < width <= MAX_WIDTH
+                    or not 0 < height <= MAX_HEIGHT
+                    or (
+                        pixel_format == PIXEL_RGB565_LE
+                        and total_bytes != image_size
+                    )
+                    or (
+                        pixel_format == PIXEL_ZLIB_RGB565_LE
+                        and not 0 < total_bytes < image_size
+                    )
+                ):
+                    raise ProtocolError("invalid screenshot dimensions or transfer size")
+                transfer = ScreenshotTransfer(
+                    width, height, pixel_format, total_bytes, image_crc32
+                )
+            elif frame.opcode == OP_SCREENSHOT_CHUNK:
+                if transfer is None:
+                    raise ProtocolError("screenshot chunk arrived before its header")
             elif frame.opcode == OP_SCREENSHOT_END:
-                return
+                if frame.payload or transfer is None:
+                    raise ProtocolError("invalid screenshot end")
+                return transfer
     raise TimeoutError("timed out waiting for screenshot frames")
 
 
@@ -272,22 +333,55 @@ def command_protocol(args) -> None:
             port = RecordingPort(port, stack.enter_context(log_output.open("wb")))
         if args.command == "screenshot":
             sequence = next_sequence()
+            request_started_at = datetime.now(timezone.utc)
             started = time.monotonic()
-            port.write(encode_frame(OP_SCREENSHOT_REQUEST, sequence))
-            port.flush()
+
+            def send_screenshot_request(opcode: int, request_sequence: int) -> None:
+                request = encode_frame(opcode, request_sequence)
+                if port.write(request) != len(request):
+                    raise OSError("failed to write complete screenshot request")
+                port.flush()
+
             with output.open("wb") as capture:
-                capture_screenshot(port, capture, sequence)
+                legacy_fallback = None
+                if getattr(args, "raw", False):
+                    request_opcode = OP_SCREENSHOT_REQUEST
+                    send_screenshot_request(request_opcode, sequence)
+                    transfer = capture_screenshot(port, capture, sequence)
+                else:
+                    request_opcode = OP_SCREENSHOT_COMPRESSED_REQUEST
+                    send_screenshot_request(request_opcode, sequence)
+                    try:
+                        transfer = capture_screenshot(port, capture, sequence)
+                    except UnsupportedCompressionError:
+                        legacy_fallback = "firmware rejected compressed request; retried raw"
+                        sequence = next_sequence()
+                        request_opcode = OP_SCREENSHOT_REQUEST
+                        send_screenshot_request(request_opcode, sequence)
+                        transfer = capture_screenshot(port, capture, sequence)
+            request_completed_at = datetime.now(timezone.utc)
+            request_to_capture_seconds = time.monotonic() - started
             output.with_suffix(output.suffix + ".json").write_text(
                 json.dumps(
                     {
-                        "captured_at_utc": datetime.now(timezone.utc).isoformat(),
+                        "captured_at_utc": request_completed_at.isoformat(),
+                        "request_started_at_utc": request_started_at.isoformat(),
+                        "request_completed_at_utc": request_completed_at.isoformat(),
                         "port": args.port,
                         "baud": args.baud,
                         "build": manifest,
                         "format": "raw-screenshot-protocol-frames",
+                        "requested_codec": "raw" if getattr(args, "raw", False) else "zlib",
+                        "wire_pixel_format": transfer.pixel_format,
+                        "wire_bytes": transfer.total_bytes,
+                        "image_width": transfer.width,
+                        "image_height": transfer.height,
+                        "expected_image_crc32": f"{transfer.image_crc32:08x}",
+                        "firmware_compatibility_fallback": legacy_fallback,
                         "size_bytes": output.stat().st_size,
                         "sha256": sha256_file(output),
-                        "duration_seconds": time.monotonic() - started,
+                        "duration_seconds": request_to_capture_seconds,
+                        "request_to_capture_seconds": request_to_capture_seconds,
                     },
                     indent=2,
                     sort_keys=True,
@@ -317,13 +411,13 @@ def command_protocol(args) -> None:
     print(f"{args.command} command acknowledged by device.")
 
 
-def add_serial_options(parser) -> None:
+def add_serial_options(parser, default_baud: int) -> None:
     parser.add_argument("--port", required=True, help="host serial device, e.g. /dev/cu.usbmodem...")
     parser.add_argument(
         "--baud",
         type=int,
-        default=os.environ.get("ESPTOOL_BAUD", "115200"),
-        help="serial baud rate (default: ESPTOOL_BAUD or 115200)",
+        default=default_baud,
+        help="serial baud rate for this operation",
     )
 
 
@@ -332,7 +426,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
 
     flash = commands.add_parser("flash", help="write the merged image without requesting full erase")
-    add_serial_options(flash)
+    add_serial_options(flash, int(os.environ.get("ESPTOOL_BAUD", "115200")))
     flash.add_argument("--image", type=Path, default=DEFAULT_IMAGE)
     flash.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     flash.add_argument(
@@ -343,7 +437,7 @@ def main() -> None:
     flash.set_defaults(handler=command_flash)
 
     monitor = commands.add_parser("monitor", help="capture raw UART bytes for later SBX processing")
-    add_serial_options(monitor)
+    add_serial_options(monitor, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
     monitor.add_argument("--output", type=Path, required=True)
     monitor.add_argument("--seconds", type=float, default=0, help="0 captures until interrupted")
     monitor.add_argument(
@@ -359,20 +453,21 @@ def main() -> None:
     monitor.set_defaults(handler=command_monitor)
 
     screenshot = commands.add_parser("screenshot", help="request a screenshot and save raw frames")
-    add_serial_options(screenshot)
+    add_serial_options(screenshot, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
     screenshot.add_argument("--output", type=Path, required=True)
     screenshot.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    screenshot.add_argument("--raw", action="store_true", help="request uncompressed RGB565")
     screenshot.set_defaults(handler=command_protocol)
 
     tap = commands.add_parser("tap", help="inject a tap in Sunton screen coordinates")
-    add_serial_options(tap)
+    add_serial_options(tap, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
     tap.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     tap.set_defaults(handler=command_protocol)
 
     drag = commands.add_parser("drag", help="inject a drag in Sunton screen coordinates")
-    add_serial_options(drag)
+    add_serial_options(drag, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
     drag.add_argument("x1", type=int)
     drag.add_argument("y1", type=int)
     drag.add_argument("x2", type=int)
@@ -381,13 +476,13 @@ def main() -> None:
     drag.set_defaults(handler=command_protocol)
 
     key = commands.add_parser("key", help="inject a numeric keycode")
-    add_serial_options(key)
+    add_serial_options(key, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
     key.add_argument("keycode", type=lambda value: int(value, 0))
     key.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     key.set_defaults(handler=command_protocol)
 
     text = commands.add_parser("text", help="inject up to 256 UTF-8 bytes")
-    add_serial_options(text)
+    add_serial_options(text, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
     text.add_argument("text")
     text.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     text.set_defaults(handler=command_protocol)
