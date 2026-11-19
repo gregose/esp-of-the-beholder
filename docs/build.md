@@ -16,6 +16,8 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 Use your session's worktree, never the primary checkout. Keep Git operations on the host. The following creates a separate local sandbox with only this worktree mounted at the same absolute path, no shared skills, no static MCP servers, and blank GitHub/MCP forwarding variables. Use a unique sandbox name per worktree:
 
+Use the `sbx` CLI and its managed daemon only. If that daemon is not running, start it with `sbx daemon start`; do not use the host `docker` CLI, Docker Desktop, Docker Compose, or Colima. If `sbx` fails, stop and report its exact error rather than substituting another runtime.
+
 ```sh
 SBX=esp-beholder-my-worktree
 sbx create --name "$SBX" --skills off --static-mcp none \
@@ -113,7 +115,16 @@ It writes the bootloader, partition table, app, and bytes between those segments
 
 The flash tool checks target, no-game-data flag, image length and hash against the sidecar before invoking esptool; it does not prove which physical device is connected. Host esptool 4.7.0 requires the compatible `write_flash` spelling used by the tool; the bundled 5.6.0 also works. A missing dependency should be installed with the host requirements, not by downgrading the IDF toolchain.
 
-All host commands require `--port`. `--baud` defaults to `ESPTOOL_BAUD` when set, otherwise 115200; for flashing it is passed to esptool, and for serial commands it sets the UART rate. The firmware console remains at 115200, so pass `--baud 115200` to monitor/screenshot when `ESPTOOL_BAUD` is set for faster flashing. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
+All host commands require `--port`. Runtime serial commands (`monitor`, `screenshot`, `tap`, `drag`, `key`, `text`) use `--baud`, defaulting to `ESP_SERIAL_BAUD` or 230400. Flash uses a separate `--baud`, defaulting to `ESPTOOL_BAUD` or 115200. These rates are independent: match runtime commands to the installed firmware, and do not infer runtime reliability from a successful flash. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest`, `--raw`, and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
+
+When the partition layout is unchanged, an app-only update can preserve NVS and LittleFS. First confirm the app fits entirely below the LittleFS partition, then write only the app at `0x10000`:
+
+```sh
+python3 -m esptool --chip esp32s3 --port "$PORT" --baud "${ESPTOOL_BAUD:-115200}" \
+  write_flash 0x10000 build/esp_of_the_beholder.bin
+```
+
+Do not use this command for a changed partition table or an app that does not fit. The full merged-image command above writes the layout and intervening bytes and can erase user settings/saves; keep its explicit confirmation gate.
 
 Capture a bounded boot/runtime log. The optional manifest must identify firmware independently known to be installed, not merely the latest build. The output is raw UART plus a `.json` timestamp, count and SHA-256 sidecar; no manifest is recorded if omitted.
 
@@ -129,16 +140,37 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -aE "source=|psram|touch|SD|ready" captures/boot.raw'
 ```
 
-Request a raw screenshot on the host and decode it in SBX:
+Request the compressed-preferred full-panel screenshot on the host and decode it in SBX. Use `--raw` only for raw-path diagnostics:
 
 ```sh
 python -m tools.host_device screenshot --port "$PORT" \
   --output captures/screen.frames
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
+python -m tools.host_device screenshot --port "$PORT" --raw \
+  --output captures/screen-raw.frames
 ```
 
-The host command reads the raw UART stream in batches and saves it with a sidecar containing the caller-supplied manifest, hash, byte count and elapsed time. The sidecar is not proof of installed firmware; match the boot log independently. The host command only waits for an end frame; the decoder validates dimensions, sequence, ordering, length and image CRC before producing a BMP. Frame-by-frame reads lost two chunks on an early EOB1 candidate; a bulk-read capture decoded successfully. Earlier full 800×480 RGB565 captures took 68.060 and 68.040 seconds at 115200 baud (the 768,000-byte payload alone has a 66.7-second 8N1 wire-time floor). The transfer locks the framebuffer and serial log; queued physical input can be delayed and queue overflow is logged. A framebuffer capture does **not** show physical panel flicker or drift.
+The host reads the UART in 4096-byte batches and writes the raw protocol stream plus a sidecar with the selected manifest, byte count, wire format, transmitted image bytes, expected decoded-image CRC, and request-to-capture time. A sidecar is not proof of the installed firmware; match its revision to an independently captured boot log. The host waits for `SCREENSHOT_END`; the SBX decoder then verifies frame CRCs, dimensions, sequence, chunk order/contiguity, exact decoded length, zlib bounds/termination, and full decoded-image CRC before writing a BMP and request-to-validated-artifact timing sidecar. A saved `.frames` file that the decoder rejects is not a screenshot; recapture it. There is no protocol retransmission.
+
+On the issue #4 candidate (ESP-IDF 6.1.1, firmware source revision `16a0b939edc69c99350f9d085b3481f28d8783ea`, merged-image SHA-256 `9d819d5c8a7918d4a78338fdb5a27492a0930ed65a52d2435d26fa7b338cf734`), 10 CRC-validated 800×480 captures at 230400 baud covered the save-import prompt, intro/logo, title menu, character generation/party screen, dungeon, and camp overlay. Request-to-validated-artifact latency was 1.920–5.215 s (median 4.779 s; nearest-rank p95 5.215 s); nine of ten exceeded 2 s. The fastest frame was a highly compressible 6,795-byte save prompt; representative 68–77 KB character/dungeon frames took 4.78–5.21 s. Ten validated artifacts required 11 attempts: the decoder rejected one noncontiguous/corrupt transfer, and a fresh capture validated. At 460800 baud, 18 of 23 attempts validated; at 921600, the console was unreadable and no screenshot validated. 230400 is therefore the current tested default, not an error-free guarantee; retry a rejected capture. If errors persist, rebuild firmware for 115200 and use host `--baud 115200` together; changing only the host baud will mismatch the current 230400 firmware. Do not describe the 921600 candidate as supported.
+
+| Scene | Encoded payload bytes | Request to validated BMP (s) | Decoded image CRC-32 |
+|---|---:|---:|---|
+| Save-import prompt | 6,795 | 1.920 | `228116ec` |
+| Intro/logo | 22,783 | 2.668 | `ba47fd47` |
+| Title menu | 60,001 | 4.220 | `828fb5a6` |
+| Character-generation screen | 75,069 | 4.984 | `34ae1ad6` |
+| Character stats | 76,705 | 5.158 | `53f35fd9` |
+| Completed party | 77,442 | 5.215 | `d1e0d924` |
+| Dungeon | 68,627 | 4.780 | `9033e69e` |
+| Camp overlay | 46,818 | 3.665 | `10cc7a2a` |
+| Dungeon after closing overlay | 68,627 | 4.786 | `9033e69e` |
+| Dungeon after moving forward (retry) | 69,415 | 4.777 | `d4475457` |
+
+Device logs for the 230400 captures report 420–643 ms compression and 55–130 ms display-lock/snapshot-copy duration (median 102 ms); internal free heap stayed at 122,479 bytes before/after. Free PSRAM at compression peak was at least 808,248 bytes and returned to roughly 2.38–2.52 MB after cleanup. The screenshot contains the complete 800×480 RGB565 panel, including the dungeon UI, cursor, borders and overlay. These measurements establish the bounded copy hold and successful game navigation between captures, not continuous render/input progress during the transfer. No physical panel stability check or injected-input-during-transfer test was performed.
+
+The old raw path remains available: raw 800×480 RGB565 is 768,000 bytes, with a 66.7-second 8N1 wire-time floor at 115200 baud. The transfer no longer retains the display framebuffer for the wire send; it copies to a PSRAM snapshot under the display lock, then releases that lock. A compressed transfer uses one zlib stream only when smaller than raw; otherwise the device sends raw format. Older firmware that rejects the compressed-request opcode is retried once with the legacy raw request. Runtime UART is configured separately from esptool's flash baud.
 
 Inject inputs with the host client. Coordinates are screen pixels (`x` 0–799, `y` 0–479), keycodes are unsigned 16-bit integers, and text is 1–256 UTF-8 bytes with no NUL. The `--log-output` option captures raw replies and device logs (including binary frames) while the command executes and for one second afterward; it overwrites the named file and does not add a build-identity sidecar.
 
@@ -163,7 +195,7 @@ For **physical** verification, run bounded `monitor`, ask a person to tap and dr
 
 - **Sandbox or source identity:** verify the mount, blank forwarding variables, image digest and IDF version as above. The host revision is passed explicitly; a dirty worktree means that revision alone does not identify the sources, though the sidecar also records a tree hash.
 - **Serial busy or no logs:** stop other monitor/client processes, confirm the verified port, and capture while resetting. Boot logs can precede a late monitor.
-- **Screenshot timeout or decode failure:** confirm the endpoint booted, use 115200 baud, and keep the port open through the full transfer. The decoder intentionally rejects incomplete, reordered or corrupt chunks. Do not interpret a partial file as a screenshot.
+- **Screenshot timeout or decode failure:** confirm the endpoint booted and use the runtime baud matching that firmware (230400 for the issue #4 image; 115200 for older images unless otherwise identified). The decoder intentionally rejects incomplete, reordered, CRC-invalid, or malformed compressed data. Do not interpret a partial file or sidecar as a screenshot; recapture. For a lower-rate fallback, configure and rebuild the firmware at 115200 as well as using host `--baud 115200`; a host-only change will not match the issue #4 image.
 - **Touch missing:** verify the controller ID and both candidate I²C addresses. This board's R17 is unpopulated; do not assume GPIO18 controls INT or enable audio before the touch reset/address behavior is understood.
 - **SD mount failure:** preserve the card and report the error; never retry with formatting or a writable mount. An early crash resulted from an uninitialized FatFS object; zero-initialize it before mount.
 - **`KYRA.DAT` missing/corrupted:** the engine-data LittleFS image contains only ScummVM's `kyra.dat`; an earlier build logged `esp_littlefs: failed to read ... err=257` (`ESP_ERR_NO_MEM`) and internal-memory allocation failures. After a USB power cycle the PSRAM-first candidate mounted SD, detected EOB1 and reported `kyra.dat checksum PASS` without allocation failures. Repeating the diagnostic checksum on every archive-member open caused multi-minute startup and idle-task watchdog warnings. The verified game-start candidate checks only the first open and yields during long reads; it still logged one nonfatal idle-task watchdog warning during rapid small archive-member opens. Do not alter or copy Greg's game files.
