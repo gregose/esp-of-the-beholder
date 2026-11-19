@@ -1,6 +1,6 @@
 # Serial protocol, version 1
 
-M1 defines and tests the host-side frame/screenshot codec. M2 implements the UART endpoint and validates it against the host codec; full physical-device screenshot readout and injected input were demonstrated on the M2 firmware. M3 retains this endpoint. The firmware console remains at 115200 baud; the host tool's `ESPTOOL_BAUD` environment default is convenient for flashing but must not be used for serial capture unless it matches the firmware.
+The UART endpoint supports screenshots and injected touch, key and text. On image `6f650db4ee3784f7399d4e38d818580ad03b42d63de753cbc42ee0ee89cff510`, injected text and Enter completed character entry, and touch plus keyboard input reached the dungeon. This was merged in [PR #5](https://github.com/gregose/esp-of-the-beholder/pull/5); see [build.md](build.md) for image-specific evidence and limits. An ACK alone does not demonstrate game action. The firmware console remains at 115200 baud; the host tool's `ESPTOOL_BAUD` environment default is convenient for flashing but must not be used for serial capture unless it matches the firmware.
 
 ## Frame
 
@@ -16,7 +16,7 @@ All multibyte integers are little-endian. A frame is:
 | Payload | 0–2048 | Opcode-specific |
 | CRC32 | 4 | IEEE CRC-32 over version through payload; excludes magic and CRC |
 
-The receiver reads by declared length, then verifies CRC. The host decoder can scan raw logs for frames and rejects invalid versions, oversized lengths, truncation, and checksum errors. CRC detects accidental corruption; it is not authentication. One request is in flight at a time. A response echoes the request sequence; a request is considered complete only after its successful ACK. M1 does not define retransmission.
+The receiver reads by declared length, then verifies CRC. The host decoder can scan raw logs for frames and rejects invalid versions, oversized lengths, truncation, and checksum errors. CRC detects accidental corruption; it is not authentication. One request is in flight at a time. A response echoes the request sequence; a request is considered complete only after its successful ACK. Version 1 does not define retransmission.
 
 ## Opcodes
 
@@ -34,7 +34,7 @@ The receiver reads by declared length, then verifies CRC. The host decoder can s
 
 Screenshot dimensions must be nonzero and at most 800×480; total size must equal `width × height × 2`. Chunks must be contiguous, in order, and exactly fill the declared image. The receiver verifies the image CRC before conversion to BMP in SBX. A missing, reordered, oversized, or corrupt transfer is an error, not a successful capture.
 
-Human-readable boot/runtime logs may share the UART. Host monitor captures the raw byte stream; the SBX decoder extracts complete frames and ignores log bytes. M1 intentionally uses uncompressed RGB565 and bounded chunks to avoid extra dependencies. M2 measured complete 800×480 RGB565 captures at 68.060 and 68.040 seconds at 115200 baud; the payload's 8N1 wire-time lower bound is 66.7 seconds. Keep compression and alternate capture formats deferred until separately scheduled.
+Human-readable boot/runtime logs may share the UART. Host monitor captures the raw byte stream; the SBX decoder extracts complete frames and ignores log bytes. Version 1 uses uncompressed RGB565 and bounded chunks to avoid extra dependencies. Full 800×480 RGB565 captures took 68.060 and 68.040 seconds at 115200 baud; the payload's 8N1 wire-time lower bound is 66.7 seconds.
 
 The current endpoint returns one-byte error codes `1` for invalid payload, `2` when the screen or input consumer is unavailable, and `3` for an unsupported opcode. Input is acknowledged only after it is accepted into the device input queue. A screenshot freezes the framebuffer and serial log output for the transfer; the device emits its elapsed time and before/after free-heap figures after the end frame.
 
