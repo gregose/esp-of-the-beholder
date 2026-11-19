@@ -132,14 +132,15 @@ def capture_screenshot(port, capture, sequence: int) -> ScreenshotTransfer:
     pending = bytearray()
     acknowledged = False
     transfer = None
-    deadline = time.monotonic() + 10.0
+    started = time.monotonic()
+    absolute_deadline = started + 90.0
+    deadline = min(started + 10.0, absolute_deadline)
     while time.monotonic() < deadline:
         data = port.read(4096)
         if not data:
             continue
         capture.write(data)
         pending.extend(data)
-        deadline = time.monotonic() + 10.0
         while True:
             start = pending.find(MAGIC)
             if start < 0:
@@ -164,6 +165,7 @@ def capture_screenshot(port, capture, sequence: int) -> ScreenshotTransfer:
             del pending[:frame_size]
             if frame.sequence != sequence:
                 continue
+            deadline = min(time.monotonic() + 10.0, absolute_deadline)
             if not acknowledged:
                 if frame.opcode == OP_ERROR and frame.payload:
                     if frame.payload[0] == 3:

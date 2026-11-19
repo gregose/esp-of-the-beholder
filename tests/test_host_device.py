@@ -268,6 +268,13 @@ class HostMonitorTests(unittest.TestCase):
         capture_screenshot(FakeSerialPort([raw[:1], raw[1:19], raw[19:31], raw[31:]]), capture, 7)
         self.assertEqual(capture.getvalue(), raw)
 
+    def test_screenshot_noise_does_not_extend_idle_timeout(self):
+        with patch("tools.host_device.time.monotonic", side_effect=[0.0, 0.5, 10.1]):
+            with self.assertRaisesRegex(TimeoutError, "timed out"):
+                capture_screenshot(
+                    FakeSerialPort([b"continuous boot-log noise"]), io.BytesIO(), 7
+                )
+
     def test_screenshot_falls_back_to_raw_for_older_firmware(self):
         class CapturePort(FakeSerialPort):
             def __init__(self):
