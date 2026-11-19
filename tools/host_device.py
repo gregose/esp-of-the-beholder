@@ -439,7 +439,7 @@ def main() -> None:
     flash.set_defaults(handler=command_flash)
 
     monitor = commands.add_parser("monitor", help="capture raw UART bytes for later SBX processing")
-    add_serial_options(monitor, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
+    add_serial_options(monitor, int(os.environ.get("ESP_SERIAL_BAUD", "460800")))
     monitor.add_argument("--output", type=Path, required=True)
     monitor.add_argument("--seconds", type=float, default=0, help="0 captures until interrupted")
     monitor.add_argument(
@@ -455,21 +455,21 @@ def main() -> None:
     monitor.set_defaults(handler=command_monitor)
 
     screenshot = commands.add_parser("screenshot", help="request a screenshot and save raw frames")
-    add_serial_options(screenshot, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
+    add_serial_options(screenshot, int(os.environ.get("ESP_SERIAL_BAUD", "460800")))
     screenshot.add_argument("--output", type=Path, required=True)
     screenshot.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     screenshot.add_argument("--raw", action="store_true", help="request uncompressed RGB565")
     screenshot.set_defaults(handler=command_protocol)
 
     tap = commands.add_parser("tap", help="inject a tap in Sunton screen coordinates")
-    add_serial_options(tap, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
+    add_serial_options(tap, int(os.environ.get("ESP_SERIAL_BAUD", "460800")))
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
     tap.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     tap.set_defaults(handler=command_protocol)
 
     drag = commands.add_parser("drag", help="inject a drag in Sunton screen coordinates")
-    add_serial_options(drag, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
+    add_serial_options(drag, int(os.environ.get("ESP_SERIAL_BAUD", "460800")))
     drag.add_argument("x1", type=int)
     drag.add_argument("y1", type=int)
     drag.add_argument("x2", type=int)
@@ -478,13 +478,13 @@ def main() -> None:
     drag.set_defaults(handler=command_protocol)
 
     key = commands.add_parser("key", help="inject a numeric keycode")
-    add_serial_options(key, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
+    add_serial_options(key, int(os.environ.get("ESP_SERIAL_BAUD", "460800")))
     key.add_argument("keycode", type=lambda value: int(value, 0))
     key.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     key.set_defaults(handler=command_protocol)
 
     text = commands.add_parser("text", help="inject up to 256 UTF-8 bytes")
-    add_serial_options(text, int(os.environ.get("ESP_SERIAL_BAUD", "921600")))
+    add_serial_options(text, int(os.environ.get("ESP_SERIAL_BAUD", "460800")))
     text.add_argument("text")
     text.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     text.set_defaults(handler=command_protocol)
