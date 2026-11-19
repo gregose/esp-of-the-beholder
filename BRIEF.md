@@ -22,14 +22,9 @@ These are requirements. Ask Greg before departing from any of them.
 
 ### 3.1 Development environment
 
-- **All development happens in a container:** an SBX sandbox or a Docker container. Builds, tests and tooling run there.
-- **USB flashing and debugging happen on the host.** The container can't see the board. (On macOS, containers can't reach USB serial devices at all.) Design a smooth loop across this boundary. Options to evaluate:
-  - **Greg runs a host script** that flashes the latest build and captures serial output into a folder shared with the container. Minimal host tooling (Python with `esptool`).
-  - **An RFC2217 serial bridge:** esptool ships `esp_rfc2217_server.py`, which exposes a serial port over TCP. Inside the container, `esptool` and `idf.py flash monitor` accept `rfc2217://host:port` URLs, so you could flash and monitor yourself. This opens the board's serial port to the sandbox, so it needs Greg's approval and a narrow binding. The sandbox's network policy may also need to allow it.
-  - **A browser flasher** (ESP Web Tools or esptool-js) for flashing with no host tooling, plus a separate way to capture logs.
-- Build outputs should include a single merged image (for example from `esptool merge_bin`) that's easy to flash from the host.
-- Whatever the loop is, you need a way to **see the device's screen without photos** (for example a serial command that dumps the game screen as an image) and to **inject input** (taps, keys, text) for scripted tests.
-- Pin the ESP-IDF version (for example via the `espressif/idf` image) and record it.
+- **Use SBX only** for builds, tests and capture decoding, through the `sbx` CLI and its local `sandboxd` daemon. Never invoke `docker`, `docker compose`, Colima, or Docker Desktop; if SBX fails, stop and report rather than switching runtimes.
+- **Keep Git and USB/serial operations on the host.** Discover and confirm the connected device and serial port before use. Do not expose USB over RFC2217 without Greg's approval.
+- Pin ESP-IDF v6.1.1 by the image digest in [`config/toolchain.lock.json`](config/toolchain.lock.json), and use its bundled compiler. The exact setup, build, and host/device loop is in [`docs/build.md`](docs/build.md).
 
 ### 3.2 Project rules
 

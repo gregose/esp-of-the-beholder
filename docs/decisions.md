@@ -4,10 +4,10 @@ Record decisions that change implementation scope or constraints here. Recommend
 
 ## 2026-11-17 — Initial project decisions
 
-### D-001 — Use Docker SBX for development
+### D-001 — Use SBX for development
 
 - **Status:** SBX is accepted by Greg; the Sunton build image is verified and pinned.
-- **Decision:** All builds and tooling run inside Docker SBX. USB flashing/debugging remain on the host. Do not mount credentials or enable GitHub/MCP forwarding.
+- **Decision:** SBX means the `sbx` CLI connected to its own local `sandboxd` daemon, not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. All builds and tooling run inside SBX; USB flashing/debugging and Git operations stay on the host. Do not mount credentials or enable GitHub/MCP forwarding. If SBX fails, stop and report rather than substituting a runtime; ask Greg before widening network policy.
 - **Decision:** Pin `docker.io/espressif/idf:v6.1.1` at `sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d`, use the bundled compiler, and source the actual image's `$IDF_PATH/export.sh` inside SBX. Verification reported ESP-IDF v6.1.1, Xtensa GCC `15.2.0`, and IDF support for ESP32-S3 and P4. A clean minimal ESP32-S3 build and the project foundation build succeeded. The historical `v5.5.5` tag/digest is not the product pin. Git commit/push stays on the host.
 - **Evidence:** Official [ESP-IDF v6.1.1 release](https://github.com/espressif/esp-idf/releases/tag/v6.1.1), [ScummVM v2026.4.0 release](https://github.com/scummvm/scummvm/releases/tag/v2026.4.0), target source directories in the IDF v6.1.1 tag, and Docker Hub tag metadata. Public downloads succeeded without changing network policy.
 

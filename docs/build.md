@@ -14,7 +14,9 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 ## 1. Prepare an isolated SBX
 
-Use your session's worktree, never the primary checkout. Keep Git operations on the host. The following creates a separate local sandbox with only this worktree mounted at the same absolute path, no shared skills, no static MCP servers, and blank GitHub/MCP forwarding variables. Use a unique sandbox name per worktree:
+Use your session's worktree, never the primary checkout. Keep Git operations on the host. SBX is the `sbx` CLI connected to its own local `sandboxd` daemon; it is not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. Never invoke those alternatives. If SBX fails, stop and report instead of switching runtimes. Check `sbx daemon status`; if stopped, start it with `sbx daemon start`. Ask Greg before widening SBX network policy.
+
+The following creates a separate local sandbox with only this worktree mounted at the same absolute path, no shared skills, no static MCP servers, and blank GitHub/MCP forwarding variables. Replace the example with a unique sandbox name for this worktree:
 
 ```sh
 SBX=esp-beholder-my-worktree
@@ -34,7 +36,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
    echo "Forwarding variables are empty."'
 ```
 
-Verify the single host-backed mount is this worktree, the three values are empty, and IDF is v6.1.1 before continuing. Source the image's `$IDF_PATH/export.sh` **inside every SBX execution**. SDK, dependencies, and caches remain in SBX. If downloads are blocked, inspect `sbx policy log "$SBX"`; ask before widening network policy. Do not use RFC2217 without separate approval.
+Verify the single host-backed mount is this worktree, the three values are empty, and IDF is v6.1.1 before continuing. Source the image's `$IDF_PATH/export.sh` **inside every SBX execution**. SDK, dependencies, and caches remain in SBX. If downloads are blocked, inspect `sbx policy log "$SBX"`; ask before widening network policy. Do not use RFC2217 without separate approval. When finished, remove only the sandbox created for this worktree with `sbx rm "$SBX"`.
 
 ## 2. Build and test in SBX
 
@@ -161,6 +163,7 @@ For **physical** verification, run bounded `monitor`, ask a person to tap and dr
 
 ## Troubleshooting
 
+- **`docker ps` fails:** this does not diagnose SBX. Check `sbx daemon status` and, if stopped, run `sbx daemon start`; then retry the documented `sbx` commands. If SBX itself fails, stop and report. Do not start or switch to Docker, Colima, or another runtime.
 - **Sandbox or source identity:** verify the mount, blank forwarding variables, image digest and IDF version as above. The host revision is passed explicitly; a dirty worktree means that revision alone does not identify the sources, though the sidecar also records a tree hash.
 - **Serial busy or no logs:** stop other monitor/client processes, confirm the verified port, and capture while resetting. Boot logs can precede a late monitor.
 - **Screenshot timeout or decode failure:** confirm the endpoint booted, use 115200 baud, and keep the port open through the full transfer. The decoder intentionally rejects incomplete, reordered or corrupt chunks. Do not interpret a partial file as a screenshot.
