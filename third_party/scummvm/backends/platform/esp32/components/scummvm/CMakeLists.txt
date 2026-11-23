@@ -32,6 +32,7 @@ set(LIBS libdetect.a base/libbase.a ${ENGINE_LIBS}
 # Make ScummVM source and generated files separate build inputs.
 file(REAL_PATH ${COMPONENT_DIR}/../../../../.. SCUMMVM_DIR)
 set(SCUMMVM_BUILD_DIR "${CMAKE_BINARY_DIR}/scummvm-build/build")
+file(MAKE_DIRECTORY "${SCUMMVM_BUILD_DIR}")
 
 list(TRANSFORM LIBS PREPEND "${SCUMMVM_BUILD_DIR}/")
 

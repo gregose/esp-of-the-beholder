@@ -19,7 +19,8 @@ remain in `third_party/scummvm`.
   down event so queued text input preserves character order.
 - `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`:
   keep ScummVM generated configuration, objects, and archives under the project
-  build directory rather than modifying the vendored source during builds.
+  build directory rather than modifying the vendored source during builds, and
+  create the configured output directory before ESP-IDF validates include paths.
 
 The import and first three changes are separate `scummvm:` commits. The
 out-of-source build adjustment is a separate integration change. Update this
