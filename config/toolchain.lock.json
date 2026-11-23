@@ -7,7 +7,9 @@
   "scummvm": {
     "commit": "7d2709da5136866589f7602f5f5a7b17de03420e",
     "repository": "https://github.com/scummvm/scummvm.git",
-    "tag": "v2026.4.0"
+    "tag": "v2026.4.0",
+    "vendor_prefix": "third_party/scummvm",
+    "pristine_tree": "15648d3f185ec67c551fde20ad4223ab47bd2bd7"
   },
   "flash_size": "16MB",
   "flash_size_verified_on_device": true,

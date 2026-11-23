@@ -40,23 +40,25 @@ Verify the single host-backed mount is this worktree, the three values are empty
 
 ## 2. Build and test in SBX
 
-This checkout still uses the checked-patch build described below. The planned direct-edit subtree workflow and its unverified migration steps are in [ScummVM development](scummvm.md); do not use that future procedure as if the migration were complete.
+ScummVM source is vendored at `third_party/scummvm` and the lock records its repository, tag, commit, vendor prefix, and pristine upstream tree. Normal builds use that checkout directly and do not fetch upstream or apply patches. Build outputs belong under the ignored project `build/` directory, never in the vendor tree. See [ScummVM development](scummvm.md) for direct vendor edits, downstream-change records, provenance, and subtree updates.
 
-Commit the implementation first so the embedded source revision identifies the actual tested firmware. The external worktree Git metadata is not mounted, so pass the revision from the host:
+Commit the implementation first so the embedded source revision identifies the tested firmware. The external worktree Git metadata is not mounted, so pass the revision and ScummVM dirty-path list from the host:
 
 ```sh
 REV=$(git rev-parse HEAD)
-sbx exec -e PROJECT_SOURCE_REV="$REV" -w "$PWD" "$SBX" bash -lc \
+PROJECT_VENDOR_DIRTY_PATHS_JSON="$(git status --porcelain --untracked-files=all -- third_party/scummvm \
+  | python3 -c 'import json,sys; print(json.dumps([line[3:] for line in sys.stdin.read().splitlines()]))')"
+sbx exec -e PROJECT_SOURCE_REV="$REV" \
+  -e PROJECT_VENDOR_DIRTY_PATHS_JSON="$PROJECT_VENDOR_DIRTY_PATHS_JSON" \
+  -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -v'
 ```
 
-`tools/build.sh` deletes and rebuilds `build/` and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py --build-dir build --image ... --source-revision "$REV" --output ...` to record the revision, source-tree hash, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+`tools/build.sh` deletes and rebuilds the project `build/` directory and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py` to record revision, source-tree hashes, the ScummVM pin and dirty paths, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
 
-`tools/build.sh` also chooses a ScummVM source-cache path keyed by the sorted patch-set SHA-256. `tools/prepare_scummvm.sh` clones the exact pinned tag when that path is absent, verifies the peeled commit and clean checkout, then runs `git apply --check` followed by `git apply` for every `patches/scummvm/*.patch`. A matching cached checkout is reused only when its patch hash matches and every patch passes reverse-check. Dirty checkouts, mismatched hashes, and patch failures stop the build; use a fresh path rather than accepting an already-patched variant. Git operations on the project worktree and commits remain on the host; the pinned dependency checkout is cloned/patched inside SBX. `tools/scummvm_patches.py` prints the aggregate and per-file hashes; the firmware manifest records both. The review rationale for each patch is in [patches/scummvm/README.md](../patches/scummvm/README.md).
-
-The patches add ESP32-S3 build integration, the ESP-only recursive detector path, and a small Kyra text-input ordering fix. The ScummVM source cache must not contain `backends/platform/esp32/flash_data/games/`; preparation refuses that path if it contains files. The app builds only Kyra's EOB subengine, disables full-engine detection and the unused MT-32 emulator, and uses a null mixer. The startup scanner is restricted to Kyra EOB1 under `/sdcard/games`; the SD block device and ScummVM filesystem nodes refuse writes. The LittleFS image is created from `dists/engine-data/kyra.dat` alone. Never stage or commit game files, including the optional `local/games/` inspection copy; never copy them into ScummVM source, build inputs, firmware, or CI.
+The manifest hashes regular files and symlink targets, includes executable modes, and identifies vendor edits by path. Its project source digest excludes generated top-level `build/`, `dist/`, `captures/`, and local game-inspection data, but it does not exclude nested source directories named `build`. The ESP32 component configures and compiles ScummVM out of source under `build/scummvm-build/`; repeated builds must leave `third_party/scummvm` unchanged. The app builds only Kyra's EOB subengine, disables full-engine detection and the unused MT-32 emulator, and uses a null mixer. The startup scanner is restricted to Kyra EOB1 under `/sdcard/games`; SD access refuses writes. The LittleFS image contains only `kyra.dat`. Never stage or commit game files or copy them into source, build inputs, firmware, or CI.
 
 All builds, tests, and screenshot decoding/conversion run in SBX. For a raw screenshot-frame capture shared in the worktree:
 
@@ -203,7 +205,7 @@ The bounded software-reset boot reported no failed allocations or LittleFS error
 
 On image `6f650db4ee3784f7399d4e38d818580ad03b42d63de753cbc42ee0ee89cff510` from revision `83d37309608fb880f4ed655d2fc4ab9b8ecc7dbf`, a software-reset boot again mounted SD and passed the `kyra.dat` checksum without allocation failures or LittleFS errors. Internal free / largest / summed minimum in bytes were: backend ready, engine start, GUI, PAK before and after open, KYRA before open and runtime `122631 / 40960 / 81964`; KYRA after open and checksum `121955 / 40960 / 81964`. One startup frame-sync timeout recovered without a reboot; no idle-task watchdog warning occurred in the bounded boot. Injected touch and keys navigated character creation; a `GREG` text payload appeared correctly and Enter confirmed it in CRC-checked screenshots. After allowing the stats screen to render and explicitly tapping Keep, injected text and Enter completed a four-character party; tapping Play reached the dungeon in a CRC-checked screenshot. An incomplete screenshot transfer was rejected and successfully recaptured. A prior candidate's queued text rendered `GREG` as `GGGG`, motivating the reviewable Kyra patch. A separate preceding candidate (`efc1a6ec8e0b9a276b5f5ca60b1e61215082a0a8ac802049f13a137ba9e4ef74`) produced CRC-checked intro and title screenshots. Greg subsequently confirmed saving, hard power-cycling and loading on this image. This is a user-reported physical validation; the power-cycle boot was not captured in a log. The newer candidate has not received a physical-panel check; movement, combat and sustained gameplay remain unverified.
 
-The clean build used ScummVM `7d2709da5136866589f7602f5f5a7b17de03420e`, ESP-IDF 6.1.1, and the unified patches documented above. `git apply --check` and application succeeded on a fresh checkout, a repeat preparation passed reverse-check, and the checkout contained no demo game assets. The earlier final-night app binary is `0x430bb0` bytes; its 11 MiB app partition has `0x6cf450` bytes (62%) free. Bootloader size is `0x50b0` bytes, leaving `0x2f50` bytes in its partition gap.
+This is historical evidence for the pre-subtree patch-based build of ScummVM `7d2709da5136866589f7602f5f5a7b17de03420e`; it does not verify firmware built from the vendored subtree. The earlier final-night app binary is `0x430bb0` bytes; its 11 MiB app partition has `0x6cf450` bytes (62%) free. Bootloader size is `0x50b0` bytes, leaving `0x2f50` bytes in its partition gap.
 
 The earlier final-night 30-second boot log recorded 271,423 bytes free internal heap and 8,386,156 bytes free PSRAM at startup; after ScummVM backend initialization it recorded 94,335 bytes and 6,029,480 bytes respectively. That earlier candidate selected EOB1 and opened an EOB data PAK, but Greg observed the `KYRA.DAT` missing/corrupted modal.
 
@@ -229,7 +231,7 @@ In SBX, inspect startup, read-only SD scan, ScummVM detection/return, and heap/P
 
 ```sh
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && idf.py size && python tools/scummvm_patches.py && find build/scummvm-data -maxdepth 1 -type f -print'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && idf.py size && find build/scummvm-data -maxdepth 1 -type f -print'
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -aE "backend ready|before ScummVM|scummvm_main returned|read-only SD|games entries|starting recursive|free internal=" captures/m3-boot.raw'
 ```

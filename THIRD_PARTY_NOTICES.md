@@ -1,0 +1,21 @@
+# Third-party notices
+
+## ScummVM
+
+This repository vendors the full ScummVM source from
+[scummvm/scummvm](https://github.com/scummvm/scummvm), tag `v2026.4.0`,
+commit `7d2709da5136866589f7602f5f5a7b17de03420e`. The corresponding pristine
+upstream tree is `15648d3f185ec67c551fde20ad4223ab47bd2bd7`; the source is
+under `third_party/scummvm/`.
+
+ScummVM is distributed under GPLv3-or-later, with bundled components and files
+that may carry their own terms. Preserve and consult ScummVM's upstream
+`COPYING`, `COPYRIGHT`, `AUTHORS`, `LICENSES/`, and per-file notices; this
+notice does not replace or relicense them. See the [downstream modifications
+record](docs/scummvm-downstream.md) for this project's dated changes.
+
+The firmware data image includes ScummVM's `kyra.dat` engine data only. It
+does not include game files. Before distributing firmware binaries, provide
+access to the exact corresponding source and build/install scripts and review
+the applicable GPLv3 source and Installation Information requirements. This
+is a technical checklist, not a legal determination.

@@ -1,16 +1,18 @@
-# ScummVM development and subtree transition
+# ScummVM source, build and update workflow
 
-The current checkout builds ScummVM `v2026.4.0` at
-`7d2709da5136866589f7602f5f5a7b17de03420e` using the checked patch series.
-Follow [the build guide](build.md) and [the patch instructions](../patches/scummvm/README.md)
-until [issue #26](https://github.com/gregose/esp-of-the-beholder/issues/26)
-is implemented. This document describes the intended replacement, not a
-claim that the subtree or its commands have been verified.
+The checkout vendors ScummVM `v2026.4.0` at
+`7d2709da5136866589f7602f5f5a7b17de03420e` in
+`third_party/scummvm`. The lock also records pristine upstream tree
+`15648d3f185ec67c551fde20ad4223ab47bd2bd7`. The #26 source checkpoint
+imports that tree as a squashed subtree and replays the three former patches as
+separate `scummvm:` commits. An independently patched pristine copy produced
+the same post-patch tree, `76556d15c3bdea5526f2b56773d9a3dae236ae45`.
+This verifies source equivalence, not the migrated firmware build or hardware.
+Use [the build guide](build.md) for the developer loop.
 
-## After migration: navigating and changing source
+## Navigating and changing source
 
-**Pending migration:** A normal checkout is intended to contain the entire
-source at `third_party/scummvm`. For example, inspect
+Inspect
 `third_party/scummvm/engines/kyra/gui/gui_eob.cpp` for EOB GUI code; search
 within that tree for related engine symbols. Prefer changes in the project
 backend or hooks under `main/` where possible. If vendor changes are needed,
@@ -34,13 +36,12 @@ legal determination. Never include user game files.
 
 ## Auditing downstream changes
 
-**Pending migration:** The lock must record the vendor prefix and the
-pristine upstream tree object ID alongside the repository, tag and commit.
-Use that current tree ID, not the original import tag or a tree containing
-downstream modifications. Substitute the ID from the lock:
+The lock records the vendor prefix and pristine upstream tree ID alongside the
+repository, tag and commit. Use that current tree ID, not the original import
+tag or a tree containing downstream modifications. For example:
 
 ```sh
-UPSTREAM_TREE="replace-with-pristine-tree-id-from-lock"
+UPSTREAM_TREE="$(python3 -c 'import json; print(json.load(open("config/toolchain.lock.json"))["scummvm"]["pristine_tree"])')"
 env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git diff "$UPSTREAM_TREE" HEAD:third_party/scummvm
 env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git log --oneline --grep='^scummvm:' -- third_party/scummvm
 env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git diff -- third_party/scummvm
@@ -55,15 +56,14 @@ assume the upstream commit object itself exists in every downstream clone.
 
 ## Imports, updates and validation
 
-**Pending migration:** Only dedicated import/update PRs should run
-`git subtree`. Fetch the selected upstream tag, verify its peeled commit and
-tree against the proposed lock, and use that verified commit for the
-`--squash` import or update. Keep the generated squash commits, merge parents
-and `git-subtree-*` trailers. Use **Create a merge commit** for these PRs,
-not squash/rebase merge or a rebase across the subtree operation; Greg reviews
-and merges. Update conflicts require deliberate resolution and a fresh audit
-against the new pristine tree. A fresh-clone update rehearsal must verify the
-actual commands and missing-object recovery before the procedure is relied on.
+Only dedicated import/update PRs should run `git subtree`. Fetch the selected
+upstream tag, verify its peeled commit and tree against the proposed lock, and
+use that verified commit for the `--squash` import or update. Keep the generated
+squash commits, merge parents and `git-subtree-*` trailers. Use **Create a
+merge commit** for these PRs, not squash/rebase merging or a rebase across the
+subtree operation; Greg reviews and merges. Update conflicts require deliberate
+resolution and a fresh audit against the new pristine tree. A fresh-clone
+update rehearsal, including missing-object recovery, remains to be verified.
 
 Git operations run on the host. This Mac has Homebrew Git 2.56.1 at
 `/opt/homebrew/bin/git`; its subtree help was verified with:
@@ -83,13 +83,13 @@ then use `brew --prefix git` to find its Git installation and substitute its
 subtree help before use. If Homebrew Git or subtree is missing, stop and
 report the dependency; do not silently install or substitute another Git.
 
-The migrated build must configure and compile out of source in `build/`, not
-write generated artifacts into the vendor tree or create another source
-checkout. In the pinned SBX, verify clean and repeated builds, unchanged vendor
-source, rebuilds after a vendor edit, relevant tests and actual source
-provenance including dirty vendor inputs. Normal builds must not fetch upstream.
-The exact commands and manifest shape remain pending implementation; use
-[the build guide](build.md) as the entry point when they are verified.
+The ESP32 component is configured to compile out of source under
+`build/scummvm-build/`; verify this with the pinned SBX using clean and repeated
+builds, unchanged vendor source, and rebuilds after a vendor edit. The firmware
+manifest hashes the actual source tree and records dirty vendor paths supplied
+from the host because SBX has no worktree Git metadata. Normal builds must not
+fetch upstream. Build and provenance integration still require full SBX
+verification; see [the build guide](build.md).
 
 On-device EOB1 boot and playable gameplay remain pending hardware for the
 migration; earlier hardware evidence belongs to earlier images and is not

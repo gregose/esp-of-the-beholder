@@ -29,17 +29,18 @@ set(LIBS libdetect.a base/libbase.a ${ENGINE_LIBS}
 	common/compression/libcompression.a common/formats/libformats.a
 	)
 
-#Make scummvm dir into absolute path
+# Make ScummVM source and generated files separate build inputs.
 file(REAL_PATH ${COMPONENT_DIR}/../../../../.. SCUMMVM_DIR)
+set(SCUMMVM_BUILD_DIR "${CMAKE_BINARY_DIR}/scummvm-build/build")
 
-list(TRANSFORM LIBS PREPEND "${SCUMMVM_DIR}/")
+list(TRANSFORM LIBS PREPEND "${SCUMMVM_BUILD_DIR}/")
 
 idf_component_register(
 	SRCS
 		"${SCUMMVM_DIR}/backends/fs/posix/posix-fs.cpp"
 		"${SCUMMVM_DIR}/backends/fs/posix/posix-iostream.cpp"
 		"${SCUMMVM_DIR}/backends/mixer/null/null-mixer.cpp"
-	INCLUDE_DIRS "${SCUMMVM_DIR}/"
+	INCLUDE_DIRS "${SCUMMVM_DIR}/" "${SCUMMVM_BUILD_DIR}"
 	WHOLE_ARCHIVE
 )
 set_source_files_properties(
@@ -69,15 +70,14 @@ set(hostalias xtensa-esp32s3-elf)
 externalproject_add(scummvm_build
 	PREFIX "${CMAKE_BINARY_DIR}/scummvm-build"
 	SOURCE_DIR "${SCUMMVM_DIR}"
-	CONFIGURE_COMMAND cd ${SCUMMVM_DIR}
-		#Note script uses this to figure out prefix
-		COMMAND export HOST_ALIAS=${hostalias}
-		COMMAND export CXXFLAGS=${CMAKE_CXX_FLAGS}\ -DESP_PLATFORM=1
-		COMMAND export CFLAGS=${CMAKE_C_FLAGS}\ -DESP_PLATFORM=1
-		COMMAND ./configure --host=esp32 --disable-vkeybd --disable-all-engines --disable-detection-full --disable-mt32emu ${ENGINE_SW}
-	BUILD_IN_SOURCE 1
+	BINARY_DIR "${SCUMMVM_BUILD_DIR}"
+	CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env
+		HOST_ALIAS=${hostalias}
+		"CXXFLAGS=${CMAKE_CXX_FLAGS} -DESP_PLATFORM=1"
+		"CFLAGS=${CMAKE_C_FLAGS} -DESP_PLATFORM=1"
+		"${SCUMMVM_DIR}/configure" --host=esp32 --disable-vkeybd --disable-all-engines --disable-detection-full --disable-mt32emu ${ENGINE_SW}
 	BUILD_ALWAYS 0
-	BUILD_COMMAND make -j -C "${SCUMMVM_DIR}" libs
+	BUILD_COMMAND make -j libs
 	BUILD_BYPRODUCTS ${LIBS}
 	INSTALL_COMMAND ""
 	USES_TERMINAL_CONFIGURE TRUE
