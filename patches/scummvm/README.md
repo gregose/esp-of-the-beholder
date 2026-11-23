@@ -1,5 +1,9 @@
 # ScummVM source patches
 
+This is the active workflow only until issue #26 migrates the checkout. The
+planned replacement, including direct vendor edits without patch export or
+reapplication, is described in [ScummVM development](../../docs/scummvm.md).
+
 These reviewable unified diffs target the pinned ScummVM commit
 `7d2709da5136866589f7602f5f5a7b17de03420e`. `tools/prepare_scummvm.sh`
 checks each patch with `git apply --check` and applies it to a clean checkout.

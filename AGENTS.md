@@ -27,7 +27,18 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
   ```
 
 - Replace the example sandbox name with one unique to this worktree. Confirm the SBX mount is this worktree and IDF reports v6.1.1 before continuing. Source `$IDF_PATH/export.sh` inside every SBX execution. Remove only the sandbox you created with `sbx rm "$SBX"` when finished.
-- Keep ESP-IDF at v6.1.1 using the pinned image digest and bundled compiler. Keep ScummVM at `v2026.4.0`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`. Make ScummVM changes only as small static `.patch` files; validate with `git apply --check` and stop on failure. Do not write custom string-replacement patchers.
+- Keep ESP-IDF at v6.1.1 using the pinned image digest and bundled compiler. Keep ScummVM at `v2026.4.0`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`. Existing non-vendored checkouts build with the checked patch series; validate patches with `git apply --check` and stop on failure. Issue #26 migrates that series to direct vendor-source commits. Do not write custom string-replacement patchers.
+
+## Changing vendored ScummVM
+
+The following workflow applies to the issue #26 migration and **after** it provides `third_party/scummvm` and its build integration; it is not implemented or verified in this checkout. See [`docs/scummvm.md`](docs/scummvm.md). Existing builds continue to use the checked-patch workflow above until migrated.
+
+- Edit `third_party/scummvm` directly, without exporting or reapplying patches. Keep changes minimal; prefer backend or hook changes in `main/` where possible.
+- Use separate `scummvm:` commits, one logical change each, with rationale. Separate engine changes from subtree imports/updates and, when possible, from backend changes in `main/`.
+- Record each downstream modification with a date, paths and reason in the downstream modifications record; preserve upstream notices and applicable component terms.
+- Audit committed changes against the pristine upstream tree ID recorded in `config/toolchain.lock.json`, and inspect unstaged and staged vendor edits separately.
+- Only dedicated import/update PRs run `git subtree`; preserve its ancestry and land those PRs with **Create a merge commit**. Greg reviews and merges.
+- Keep builds out of the vendor source, identify dirty vendor inputs in the manifest, and validate in SBX. These requirements remain pending migration verification.
 
 ## Hardware and data
 

@@ -40,6 +40,8 @@ Verify the single host-backed mount is this worktree, the three values are empty
 
 ## 2. Build and test in SBX
 
+This checkout still uses the checked-patch build described below. The planned direct-edit subtree workflow and its unverified migration steps are in [ScummVM development](scummvm.md); do not use that future procedure as if the migration were complete.
+
 Commit the implementation first so the embedded source revision identifies the actual tested firmware. The external worktree Git metadata is not mounted, so pass the revision from the host:
 
 ```sh
