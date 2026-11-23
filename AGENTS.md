@@ -38,6 +38,7 @@ The following workflow applies to the issue #26 migration and **after** it provi
 - Record each downstream modification with a date, paths and reason in the downstream modifications record; preserve upstream notices and applicable component terms.
 - Audit committed changes against the pristine upstream tree ID recorded in `config/toolchain.lock.json`, and inspect unstaged and staged vendor edits separately.
 - Only dedicated import/update PRs run `git subtree`; preserve its ancestry and land those PRs with **Create a merge commit**. Greg reviews and merges.
+- On this host, invoke subtree with `env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git subtree ...`; see [`docs/scummvm.md`](docs/scummvm.md) for other macOS hosts and missing dependencies. Do not change global Git settings or install Git silently.
 - Keep builds out of the vendor source, identify dirty vendor inputs in the manifest, and validate in SBX. These requirements remain pending migration verification.
 
 ## Hardware and data

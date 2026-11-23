@@ -41,10 +41,10 @@ downstream modifications. Substitute the ID from the lock:
 
 ```sh
 UPSTREAM_TREE="replace-with-pristine-tree-id-from-lock"
-git diff "$UPSTREAM_TREE" HEAD:third_party/scummvm
-git log --oneline --grep='^scummvm:' -- third_party/scummvm
-git diff -- third_party/scummvm
-git diff --cached -- third_party/scummvm
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git diff "$UPSTREAM_TREE" HEAD:third_party/scummvm
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git log --oneline --grep='^scummvm:' -- third_party/scummvm
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git diff -- third_party/scummvm
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git diff --cached -- third_party/scummvm
 ```
 
 The first diff is committed downstream content; the last two separately
@@ -65,12 +65,23 @@ and merges. Update conflicts require deliberate resolution and a fresh audit
 against the new pristine tree. A fresh-clone update rehearsal must verify the
 actual commands and missing-object recovery before the procedure is relied on.
 
-Git operations run on the host. A host Git installation may lack `git subtree`;
-if so, obtain the matching Git release's `contrib/subtree/git-subtree.sh` in a
-temporary directory and expose it as `git-subtree` on `PATH` for the operation
-only. Verify the script and clean up the temporary copy. Do not change the
-system Git installation without approval. This workaround has not been
-verified here.
+Git operations run on the host. This Mac has Homebrew Git 2.56.1 at
+`/opt/homebrew/bin/git`; its subtree help was verified with:
+
+```sh
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git subtree -h
+```
+
+Use the same command-local prefix for subtree imports and updates; clearing
+an inherited `GIT_EXEC_PATH` selects Homebrew's helpers, and the temporary
+`PATH` ensures subtree's nested Git calls use Homebrew Git too. This does not
+change Copilot's bundled Git, app settings, global `PATH`, shell profiles,
+system Git, or global Git configuration. No temporary subtree script is needed.
+On another macOS host, locate an existing Homebrew with `command -v brew`,
+then use `brew --prefix git` to find its Git installation and substitute its
+`bin` directory in both command-local paths above. Verify its Git version and
+subtree help before use. If Homebrew Git or subtree is missing, stop and
+report the dependency; do not silently install or substitute another Git.
 
 The migrated build must configure and compile out of source in `build/`, not
 write generated artifacts into the vendor tree or create another source
