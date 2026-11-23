@@ -3009,6 +3009,7 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 							in = 0x89;
 						}
 					}
+					break;
 				}
 			}
 			_vm->removeInputTop();
