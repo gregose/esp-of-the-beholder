@@ -26,6 +26,7 @@ OP_SCREENSHOT_COMPRESSED_REQUEST = 0x11
 OP_TOUCH = 0x20
 OP_KEY = 0x21
 OP_TEXT = 0x22
+OP_MOUSE = 0x23
 OP_SCREENSHOT_BEGIN = 0x90
 OP_SCREENSHOT_CHUNK = 0x91
 OP_SCREENSHOT_END = 0x92
@@ -109,6 +110,13 @@ def touch_payload(action: int, x: int, y: int) -> bytes:
     if not 0 <= x < MAX_WIDTH or not 0 <= y < MAX_HEIGHT:
         raise ProtocolError("touch coordinates are outside the 800x480 Sunton surface")
     return struct.pack("<BHH", action, x, y)
+
+
+def mouse_payload(action: int, button: str, x: int, y: int) -> bytes:
+    touch_payload(action, x, y)
+    if button not in ("left", "right"):
+        raise ProtocolError("mouse button must be left or right")
+    return struct.pack("<BBHH", action, int(button == "right"), x, y)
 
 
 def key_payload(keycode: int, pressed: bool = True) -> bytes:

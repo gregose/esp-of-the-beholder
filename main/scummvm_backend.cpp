@@ -107,11 +107,14 @@ public:
 				if (nextTextEvent(event)) return true;
 				continue;
 			}
-			if (input.opcode != 0x20 || input.length != 5 || input.payload[0] > 2) {
+			const bool mouse = input.opcode == 0x23 && input.length == 6 && input.payload[1] <= 1;
+			if ((!mouse && (input.opcode != 0x20 || input.length != 5)) || input.payload[0] > 2) {
 				continue;
 			}
-			const int panelX = input.payload[1] | (int)input.payload[2] << 8;
-			const int panelY = input.payload[3] | (int)input.payload[4] << 8;
+			const unsigned offset = mouse ? 2 : 1;
+			const bool right = mouse && input.payload[1] == 1;
+			const int panelX = input.payload[offset] | (int)input.payload[offset + 1] << 8;
+			const int panelY = input.payload[offset + 2] | (int)input.payload[offset + 3] << 8;
 			int x = panelX;
 			int y = panelY;
 			EspGraphicsManager *graphics = static_cast<EspGraphicsManager *>(_graphicsManager);
@@ -122,9 +125,9 @@ public:
 			_mousePos = Common::Point(x, y);
 			graphics->warpMouse(x, y);
 			if (input.payload[0] == 0) {
-				event.type = Common::EVENT_LBUTTONDOWN;
+				event.type = right ? Common::EVENT_RBUTTONDOWN : Common::EVENT_LBUTTONDOWN;
 			} else if (input.payload[0] == 2) {
-				event.type = Common::EVENT_LBUTTONUP;
+				event.type = right ? Common::EVENT_RBUTTONUP : Common::EVENT_LBUTTONUP;
 			} else {
 				event.type = Common::EVENT_MOUSEMOVE;
 			}

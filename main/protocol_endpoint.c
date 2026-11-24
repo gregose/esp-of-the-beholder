@@ -5,7 +5,7 @@
 
 enum {
     SCREENSHOT = 0x10, COMPRESSED_SCREENSHOT = 0x11,
-    TOUCH = 0x20, KEY = 0x21, TEXT = 0x22,
+    TOUCH = 0x20, KEY = 0x21, TEXT = 0x22, MOUSE = 0x23,
     ACK = 0x80, ERROR = 0x81, BEGIN = 0x90, CHUNK = 0x91, END = 0x92,
     INVALID = 1, NOT_READY = 2, UNSUPPORTED = 3,
     PIXEL_RGB565 = 1, PIXEL_ZLIB_RGB565 = 2,
@@ -147,6 +147,12 @@ bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *fram
     if (frame->opcode == TOUCH) {
         if (n != 5 || p[0] > 2 || ((unsigned)p[1] | (unsigned)p[2] << 8) >= 800 ||
             ((unsigned)p[3] | (unsigned)p[4] << 8) >= 480) {
+            return error(endpoint, frame->sequence, INVALID);
+        }
+    } else if (frame->opcode == MOUSE) {
+        if (n != 6 || p[0] > 2 || p[1] > 1 ||
+            ((unsigned)p[2] | (unsigned)p[3] << 8) >= 800 ||
+            ((unsigned)p[4] | (unsigned)p[5] << 8) >= 480) {
             return error(endpoint, frame->sequence, INVALID);
         }
     } else if (frame->opcode == KEY) {

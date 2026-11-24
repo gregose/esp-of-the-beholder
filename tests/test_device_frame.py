@@ -11,7 +11,8 @@ from pathlib import Path
 
 from tools.serial_protocol import (
     MAX_PAYLOAD, ScreenshotAssembler, decode_frame, encode_frame,
-    touch_payload, OP_ACK, OP_ERROR, OP_TOUCH, OP_KEY, OP_TEXT, OP_SCREENSHOT_REQUEST,
+    touch_payload, mouse_payload, OP_ACK, OP_ERROR, OP_TOUCH, OP_MOUSE, OP_KEY, OP_TEXT,
+    OP_SCREENSHOT_REQUEST,
     OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_COMPRESSED_REQUEST,
     PIXEL_RGB565_LE, PIXEL_ZLIB_RGB565_LE,
 )
@@ -162,12 +163,23 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertTrue(dispatch(OP_TOUCH, touch_payload(0, 799, 479)))
         self.assertEqual(events, [(OP_TOUCH, touch_payload(0, 799, 479))])
         self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ACK, b"\0"))
+        for action in (0, 1, 2):
+            payload = mouse_payload(action, "right", 799, 479)
+            self.assertTrue(dispatch(OP_MOUSE, payload))
+            self.assertEqual(events[-1], (OP_MOUSE, payload))
+            self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ACK, b"\0"))
         for opcode, payload in ((OP_KEY, b"\x02\x00\x00"), (OP_KEY, b"\x01\x65\x01"),
+                                (OP_MOUSE, b"\0\1\0\0\0"),
+                                (OP_MOUSE, b"\0\1\0\0\0\0\0"),
+                                (OP_MOUSE, b"\3\1\0\0\0\0"),
+                                (OP_MOUSE, b"\0\2\0\0\0\0"),
+                                (OP_MOUSE, b"\0\1\x20\3\0\0"),
+                                (OP_MOUSE, b"\0\1\0\0\xe0\1"),
                                 (OP_TEXT, b"\xc0\x80"), (OP_TEXT, b"\xed\xa0\x80"),
                                 (OP_TEXT, b"A\0"), (OP_TEXT, "😀".encode())):
             self.assertTrue(dispatch(opcode, payload))
             self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x01"))
-        self.assertEqual(len(events), 1)
+        self.assertEqual(len(events), 4)
         self.assertTrue(dispatch(OP_TEXT, "é".encode()))
         self.assertEqual(events[-1], (OP_TEXT, "é".encode()))
         reject = INPUT(lambda *_: False)

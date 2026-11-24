@@ -25,6 +25,7 @@ from .serial_protocol import (
     OP_ACK,
     OP_ERROR,
     OP_KEY,
+    OP_MOUSE,
     OP_SCREENSHOT_BEGIN,
     OP_SCREENSHOT_CHUNK,
     OP_SCREENSHOT_COMPRESSED_REQUEST,
@@ -40,6 +41,7 @@ from .serial_protocol import (
     decode_frame,
     encode_frame,
     key_payload,
+    mouse_payload,
     text_payload,
     touch_payload,
     TOUCH_DOWN,
@@ -395,8 +397,12 @@ def command_protocol(args) -> None:
             return
 
         if args.command == "tap":
-            send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x, args.y))
-            send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_UP, args.x, args.y))
+            if args.button == "right":
+                send_acknowledged(port, OP_MOUSE, mouse_payload(TOUCH_DOWN, args.button, args.x, args.y))
+                send_acknowledged(port, OP_MOUSE, mouse_payload(TOUCH_UP, args.button, args.x, args.y))
+            else:
+                send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x, args.y))
+                send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_UP, args.x, args.y))
         elif args.command == "drag":
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x1, args.y1))
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_MOVE, args.x2, args.y2))
@@ -465,6 +471,8 @@ def main() -> None:
     add_serial_options(tap, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
+    tap.add_argument("--button", choices=("left", "right"), default="left",
+                     help="right uses MOUSE opcode 0x23; default preserves legacy TOUCH")
     tap.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     tap.set_defaults(handler=command_protocol)
 

@@ -17,14 +17,19 @@ from tools.serial_protocol import (
     CHUNK_OFFSET,
     OP_ACK,
     OP_ERROR,
+    OP_MOUSE,
     OP_SCREENSHOT_BEGIN,
     OP_SCREENSHOT_CHUNK,
     OP_SCREENSHOT_COMPRESSED_REQUEST,
     OP_SCREENSHOT_END,
     OP_SCREENSHOT_REQUEST,
+    OP_TOUCH,
+    ProtocolError,
     SCREENSHOT_BEGIN,
     encode_frame,
     decode_frame,
+    mouse_payload,
+    touch_payload,
 )
 
 
@@ -88,6 +93,31 @@ def flash_args(directory, target="esp32s3", digest=None):
 
 
 class HostFlashTests(unittest.TestCase):
+    def test_tap_selects_right_mouse_or_legacy_left_touch(self):
+        for button, opcode, payloads in (
+            ("left", OP_TOUCH, [touch_payload(a, 600, 120) for a in (0, 2)]),
+            ("right", OP_MOUSE, [mouse_payload(a, "right", 600, 120) for a in (0, 2)]),
+        ):
+            with self.subTest(button=button):
+                port = FakeSerialPort()
+                serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+                args = Namespace(command="tap", port="/dev/ttyTEST", baud=115200,
+                                 button=button, x=600, y=120, log_output=None)
+                with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                    "tools.host_device.send_acknowledged"
+                ) as send, redirect_stdout(io.StringIO()):
+                    command_protocol(args)
+                self.assertEqual([c.args for c in send.call_args_list],
+                                 [(port, opcode, p) for p in payloads])
+
+    def test_mouse_payload_rejects_bad_button_action_and_coordinates(self):
+        for action, button, x, y in (
+            (3, "right", 0, 0), (0, "middle", 0, 0), (0, "right", 800, 0),
+            (0, "right", 0, 480), (0, "right", -1, 0),
+        ):
+            with self.assertRaises(ProtocolError):
+                mouse_payload(action, button, x, y)
+
     def test_hash_mismatch_is_rejected_before_esptool(self):
         with tempfile.TemporaryDirectory() as temporary:
             args = flash_args(Path(temporary), digest="0" * 64)

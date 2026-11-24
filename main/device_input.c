@@ -51,11 +51,14 @@ bool device_poll_input(device_input_event_t *event)
     if (!input_queue || !event || xQueueReceive(input_queue, event, 0) != pdTRUE) {
         return false;
     }
-    if (event->opcode == 0x20 && event->length == 5) {
-        unsigned x = event->payload[1] | (unsigned)event->payload[2] << 8;
-        unsigned y = event->payload[3] | (unsigned)event->payload[4] << 8;
-        ESP_LOGI(TAG, "input source=%s touch action=%u x=%u y=%u",
-                 event->physical ? "physical" : "injected", event->payload[0], x, y);
+    if ((event->opcode == 0x20 && event->length == 5) ||
+        (event->opcode == 0x23 && event->length == 6)) {
+        unsigned offset = event->opcode == 0x23 ? 2 : 1;
+        unsigned x = event->payload[offset] | (unsigned)event->payload[offset + 1] << 8;
+        unsigned y = event->payload[offset + 2] | (unsigned)event->payload[offset + 3] << 8;
+        ESP_LOGI(TAG, "input source=%s touch action=%u x=%u y=%u button=%s",
+                 event->physical ? "physical" : "injected", event->payload[0], x, y,
+                 offset == 2 && event->payload[1] ? "right" : "left");
     } else {
         ESP_LOGI(TAG, "input source=%s opcode=0x%02x bytes=%u",
                  event->physical ? "physical" : "injected", event->opcode, event->length);
