@@ -7,6 +7,7 @@
 
 #include "board_sunton.h"
 #include "driver/uart.h"
+#include "driver/uart_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -215,6 +216,7 @@ bool device_start(void)
         ESP_LOGE(TAG, "UART initialization failed: %s", esp_err_to_name(err));
         return false;
     }
+    uart_vfs_dev_use_driver(UART_NUM_0);
     if (xTaskCreate(serial_task, "serial", 6144, NULL, 5, NULL) != pdPASS) {
         ESP_LOGE(TAG, "task creation failed");
         return false;
