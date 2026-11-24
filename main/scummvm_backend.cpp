@@ -222,6 +222,9 @@ static void scummvm_task(void *argument) {
 		"--extrapath=/scummvm-data",
 		"--auto-detect",
 		"--recursive",
+		// EOB touch decisions ("eob-touch: ...") go to the serial log for
+		// automated device checks; the channel is quiet unless touched.
+		"--debugflags=Touch",
 	};
 	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games; engine data=/scummvm-data");
 	ESP_LOGI(TAG, "before ScummVM free internal=%u psram=%u",
