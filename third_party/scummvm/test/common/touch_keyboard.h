@@ -84,7 +84,7 @@ public:
 			for (uint i = 0; i < _numEvents; ++i) {
 				if (_events[i].type == Common::EVENT_KEYDOWN) {
 					keyDown = true;
-					if (EoBKb::isEditingKey(_events[i].kbd.keycode))
+					if (EoBKb::isEditingInput(_events[i].kbd))
 						editKeyDown = true;
 				}
 			}
@@ -524,6 +524,28 @@ public:
 		loop.run();
 		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("ABZCDEF"));
 		TS_ASSERT(loop._done);
+	}
+
+	void test_serial_character_cancels_pending_field_tap() {
+		using namespace TouchKeyboardTest;
+		StockLoopModel loop(_core, "ABCD", 10);
+		loop.outerIteration();
+		tap(_core, fieldPoint(1), _now);
+		loop.pushKey(key(Common::KEYCODE_x, 'X'));
+		loop.run();
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("ABCDX"));
+		TS_ASSERT_EQUALS(loop._pos, 5);
+		TS_ASSERT(!_core.hasCursorRequest());
+	}
+
+	void test_unhandled_key_preserves_pending_field_tap() {
+		using namespace TouchKeyboardTest;
+		StockLoopModel loop(_core, "ABCD", 10);
+		loop.outerIteration();
+		tap(_core, fieldPoint(1), _now);
+		loop.pushKey(key(Common::KEYCODE_F1, 0));
+		loop.run();
+		TS_ASSERT_EQUALS(loop._pos, 1);
 	}
 
 	void test_max_length_replaces_last_character() {

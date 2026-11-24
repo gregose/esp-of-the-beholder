@@ -228,7 +228,7 @@ uint16 GUI_EoB::touchKeyboardCheckInput() {
 	for (Common::List<KyraEngine_v1::Event>::const_iterator evt = _vm->_eventList.begin(); evt != _vm->_eventList.end(); ++evt) {
 		if (evt->event.type == Common::EVENT_KEYDOWN) {
 			keyDownPending = true;
-			if (EoBTouchKeyboard::isEditingKey(evt->event.kbd.keycode))
+			if (EoBTouchKeyboard::isEditingInput(evt->event.kbd))
 				editKeyDownPending = true;
 		}
 	}

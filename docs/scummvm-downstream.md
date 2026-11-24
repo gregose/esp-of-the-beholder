@@ -69,5 +69,16 @@ Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
   touchscreen plus `eob_touch_controls`.
 - `third_party/scummvm/engines/kyra/engine/chargen.cpp`: mark the character
   name prompt so the keyboard hides CANCEL there.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: while the keyboard is
+  active, consume key events in queue order and finish ASCII-zero editing keys
+  before later keys. This avoids duplicate or lost serial/physical input
+  alongside touch; the inactive path is unchanged.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: cancel a pending
+  field-tap caret movement when physical or serial input types a character,
+  so the stale tap cannot move the caret after the new input.
 
 Each group is a separate `scummvm:` commit.

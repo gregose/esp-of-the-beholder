@@ -43,6 +43,10 @@ inline bool isEditingKey(Common::KeyCode code) {
 		|| code == Common::KEYCODE_RIGHT || code == Common::KEYCODE_KP6;
 }
 
+inline bool isEditingInput(const Common::KeyState &key) {
+	return isEditingKey(key.keycode) || (key.ascii >= 32 && key.ascii < 126);
+}
+
 inline void consumeFrontKeyDown(const Common::Event &event, Common::KeyState &keyPressed, int &input) {
 	if (event.type != Common::EVENT_KEYDOWN)
 		return;
@@ -58,8 +62,8 @@ inline void consumeFrontKeyDown(const Common::Event &event, Common::KeyState &ke
  *
  * keyDownPending:     a KEYDOWN is queued anywhere in the event list; give
  *                     the physical or serial input priority.
- * editKeyDownPending: that KEYDOWN is an editing/navigation key; it cancels
- *                     a pending field-tap caret target.
+ * editKeyDownPending: a queued KEYDOWN edits text or moves the caret; it
+ *                     cancels a pending field-tap caret target.
  * keyPressed:         the GUI's _keyPressed, possibly still holding an
  *                     ASCII-zero editing key from the previous scan (stock
  *                     leaves `in` at 0 for those, so the inner loop would
