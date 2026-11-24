@@ -53,6 +53,7 @@ from .serial_protocol import (
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_IMAGE = ROOT / "dist" / "esp-of-the-beholder-sunton.bin"
 DEFAULT_MANIFEST = ROOT / "dist" / "esp-of-the-beholder-sunton.json"
+MAX_PRESS_HOLD_MS = 10000
 
 
 def load_manifest(image: Path, manifest_path: Path) -> dict:
@@ -320,6 +321,8 @@ def command_monitor(args) -> None:
 
 
 def command_protocol(args) -> None:
+    if args.command == "press" and not 0 <= args.hold_ms <= MAX_PRESS_HOLD_MS:
+        raise ValueError(f"--hold-ms must be between 0 and {MAX_PRESS_HOLD_MS}")
     serial = import_serial()
     output = args.output.resolve() if args.command == "screenshot" else None
     manifest = None
@@ -403,6 +406,13 @@ def command_protocol(args) -> None:
             else:
                 send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x, args.y))
                 send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_UP, args.x, args.y))
+        elif args.command == "press":
+            send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x, args.y))
+            release_at = time.monotonic() + args.hold_ms / 1000.0
+            while time.monotonic() < release_at:
+                # Drain device logs (recorded with --log-output) while the finger is down.
+                port.read(4096)
+            send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_UP, args.x, args.y))
         elif args.command == "drag":
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x1, args.y1))
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_MOVE, args.x2, args.y2))
@@ -475,6 +485,15 @@ def main() -> None:
                      help="right uses MOUSE opcode 0x23; default preserves legacy TOUCH")
     tap.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     tap.set_defaults(handler=command_protocol)
+
+    press = commands.add_parser("press", help="hold a touch for a fixed time, e.g. a long-press or arrow repeat")
+    add_serial_options(press)
+    press.add_argument("x", type=int)
+    press.add_argument("y", type=int)
+    press.add_argument("--hold-ms", type=int, required=True,
+                       help=f"time between touch down and up (0-{MAX_PRESS_HOLD_MS})")
+    press.add_argument("--log-output", type=Path, help="save raw replies and device logs")
+    press.set_defaults(handler=command_protocol)
 
     drag = commands.add_parser("drag", help="inject a drag in Sunton screen coordinates")
     add_serial_options(drag, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))

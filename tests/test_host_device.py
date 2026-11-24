@@ -110,6 +110,32 @@ class HostFlashTests(unittest.TestCase):
                 self.assertEqual([c.args for c in send.call_args_list],
                                  [(port, opcode, p) for p in payloads])
 
+    def test_press_holds_touch_down_before_release(self):
+        port = FakeSerialPort()
+        serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+        args = Namespace(command="press", port="/dev/ttyTEST", baud=115200,
+                         x=40, y=330, hold_ms=800, log_output=None)
+        clock = iter([100.0, 100.0, 100.5, 100.9])
+        with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+            "tools.host_device.send_acknowledged"
+        ) as send, patch("tools.host_device.time.monotonic", side_effect=lambda: next(clock)), \
+                redirect_stdout(io.StringIO()):
+            command_protocol(args)
+        self.assertEqual([c.args for c in send.call_args_list],
+                         [(port, OP_TOUCH, touch_payload(a, 40, 330)) for a in (0, 2)])
+
+    def test_press_rejects_out_of_range_hold(self):
+        port = FakeSerialPort()
+        serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+        args = Namespace(command="press", port="/dev/ttyTEST", baud=115200,
+                         x=40, y=330, hold_ms=10001, log_output=None)
+        with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+            "tools.host_device.send_acknowledged"
+        ) as send, self.assertRaisesRegex(ValueError, "hold-ms"):
+            command_protocol(args)
+        serial_module.Serial.assert_not_called()
+        send.assert_not_called()
+
     def test_mouse_payload_rejects_bad_button_action_and_coordinates(self):
         for action, button, x, y in (
             (3, "right", 0, 0), (0, "middle", 0, 0), (0, "right", 800, 0),
