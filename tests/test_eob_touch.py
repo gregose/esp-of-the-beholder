@@ -19,6 +19,15 @@ int classify(unsigned e, int m, bool in, bool rel, unsigned lp, int tol) {
 	return classifyPress(e, m, in, rel, lp, tol);
 }
 int distance(int dx, int dy) { return moveDistance(dx, dy); }
+int arrow_at(int x, int y) {
+	int hit = -1;
+	for (int def = 0; def < 100; ++def) {
+		Area area;
+		if (arrowArea(def, area) && areaContains(area, x, y))
+			hit = hit == -1 ? def : -2;
+	}
+	return hit;
+}
 }
 """
 
@@ -67,6 +76,20 @@ class EoBTouchTests(unittest.TestCase):
     def test_distance_is_chebyshev(self):
         self.assertEqual(self.lib.distance(-3, 7), 7)
         self.assertEqual(self.lib.distance(8, -8), 8)
+
+    def test_arrow_areas_tile_compass_panel_once(self):
+        for y in range(121, 176):
+            for x in range(0, 68):
+                self.assertIn(self.lib.arrow_at(x, y), range(49, 55), (x, y))
+        self.assertEqual(self.lib.arrow_at(68, 130), -1)
+        self.assertEqual(self.lib.arrow_at(10, 120), -1)
+        self.assertEqual(self.lib.arrow_at(10, 176), -1)
+
+    def test_arrow_areas_cover_stock_arrow_centres(self):
+        stock = {49: (24, 128), 50: (24, 144), 51: (3, 144), 52: (45, 144),
+                 53: (3, 128), 54: (45, 128)}
+        for def_, (x, y) in stock.items():
+            self.assertEqual(self.lib.arrow_at(x + 10, y + 8), def_)
 
 
 if __name__ == "__main__":
