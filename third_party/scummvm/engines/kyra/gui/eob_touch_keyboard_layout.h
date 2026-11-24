@@ -120,4 +120,3 @@ static const LayoutDef kLayout = {
 } // End of namespace Kyra
 
 #endif
-
