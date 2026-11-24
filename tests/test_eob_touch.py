@@ -19,6 +19,8 @@ int classify(unsigned e, int m, bool in, bool rel, unsigned lp, int tol) {
 	return classifyPress(e, m, in, rel, lp, tol);
 }
 int distance(int dx, int dy) { return moveDistance(dx, dy); }
+unsigned interval(int def) { return repeatInterval(def, 250, 400); }
+bool reached(unsigned now, unsigned due) { return timeReached(now, due); }
 int arrow_at(int x, int y) {
 	int hit = -1;
 	for (int def = 0; def < 100; ++def) {
@@ -90,6 +92,18 @@ class EoBTouchTests(unittest.TestCase):
                  53: (3, 128), 54: (45, 128)}
         for def_, (x, y) in stock.items():
             self.assertEqual(self.lib.arrow_at(x + 10, y + 8), def_)
+
+    def test_turns_repeat_slower_than_steps(self):
+        self.assertEqual([self.lib.interval(d) for d in range(49, 55)],
+                         [250, 250, 250, 250, 400, 400])
+
+    def test_repeat_clock_survives_wraparound(self):
+        self.lib.reached.restype = ctypes.c_bool
+        self.lib.reached.argtypes = [ctypes.c_uint, ctypes.c_uint]
+        self.assertFalse(self.lib.reached(99, 100))
+        self.assertTrue(self.lib.reached(100, 100))
+        self.assertTrue(self.lib.reached(5, 0xFFFFFFF0))
+        self.assertFalse(self.lib.reached(0xFFFFFFF0, 5))
 
 
 if __name__ == "__main__":
