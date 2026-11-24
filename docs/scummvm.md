@@ -7,7 +7,7 @@ The checkout vendors ScummVM `v2026.4.0` at
 imports that tree as a squashed subtree and replays the three former patches as
 separate `scummvm:` commits. An independently patched pristine copy produced
 the same post-patch tree, `76556d15c3bdea5526f2b56773d9a3dae236ae45`.
-This verifies source equivalence, not the migrated firmware build or hardware.
+Source equivalence alone does not establish a firmware build or hardware acceptance.
 Use [the build guide](build.md) for the developer loop.
 
 ## Navigating and changing source
@@ -62,8 +62,7 @@ use that verified commit for the `--squash` import or update. Keep the generated
 squash commits, merge parents and `git-subtree-*` trailers. Use **Create a
 merge commit** for these PRs, not squash/rebase merging or a rebase across the
 subtree operation; Greg reviews and merges. Update conflicts require deliberate
-resolution and a fresh audit against the new pristine tree. A fresh-clone
-update rehearsal, including missing-object recovery, remains to be verified.
+resolution and a fresh audit against the new pristine tree.
 
 Git operations run on the host. This Mac has Homebrew Git 2.56.1 at
 `/opt/homebrew/bin/git`; its subtree help was verified with:
@@ -83,6 +82,48 @@ then use `brew --prefix git` to find its Git installation and substitute its
 subtree help before use. If Homebrew Git or subtree is missing, stop and
 report the dependency; do not silently install or substitute another Git.
 
+For an authorized update, set `NEW_TAG`, `NEW_COMMIT` and `NEW_TREE` to the
+independently reviewed upstream tag, peeled commit and pristine tree. From the
+host, recover the current pinned split object if a fresh clone lacks it, then
+fetch and verify the proposed ref before merging that exact commit:
+
+```sh
+set -eu
+UPSTREAM_URL="$(python3 -c 'import json; print(json.load(open("config/toolchain.lock.json"))["scummvm"]["repository"])')"
+OLD_TAG="$(python3 -c 'import json; print(json.load(open("config/toolchain.lock.json"))["scummvm"]["tag"])')"
+OLD_COMMIT="$(python3 -c 'import json; print(json.load(open("config/toolchain.lock.json"))["scummvm"]["commit"])')"
+OLD_TREE="$(python3 -c 'import json; print(json.load(open("config/toolchain.lock.json"))["scummvm"]["pristine_tree"])')"
+if ! git cat-file -e "$OLD_COMMIT^{commit}" 2>/dev/null; then
+  env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git fetch \
+    --no-tags --depth=1 "$UPSTREAM_URL" "refs/tags/$OLD_TAG"
+  test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$OLD_COMMIT"
+fi
+test "$(git rev-parse "$OLD_COMMIT^{tree}")" = "$OLD_TREE"
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git fetch \
+  --no-tags "$UPSTREAM_URL" "refs/tags/$NEW_TAG"
+test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$NEW_COMMIT"
+test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$NEW_TREE"
+env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git subtree merge \
+  --prefix=third_party/scummvm --squash "$NEW_COMMIT" -m "scummvm: update vendored ScummVM"
+```
+
+Stop on a conflict, inspect and resolve it deliberately, and commit the merge
+without discarding its squash parent. Update the lock's tag, commit and pristine
+tree together, then audit the committed downstream delta against `NEW_TREE`
+and inspect staged and unstaged vendor edits separately.
+
+On 2026-11-24, a fresh full-history, single-branch `--no-local` clone of
+`a179677` retained the pristine tree and subtree trailers but lacked the
+upstream commit object. Fetching only the pinned tag recovered the expected
+commit and tree. In that disposable clone, a synthetic upstream child and a
+downstream fixture caused an add/add conflict in `git subtree merge --squash`;
+the conflict was resolved preserving both fixture changes. The resulting squash
+parent retained the expected trailers, and a diff against the synthetic current
+pristine tree exposed the existing downstream changes. The real vendor tree
+and product pin were unchanged. This rehearsed a synthetic conflict, not an
+actual release update; a fresh clone of the eventual merged history remains to
+be verified.
+
 The ESP32 component configures and compiles ScummVM out of source under
 `build/scummvm-build/build`. The firmware manifest hashes the actual source
 tree and records dirty vendor paths supplied from the host because SBX has no
@@ -95,6 +136,7 @@ was compiled and recorded as dirty by path. The ScummVM ExternalProject does not
 rebuild on an incremental `idf.py build` after vendor edits; use
 `tools/build.sh`, which rebuilds from clean. See [the build guide](build.md).
 
-On-device EOB1 boot and playable gameplay remain pending hardware for the
-migration; earlier hardware evidence belongs to earlier images and is not
-proof for a new build.
+The subtree app at `a179677` booted EOB1 on the Sunton and responded to
+injected turn and forward inputs. Physical-panel stability and sustained
+gameplay remain unverified; see [the build guide](build.md) for the image
+identity, preservation checks and evidence limits.

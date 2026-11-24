@@ -60,7 +60,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 
 The manifest hashes regular files and symlink targets, includes executable modes, and identifies vendor edits by path. Its project source digest excludes generated top-level `build/`, `dist/`, `captures/`, and local game-inspection data, but it does not exclude nested source directories named `build`. The ESP32 component configures and compiles ScummVM out of source under `build/scummvm-build/`; repeated builds must leave `third_party/scummvm` unchanged. Its ExternalProject does not rerun after vendor edits in an incremental `idf.py build`, so test vendor edits with `tools/build.sh`, which rebuilds from clean; pass the host-derived dirty paths so the manifest is accurate.
 
-ScummVM subtree build evidence (2026-11-24, pinned SBX, revision `01a00e2eceefa65f0da3a7dc5d38091bcbb07ff5`): the worktree build produced merged image SHA-256 `f1444cea23472dba11f6d7326d0a96b03503695db48d352ec42edd541ffaa906` (15,794,176 bytes; app `0x438830` bytes, 62% of the smallest app partition free) with `scummvm.dirty: false` and vendor `source_tree_sha256` `ff367cffcda2e05949d436acff4ea72b117193822ecb2251b0d5735458a388dd`. Afterwards `git status --ignored -- third_party/scummvm` was empty. A fresh `git clone --no-local` of the branch built in a separate SBX without any separate ScummVM checkout or upstream fetch and recorded the same clean vendor hash; the clone's `.git` was about 276 MiB, and `third_party/scummvm` was about 552 MiB. A temporary `#pragma message` added to `engines/kyra/engine/kyra_v1.cpp` appeared in the rebuild log; the manifest reported `dirty: true`, that path, and a different vendor hash, after which the edit was reverted. Clean images are not byte-reproducible across builds (the dirty build image hash also changed), so compare manifests and source hashes, not image hashes, between builds. This image has not been flashed; on-device EOB1 boot and playability for the subtree build are pending.
+ScummVM subtree build evidence (2026-11-24, pinned SBX, revision `01a00e2eceefa65f0da3a7dc5d38091bcbb07ff5`): the worktree build produced merged image SHA-256 `f1444cea23472dba11f6d7326d0a96b03503695db48d352ec42edd541ffaa906` (15,794,176 bytes; app `0x438830` bytes, 62% of the smallest app partition free) with `scummvm.dirty: false` and vendor `source_tree_sha256` `ff367cffcda2e05949d436acff4ea72b117193822ecb2251b0d5735458a388dd`. Afterwards `git status --ignored -- third_party/scummvm` was empty. A fresh `git clone --no-local` of the branch built in a separate SBX without any separate ScummVM checkout or upstream fetch and recorded the same clean vendor hash; the clone's `.git` was about 276 MiB, and `third_party/scummvm` was about 552 MiB. A temporary `#pragma message` added to `engines/kyra/engine/kyra_v1.cpp` appeared in the rebuild log; the manifest reported `dirty: true`, that path, and a different vendor hash, after which the edit was reverted. Builds with different source revisions or the deliberate vendor edit had different image hashes; byte reproducibility for repeated clean builds of identical sources was not established. This earlier image was not flashed; a later subtree app was checked on the device as described below.
 
 The app builds only Kyra's EOB subengine, disables full-engine detection and the unused MT-32 emulator, and uses a null mixer. The startup scanner is restricted to Kyra EOB1 under `/sdcard/games`; SD access refuses writes. The LittleFS image contains only `kyra.dat`. Never stage or commit game files or copy them into source, build inputs, firmware, or CI.
 
@@ -122,6 +122,54 @@ python -m tools.host_device flash --port "$PORT" \
 It writes the bootloader, partition table, app, and bytes between those segments; the intervening `0xFF` can erase existing NVS/settings. Greg has authorized these writes, full erasure, and partition changes on his dedicated Sunton development board without repeated approval. Confirm its identity first if ambiguous; obtain appropriate approval before destructive writes to other devices. This authorization does not cover formatting or deleting an SD card or game files. The explicit command-line confirmation remains a safeguard against accidental layout writes.
 
 The flash tool checks target, no-game-data flag, image length and hash against the sidecar before invoking esptool; it does not prove which physical device is connected. Host esptool 4.7.0 requires the compatible `write_flash` spelling used by the tool; the bundled 5.6.0 also works. A missing dependency should be installed with the host requirements, not by downgrading the IDF toolchain.
+
+### App-only flash when preserving saves
+
+When the partition map is unchanged, flashing only the app avoids erasing NVS and LittleFS, including `/scummvm-data/saves`. Identify the dedicated board and ensure exclusive ownership first. Read its partition table on the host into a new capture directory, then compare it and verify the app, layout, manifest and current source in SBX:
+
+```sh
+mkdir -p captures/run-1
+python3 -m esptool --chip esp32s3 --port "$PORT" --baud 115200 \
+  read_flash 0x8000 0xc00 captures/run-1/installed-partition-table.bin
+REV=$(git rev-parse HEAD)
+sbx exec -e EXPECTED_REV="$REV" -w "$PWD" "$SBX" bash -lc '
+set -eu
+source "$IDF_PATH/export.sh" >/dev/null 2>&1
+cmp captures/run-1/installed-partition-table.bin build/partition_table/partition-table.bin
+python -c "
+import hashlib, os, sys
+from pathlib import Path
+from tools.host_device import load_manifest
+from tools.write_manifest import source_tree_sha256, scummvm_source_tree_sha256
+sys.path.insert(0, os.path.join(os.environ[\"IDF_PATH\"], \"components/partition_table\"))
+from gen_esp32part import PartitionTable
+table = PartitionTable.from_binary(Path(\"build/partition_table/partition-table.bin\").read_bytes())
+table.verify()
+parts = {p.name: p for p in table}
+f, d = parts[\"factory\"], parts[\"scummdata\"]
+if (f.type, f.subtype, f.offset, f.size) != (0, 0, 0x10000, 0xb00000) or (d.type, d.subtype, d.offset, d.size) != (1, 0x83, 0xb10000, 0x400000):
+    raise SystemExit(\"Unexpected app or LittleFS partition; do not flash\")
+image = Path(\"dist/esp-of-the-beholder-sunton.bin\")
+m = load_manifest(image, Path(\"dist/esp-of-the-beholder-sunton.json\"))
+app = Path(\"build/esp_of_the_beholder.bin\").read_bytes()
+if not app or ((len(app) + 4095) // 4096) * 4096 > f.size or image.read_bytes()[f.offset:f.offset + len(app)] != app:
+    raise SystemExit(\"App does not fit or does not match the manifested image\")
+if m[\"source_revision\"] != os.environ[\"EXPECTED_REV\"] or m[\"source_tree_sha256\"] != source_tree_sha256() or m[\"scummvm\"][\"source_tree_sha256\"] != scummvm_source_tree_sha256():
+    raise SystemExit(\"Manifest does not match current source; rebuild before flashing\")
+print(\"Partition map and manifest match; source=\", m[\"source_revision\"], \"app bytes=\", len(app), \"sha256=\", hashlib.sha256(app).hexdigest())
+print(\"ScummVM dirty:\", m[\"scummvm\"][\"dirty\"], \"paths:\", m[\"scummvm\"][\"dirty_paths\"])
+"
+'
+```
+
+Inspect the printed source and dirty-state identity; do not proceed if any check fails. For this verified layout, write **only** the app on the host:
+
+```sh
+python3 -m esptool --chip esp32s3 --port "$PORT" --baud "${ESPTOOL_BAUD:-460800}" \
+  write_flash 0x10000 build/esp_of_the_beholder.bin
+```
+
+Esptool verifies the write; record its result and baud. If connection or verification fails, retry at 115200. Do not fall back to the merged image or rewrite the partition table when preserving saves. App-only flashing avoids LittleFS writes during the flash, but the running firmware can write its configuration and saves: do not import or overwrite a save without appropriate permission. The SD remains read-only.
 
 All host commands require `--port`. `--baud` defaults to `ESPTOOL_BAUD` when set, otherwise 115200; for flashing it is passed to esptool, and for serial commands it sets the UART rate. The firmware console remains at 115200, so pass `--baud 115200` to monitor/screenshot when `ESPTOOL_BAUD` is set for faster flashing. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest` and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
 
@@ -202,6 +250,10 @@ The second capture showed changes after acknowledged injected touch/drag, key, a
 The local, ignored evidence under `captures/` includes `m2-final-boot.raw`, `m2-physical-touch.raw` (previous revision), `m2-final-input-and-capture.raw`, and the decoded `m2-final-screen-1.png` and `m2-final-screen-2.png`. Host-tool `m2-host-tool-input.raw` separately demonstrates `--log-output`. The normal monitor and screenshot captures have sidecars with hashes; caller-supplied build identity must be checked against the boot log. These files are not game data and are not firmware inputs.
 
 ## EOB1 firmware evidence and remaining verification
+
+On 2026-11-24, the subtree build at revision `a1796771548fe38585642d3d587425cf471f9188` was checked on the exclusively assigned Sunton. Its 4,425,776-byte app SHA-256 was `6e4109d7f74118598d227eca5c41d35369e3e84c52f584b5efe8f8280f3570c7`; the corresponding manifest's merged-image SHA-256 was `9fbcda259a9425833d994e99469dc0637dedd3f8c8ddb89c755e66dc80864d42`. **The merged image was not flashed.** The installed partition table matched the build byte-for-byte, and esptool verified the app-only write at 115200 baud. Its erase range was `0x10000`–`0x448fff`, below LittleFS at `0xb10000`. LittleFS mounted and existing save slots were visible; the original-save import was declined and an existing save was loaded without saving or overwriting a slot. The SD mounted read-only.
+
+The 75-second boot log identified the revision, detected DOS/English EOB1 and reported `kyra.dat checksum PASS` with no allocation failures. One frame-sync timeout recovered. CRC-validated full-frame captures showed the loaded dungeon, then distinct views after injected turn and forward inputs; the consumer log recorded both taps. Two incomplete screenshot transfers were rejected and successfully recaptured. A read-only partition-table attempt at 460800 failed with serial corruption and succeeded at 115200; see [issue #28](https://github.com/gregose/esp-of-the-beholder/issues/28). These checks establish boot and bounded injected-input playability, not physical touch or panel stability, combat, or sustained gameplay. The ignored local evidence is under `captures/issue26-subtree-a179677-20261124/`.
 
 On image SHA-256 `a2c467b1bf8fd7f90e11f0f35b89ae42a1a2f65cf7fe3bdc3edd34237a8e8719`, built from revision `0aba749b4c5f10f99b463109e448670c9c5be97d`, the SD card mounted read-only, EOB1 was detected, `kyra.dat` passed the app-side checksum, and Greg saw the intro or title and reached character generation. A CRC-checked framebuffer showed character generation. He reported no flicker or horizontal shift during a brief physical check; longer physical stability is unverified.
 
