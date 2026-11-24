@@ -12,19 +12,24 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, read_frame
+from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, main, read_frame
 from tools.serial_protocol import (
     CHUNK_OFFSET,
     OP_ACK,
     OP_ERROR,
+    OP_MOUSE,
     OP_SCREENSHOT_BEGIN,
     OP_SCREENSHOT_CHUNK,
     OP_SCREENSHOT_COMPRESSED_REQUEST,
     OP_SCREENSHOT_END,
     OP_SCREENSHOT_REQUEST,
+    OP_TOUCH,
+    ProtocolError,
     SCREENSHOT_BEGIN,
     encode_frame,
     decode_frame,
+    mouse_payload,
+    touch_payload,
 )
 
 
@@ -48,6 +53,7 @@ class FakeSerialPort:
         self.chunks = list(chunks)
         self.rts_states = []
         self.dtr_states = []
+        self.timeout = 0.25
 
     def __enter__(self):
         return self
@@ -88,6 +94,98 @@ def flash_args(directory, target="esp32s3", digest=None):
 
 
 class HostFlashTests(unittest.TestCase):
+    def test_press_cli_uses_runtime_baud(self):
+        argv = ["host_device", "press", "--port", "/dev/ttyTEST", "--hold-ms", "200", "12", "34"]
+        with patch("sys.argv", argv), patch.dict("os.environ", {"ESP_SERIAL_BAUD": "230400"}), \
+                patch("tools.host_device.command_protocol") as handler:
+            main()
+        args = handler.call_args.args[0]
+        self.assertEqual((args.command, args.baud, args.hold_ms, args.x, args.y),
+                         ("press", 230400, 200, 12, 34))
+
+    def test_tap_selects_right_mouse_or_legacy_left_touch(self):
+        for button, opcode, payloads in (
+            ("left", OP_TOUCH, [touch_payload(a, 600, 120) for a in (0, 2)]),
+            ("right", OP_MOUSE, [mouse_payload(a, "right", 600, 120) for a in (0, 2)]),
+        ):
+            with self.subTest(button=button):
+                port = FakeSerialPort()
+                serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+                args = Namespace(command="tap", port="/dev/ttyTEST", baud=115200,
+                                 button=button, x=600, y=120, log_output=None)
+                with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                    "tools.host_device.send_acknowledged"
+                ) as send, redirect_stdout(io.StringIO()):
+                    command_protocol(args)
+                self.assertEqual([c.args for c in send.call_args_list],
+                                 [(port, opcode, p) for p in payloads])
+
+    def test_press_holds_touch_down_before_release(self):
+        port = FakeSerialPort()
+        serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+        args = Namespace(command="press", port="/dev/ttyTEST", baud=115200,
+                         x=40, y=330, hold_ms=800, log_output=None)
+        clock = iter([100.0, 100.0, 100.5, 100.9])
+        with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+            "tools.host_device.send_acknowledged"
+        ) as send, patch("tools.host_device.time.monotonic", side_effect=lambda: next(clock)), \
+                redirect_stdout(io.StringIO()):
+            command_protocol(args)
+        self.assertEqual([c.args for c in send.call_args_list],
+                         [(port, OP_TOUCH, touch_payload(a, 40, 330)) for a in (0, 2)])
+
+    def test_press_limits_log_read_to_remaining_hold(self):
+        clock = [0.0]
+
+        class TimeoutPort(FakeSerialPort):
+            def __init__(self):
+                super().__init__()
+                self.timeout = 0.25
+                self.read_timeouts = []
+
+            def read(self, _size):
+                self.read_timeouts.append(self.timeout)
+                clock[0] += self.timeout
+                return b""
+
+        port = TimeoutPort()
+        serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+        sent_at = []
+        with tempfile.TemporaryDirectory() as temporary:
+            args = Namespace(command="press", port="/dev/ttyTEST", baud=115200,
+                             x=40, y=330, hold_ms=400,
+                             log_output=Path(temporary) / "press.raw")
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.send_acknowledged", side_effect=lambda *args: sent_at.append(clock[0])
+            ), patch("tools.host_device.time.monotonic", side_effect=lambda: clock[0]), \
+                    redirect_stdout(io.StringIO()):
+                command_protocol(args)
+
+        self.assertAlmostEqual(sent_at[1] - sent_at[0], 0.4)
+        self.assertAlmostEqual(port.read_timeouts[0], 0.25)
+        self.assertAlmostEqual(port.read_timeouts[1], 0.15)
+        self.assertEqual(port.timeout, 0.25)
+
+    def test_press_rejects_out_of_range_hold(self):
+        port = FakeSerialPort()
+        serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+        args = Namespace(command="press", port="/dev/ttyTEST", baud=115200,
+                         x=40, y=330, hold_ms=10001, log_output=None)
+        with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+            "tools.host_device.send_acknowledged"
+        ) as send, self.assertRaisesRegex(ValueError, "hold-ms"):
+            command_protocol(args)
+        serial_module.Serial.assert_not_called()
+        send.assert_not_called()
+
+    def test_mouse_payload_rejects_bad_button_action_and_coordinates(self):
+        for action, button, x, y in (
+            (3, "right", 0, 0), (0, "middle", 0, 0), (0, "right", 800, 0),
+            (0, "right", 0, 480), (0, "right", -1, 0),
+        ):
+            with self.assertRaises(ProtocolError):
+                mouse_payload(action, button, x, y)
+
     def test_hash_mismatch_is_rejected_before_esptool(self):
         with tempfile.TemporaryDirectory() as temporary:
             args = flash_args(Path(temporary), digest="0" * 64)

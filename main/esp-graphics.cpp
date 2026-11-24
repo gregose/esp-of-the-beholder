@@ -32,6 +32,7 @@
 #include "esp-graphics.h"
 #include "memory_diagnostics.h"
 #include "board_sunton.h"
+#include "panel_map.h"
 
 #include "esp_check.h"
 #include "esp_err.h"
@@ -61,6 +62,7 @@ static esp_err_t presentPanelBuffer(const uint16_t *pixels) {
 bool EspGraphicsManager::hasFeature(OSystem::Feature f) const {
 	if (f == OSystem::kFeatureNoQuit) return true;
 	if (f == OSystem::kFeatureCursorPalette) return true;
+	if (f == OSystem::kFeatureTouchscreen) return true;
 	return false;
 }
 
@@ -71,9 +73,11 @@ void EspGraphicsManager::showOverlay(bool inGUI) {
 }
 
 void EspGraphicsManager::setFeatureState(OSystem::Feature f, bool enable) {
+	if (f == OSystem::kFeatureCursorPalette) _cursorPalEnabled = enable;
 }
 
 bool EspGraphicsManager::getFeatureState(OSystem::Feature f) const {
+	if (f == OSystem::kFeatureCursorPalette) return _cursorPalEnabled;
 	return false;
 }
 
@@ -105,18 +109,12 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	_surf.free();
 	_surf.create(width, height, _format);
 
-	// Compute letterbox / downscale mapping.
 	// Preserve aspect ratio; center on the panel.
-	int dstW = _panelW;
-	int dstH = (int)((int64_t)_panelW * height / width);
-	if (dstH > _panelH) {
-		dstH = _panelH;
-		dstW = (int)((int64_t)_panelH * width / height);
-	}
-	_dstW = dstW;
-	_dstH = dstH;
-	_dstX = (_panelW - _dstW) / 2;
-	_dstY = (_panelH - _dstH) / 2;
+	const panel_rect_t dst = panel_fit_rect(_panelW, _panelH, width, height);
+	_dstX = dst.x;
+	_dstY = dst.y;
+	_dstW = dst.w;
+	_dstH = dst.h;
 
 	// Blank one safe back buffer; the other is released by the frame-complete callback.
 	if (sunton_screen_begin_render(&_panelfb) == ESP_OK) {
@@ -130,13 +128,9 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 }
 
 bool EspGraphicsManager::mapPanelPoint(int panelX, int panelY, int &gameX, int &gameY) const {
-	if (!_width || !_height || panelX < _dstX || panelY < _dstY ||
-	    panelX >= _dstX + _dstW || panelY >= _dstY + _dstH) {
-		return false;
-	}
-	gameX = (panelX - _dstX) * _width / _dstW;
-	gameY = (panelY - _dstY) * _height / _dstH;
-	return true;
+	const panel_rect_t dst = {_dstX, _dstY, _dstW, _dstH};
+	return panel_map_point(&dst, _panelW, _panelH, _width, _height,
+	                       panelX, panelY, &gameX, &gameY);
 }
 
 Graphics::Surface *EspGraphicsManager::lockScreen() {
@@ -196,6 +190,10 @@ void EspGraphicsManager::setMouseCursor(const void *buf, uint w, uint h, int hot
                                         const byte *mask, frac_t scaleX, frac_t scaleY) {
 	(void)scaleX;
 	(void)scaleY;
+	if (_cursorData && _width && _height) {
+		// Repaint once so the previous shape is erased.
+		_dirty = Common::Rect(0, 0, _width, _height);
+	}
 	free(_cursorData);
 	_cursorData = nullptr;
 	_cursorW = w;
@@ -208,8 +206,15 @@ void EspGraphicsManager::setMouseCursor(const void *buf, uint w, uint h, int hot
 		// else we ignore — ScummVM will still work, the cursor will just
 		// be missing.
 		if (!format || format->bytesPerPixel == 1) {
-			_cursorData = (byte *)malloc(w * h);
-			memcpy(_cursorData, buf, w * h);
+			// A fully transparent cursor (e.g. EOB touch mode) stores nothing,
+			// so drawing it costs nothing.
+			const byte *pixels = (const byte *)buf;
+			bool opaque = false;
+			for (uint i = 0; i < w * h && !opaque; i++) opaque = pixels[i] != keycolor;
+			if (opaque) {
+				_cursorData = (byte *)malloc(w * h);
+				if (_cursorData) memcpy(_cursorData, buf, w * h);
+			}
 		}
 	}
 }
@@ -221,18 +226,16 @@ void EspGraphicsManager::setCursorPalette(const byte *colors, uint start, uint n
 		_cursorPal[(start + i) * 3 + 1] = colors[i * 3 + 1];
 		_cursorPal[(start + i) * 3 + 2] = colors[i * 3 + 2];
 	}
-	_cursorHasPal = true;
+	_cursorPalEnabled = true;
 }
 
 void EspGraphicsManager::drawCursorInto(uint16_t *fb, int fb_w, int fb_h,
                                         int originX, int originY, int scaleW, int scaleH) {
 	if (!_cursorVisible || !_cursorData || _cursorW == 0 || _cursorH == 0) return;
 
-	// Force the cursor to render in a high-contrast bright yellow so
-	// it's always visible against game graphics. EGA-era games use very
-	// dark palettes for their native cursors and they vanish on a tiny
-	// LCD when shown 1:1.
-	const uint16_t kFillColor = rgb_to_565(255, 255, 0); // bright yellow
+	// Use the cursor palette when the engine set and enabled one; otherwise
+	// the cursor shares the current game palette.
+	const byte *pal = _cursorPalEnabled ? _cursorPal : _pal;
 
 	// Choose the source coordinate space we're scaling from. When the
 	// overlay is up the cursor coords are in panel/overlay pixels (1:1
@@ -261,10 +264,7 @@ void EspGraphicsManager::drawCursorInto(uint16_t *fb, int fb_w, int fb_h,
 			if (srcX < 0 || srcX >= srcW) continue;
 			byte idx = _cursorData[cy * _cursorW + cx];
 			if (idx == _cursorKey) continue;
-			// Override the cursor color: bright yellow body so it's
-			// always visible against any game art (the original EGA
-			// cursor is too dark on a tiny LCD).
-			uint16_t col = kFillColor;
+			const uint16_t col = rgb_to_565(pal[idx * 3], pal[idx * 3 + 1], pal[idx * 3 + 2]);
 			int panelXStart = originX + (srcX * scaleW) / srcW;
 			int panelXEnd   = originX + ((srcX + 1) * scaleW) / srcW;
 			if (panelXEnd <= panelXStart) panelXEnd = panelXStart + 1;
@@ -326,7 +326,7 @@ void EspGraphicsManager::updateScreen() {
 		_palDirty = false;
 	}
 
-	if (_dirty.isEmpty() && !_cursorVisible) {
+	if (_dirty.isEmpty() && (!_cursorVisible || !_cursorData)) {
 		xSemaphoreGive(_panelLock);
 		return;
 	}

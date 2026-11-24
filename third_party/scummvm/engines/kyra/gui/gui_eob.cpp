@@ -27,6 +27,7 @@
 #include "kyra/text/text_rpg.h"
 #include "kyra/engine/timer.h"
 #include "kyra/engine/util.h"
+#include "kyra/engine/eob_touch.h"
 #include "kyra/graphics/screen_eob_segacd.h"
 
 #include "backends/keymapper/keymapper.h"
@@ -903,6 +904,17 @@ void EoBCoreEngine::gui_initButton(int index, int, int, int) {
 	b->keyCode = d->keyCode;
 	b->keyCode2 = d->keyCode2;
 	b->arg = d->arg;
+
+	// Downstream (ESP of the Beholder #7): enlarge the movement arrow hit
+	// areas in touch mode. Only the live button changes; _buttonDefs stays
+	// stock so toggling the setting takes effect on the next list rebuild.
+	EoBTouch::Area area;
+	if (_configTouchControls && _flags.platform != Common::kPlatformSegaCD && EoBTouch::arrowArea(index, area)) {
+		b->x = area.x;
+		b->y = area.y;
+		b->width = area.w;
+		b->height = area.h;
+	}
 }
 
 int EoBCoreEngine::clickedCharPortraitDefault(Button *button) {
@@ -910,7 +922,134 @@ int EoBCoreEngine::clickedCharPortraitDefault(Button *button) {
 		return 1;
 
 	gui_processCharPortraitClick(button->arg);
+	// non-original: in touch mode a left press on a hand, face or name strip
+	// waits for a tap or long-press instead of acting on the press.
+	if (_configTouchControls && touch_handleCharBoxPress(button->arg))
+		return 1;
 	return 0;
+}
+
+namespace {
+
+bool touchHitDef(const EoBGuiButtonDef &d, int x, int y) {
+	return x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h;
+}
+
+const char *touchPressName(EoBTouch::PressResult r) {
+	switch (r) {
+	case EoBTouch::kPressTap:
+		return "tap";
+	case EoBTouch::kPressLong:
+		return "long-press";
+	default:
+		return "cancel";
+	}
+}
+
+} // End of anonymous namespace
+
+// non-original (ESP of the Beholder #7). Handles a left press on character box
+// charIndex in touch mode. Hands: tap uses or attacks, long-press picks up, and
+// with an item on the cursor the press places it at once. Face: tap opens the
+// inventory, long-press starts a place swap. Name strip: tap only selects (done
+// by the caller), long-press starts a swap. Returns false to leave the press to
+// the stock buttons. Polls input until release or the long-press time, leaving
+// every queued event in place.
+bool EoBCoreEngine::touch_handleCharBoxPress(int charIndex) {
+	static const uint8 faceDefs[] = { 9, 10, 11, 12, 78, 79 };
+	static const uint8 handDefs[] = { 13, 14, 15, 16, 80, 81 };
+	static const uint8 nameDefs[] = { 17, 18, 19, 20, 82, 83 };
+	enum { kFace, kHand, kName } part;
+
+	if (charIndex < 0 || charIndex > 5 || _gui->_progress || _gui->_flagsMouseLeft != 1)
+		return false;
+	if (_eventList.empty() || _eventList.begin()->event.type != Common::EVENT_LBUTTONDOWN)
+		return false;
+
+	// Same order as the stock button list, so overlapping edges resolve the same way.
+	int def = faceDefs[charIndex];
+	part = kFace;
+	if (!touchHitDef(_buttonDefs[def], _mouseX, _mouseY)) {
+		def = handDefs[charIndex];
+		part = kHand;
+		if (!touchHitDef(_buttonDefs[def], _mouseX, _mouseY)) {
+			def = nameDefs[charIndex];
+			part = kName;
+			if (!touchHitDef(_buttonDefs[def], _mouseX, _mouseY))
+				return false;
+		}
+	}
+
+	int slot = guiSettings()->charBoxCoords.weaponSlotY[(charIndex & ~1) + 1] > _mouseY ? 0 : 1;
+	const char *slotName = slot ? "bottom" : "top";
+
+	if (part == kHand && _itemInHand) {
+		debugC(kDebugLevelTouch, "eob-touch: hand char=%d slot=%s held -> place", charIndex, slotName);
+		gui_processWeaponSlotClickLeft(charIndex, slot);
+		return true;
+	}
+
+	const uint32 start = _system->getMillis();
+	const int startX = _mouseX;
+	const int startY = _mouseY;
+	int maxMove = 0;
+	EoBTouch::PressResult result = EoBTouch::kPressPending;
+
+	while (result == EoBTouch::kPressPending) {
+		if (shouldQuit())
+			return true;
+
+		updateInput();
+		Common::Point pos = getMousePos();
+		bool released = false;
+		Common::List<Event>::const_iterator i = _eventList.begin();
+		for (++i; i != _eventList.end(); ++i) {
+			if (i->event.type == Common::EVENT_LBUTTONUP) {
+				released = true;
+				pos = Common::Point(i->event.mouse.x, i->event.mouse.y - _transOffsY);
+				if (_flags.useHiRes) {
+					pos.x >>= 1;
+					pos.y >>= 1;
+				}
+				break;
+			}
+		}
+
+		maxMove = MAX(maxMove, EoBTouch::moveDistance(pos.x - startX, pos.y - startY));
+		result = EoBTouch::classifyPress(_system->getMillis() - start, maxMove,
+			touchHitDef(_buttonDefs[def], pos.x, pos.y), released,
+			_configTouchLongPressMs, _configTouchMoveTolerance);
+		if (result == EoBTouch::kPressPending)
+			_system->delayMillis(5);
+	}
+
+	const char *pressName = touchPressName(result);
+	Button b;
+	b.arg = charIndex;
+
+	if (part == kHand) {
+		if (result == EoBTouch::kPressTap) {
+			debugC(kDebugLevelTouch, "eob-touch: hand char=%d slot=%s tap -> use", charIndex, slotName);
+			gui_processWeaponSlotClickRight(charIndex, slot);
+		} else if (result == EoBTouch::kPressLong) {
+			debugC(kDebugLevelTouch, "eob-touch: hand char=%d slot=%s long-press -> pickup", charIndex, slotName);
+			gui_processWeaponSlotClickLeft(charIndex, slot);
+		} else {
+			debugC(kDebugLevelTouch, "eob-touch: hand char=%d slot=%s cancel -> none", charIndex, slotName);
+		}
+	} else if (result == EoBTouch::kPressLong) {
+		debugC(kDebugLevelTouch, "eob-touch: %s char=%d long-press -> swap-start", part == kFace ? "face" : "name", charIndex);
+		b.index = nameDefs[charIndex] + 1;
+		clickedCharNameLabelRight(&b);
+	} else if (part == kFace && result == EoBTouch::kPressTap) {
+		debugC(kDebugLevelTouch, "eob-touch: face char=%d tap -> inventory", charIndex);
+		b.index = def + 1;
+		clickedCharPortrait2(&b);
+	} else {
+		debugC(kDebugLevelTouch, "eob-touch: %s char=%d %s -> select", part == kFace ? "face" : "name", charIndex, pressName);
+	}
+
+	return true;
 }
 
 int EoBCoreEngine::clickedCamp(Button *button) {
@@ -1057,16 +1196,7 @@ int EoBCoreEngine::clickedCharNameLabelRight(Button *button) {
 		gui_drawCharPortraitWithStats(_exchangeCharacterId);
 		enableTimer(0);
 	} else {
-		int d = _exchangeCharacterId;
-		_exchangeCharacterId = -1;
-		exchangeCharacters(d, button->arg);
-
-		_timer->disable(0);
-		gui_drawCharPortraitWithStats(d);
-		gui_processCharPortraitClick(button->arg);
-		gui_drawCharPortraitWithStats(button->arg);
-		gui_setPlayFieldButtons();
-		setupCharacterTimers();
+		gui_completeCharacterSwap(button->arg);
 	}
 
 	return button->index;
@@ -1327,12 +1457,108 @@ int EoBCoreEngine::clickedTurnRightArrow(Button *button) {
 }
 
 int EoBCoreEngine::clickedAbortCharSwitch(Button *button) {
+	// non-original: in touch mode a left press on another character completes the swap.
+	if (_configTouchControls && touch_completeCharacterSwap())
+		return button->index;
+
 	_timer->disable(0);
 	int c = _exchangeCharacterId;
 	_exchangeCharacterId = -1;
 	gui_drawCharPortraitWithStats(c);
 	gui_setPlayFieldButtons();
 	return button->index;
+}
+
+// non-original (ESP of the Beholder #7): stock swap mode cancels on any left
+// click. A left press on a different, valid character's box completes the swap
+// instead; anything else falls back to the stock cancel.
+bool EoBCoreEngine::touch_completeCharacterSwap() {
+	static const uint8 boxDefs[] = { 0, 1, 2, 3, 90, 91 };
+
+	if (_gui->_progress || _gui->_flagsMouseLeft != 1 || _exchangeCharacterId == -1)
+		return false;
+
+	for (int i = 0; i < 6; ++i) {
+		if (!touchHitDef(_buttonDefs[boxDefs[i]], _mouseX, _mouseY))
+			continue;
+		if (i == _exchangeCharacterId || !testCharacter(i, 1))
+			break;
+		debugC(kDebugLevelTouch, "eob-touch: swap from=%d to=%d -> complete", _exchangeCharacterId, i);
+		gui_completeCharacterSwap(i);
+		return true;
+	}
+
+	debugC(kDebugLevelTouch, "eob-touch: swap from=%d -> cancel", _exchangeCharacterId);
+	return false;
+}
+
+Button *EoBCoreEngine::touch_findActiveButton(int def) {
+	for (Button *b = _activeButtons; b; b = b->nextButton) {
+		if (b->index == def + 1)
+			return b;
+	}
+	return 0;
+}
+
+// Called once per main-loop frame in touch mode. A left press on a movement
+// arrow already moved the party through the stock button code; this keeps
+// repeating that arrow while the finger stays on its touch area.
+void EoBCoreEngine::touch_updateArrowHold(int inputResult) {
+	if (inputResult & 0x8000) {
+		int def = (inputResult & 0x7FFF) - 1;
+		EoBTouch::Area area;
+		if (_flags.platform != Common::kPlatformSegaCD && EoBTouch::arrowArea(def, area) && !_gui->_progress && _gui->_flagsMouseLeft == 1) {
+			_touchHeldArrow = def;
+			_touchArrowRepeats = 0;
+			_touchArrowNextRepeat = _system->getMillis() + _configTouchRepeatDelayMs;
+			debugC(kDebugLevelTouch, "eob-touch: arrow %s press", EoBTouch::arrowName(def));
+			return;
+		}
+		_touchHeldArrow = -1;
+	}
+
+	if (_touchHeldArrow < 0)
+		return;
+
+	int def = _touchHeldArrow;
+	EoBTouch::Area area;
+	if (!EoBTouch::arrowArea(def, area)) {
+		_touchHeldArrow = -1;
+		return;
+	}
+	Common::Point pos = getMousePos();
+	Button *button = touch_findActiveButton(def);
+	const char *stopReason = 0;
+
+	if (!(_eventMan->getButtonState() & Common::EventManager::LBUTTON))
+		stopReason = "released";
+	else if (!EoBTouch::areaContains(area, pos.x, pos.y))
+		stopReason = "left area";
+	else if (_updateFlags || !button)
+		stopReason = "ignored (modal)";
+
+	if (stopReason) {
+		debugC(kDebugLevelTouch, "eob-touch: arrow %s stop n=%d %s", EoBTouch::arrowName(def), _touchArrowRepeats, stopReason);
+		_touchHeldArrow = -1;
+		return;
+	}
+
+	// No backlog: wait until the previous move has been drawn.
+	if (_sceneUpdateRequired || !EoBTouch::timeReached(_system->getMillis(), _touchArrowNextRepeat))
+		return;
+
+	uint16 block = _currentBlock;
+	(*button->buttonCallback)(button);
+	++_touchArrowRepeats;
+	debugC(kDebugLevelTouch, "eob-touch: arrow %s repeat n=%d", EoBTouch::arrowName(def), _touchArrowRepeats);
+
+	if (!EoBTouch::isTurnArrow(def) && _currentBlock == block) {
+		debugC(kDebugLevelTouch, "eob-touch: arrow %s stop n=%d blocked", EoBTouch::arrowName(def), _touchArrowRepeats);
+		_touchHeldArrow = -1;
+		return;
+	}
+
+	_touchArrowNextRepeat = _system->getMillis() + EoBTouch::repeatInterval(def, _configTouchRepeatStepMs, _configTouchRepeatTurnMs);
 }
 
 int EoBCoreEngine::clickedSceneThrowItem(Button *button) {
@@ -1409,6 +1635,20 @@ void EoBCoreEngine::gui_processCharPortraitClick(int index) {
 
 	gui_drawCharPortraitWithStats(a);
 	gui_drawCharPortraitWithStats(index);
+}
+
+// Shared by the stock name-strip right click and the touch swap completion.
+void EoBCoreEngine::gui_completeCharacterSwap(int index) {
+	int d = _exchangeCharacterId;
+	_exchangeCharacterId = -1;
+	exchangeCharacters(d, index);
+
+	_timer->disable(0);
+	gui_drawCharPortraitWithStats(d);
+	gui_processCharPortraitClick(index);
+	gui_drawCharPortraitWithStats(index);
+	gui_setPlayFieldButtons();
+	setupCharacterTimers();
 }
 
 void EoBCoreEngine::gui_processWeaponSlotClickLeft(int charIndex, int slotIndex) {

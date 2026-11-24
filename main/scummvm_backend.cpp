@@ -107,11 +107,14 @@ public:
 				if (nextTextEvent(event)) return true;
 				continue;
 			}
-			if (input.opcode != 0x20 || input.length != 5 || input.payload[0] > 2) {
+			const bool mouse = input.opcode == 0x23 && input.length == 6 && input.payload[1] <= 1;
+			if ((!mouse && (input.opcode != 0x20 || input.length != 5)) || input.payload[0] > 2) {
 				continue;
 			}
-			const int panelX = input.payload[1] | (int)input.payload[2] << 8;
-			const int panelY = input.payload[3] | (int)input.payload[4] << 8;
+			const unsigned offset = mouse ? 2 : 1;
+			const bool right = mouse && input.payload[1] == 1;
+			const int panelX = input.payload[offset] | (int)input.payload[offset + 1] << 8;
+			const int panelY = input.payload[offset + 2] | (int)input.payload[offset + 3] << 8;
 			int x = panelX;
 			int y = panelY;
 			EspGraphicsManager *graphics = static_cast<EspGraphicsManager *>(_graphicsManager);
@@ -122,9 +125,9 @@ public:
 			_mousePos = Common::Point(x, y);
 			graphics->warpMouse(x, y);
 			if (input.payload[0] == 0) {
-				event.type = Common::EVENT_LBUTTONDOWN;
+				event.type = right ? Common::EVENT_RBUTTONDOWN : Common::EVENT_LBUTTONDOWN;
 			} else if (input.payload[0] == 2) {
-				event.type = Common::EVENT_LBUTTONUP;
+				event.type = right ? Common::EVENT_RBUTTONUP : Common::EVENT_LBUTTONUP;
 			} else {
 				event.type = Common::EVENT_MOUSEMOVE;
 			}
@@ -144,7 +147,10 @@ public:
 	}
 
 	void delayMillis(uint msecs) override {
-		vTaskDelay(pdMS_TO_TICKS(msecs));
+		TickType_t ticks = pdMS_TO_TICKS(msecs);
+		// Sub-tick waits still need to yield to the idle task.
+		if (msecs && !ticks) ticks = 1;
+		vTaskDelay(ticks);
 	}
 
 	void getTimeAndDate(TimeDate &date, bool skipRecord = false) const override {
@@ -219,6 +225,9 @@ static void scummvm_task(void *argument) {
 		"--extrapath=/scummvm-data",
 		"--auto-detect",
 		"--recursive",
+		// EOB touch decisions ("eob-touch: ...") go to the serial log for
+		// automated device checks; the channel is quiet unless touched.
+		"--debugflags=Touch",
 	};
 	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games; engine data=/scummvm-data");
 	ESP_LOGI(TAG, "before ScummVM free internal=%u psram=%u",

@@ -1,0 +1,116 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#ifndef KYRA_EOB_TOUCH_H
+#define KYRA_EOB_TOUCH_H
+
+// Downstream (ESP of the Beholder #7): pure decision helpers for the EOB
+// touch controls. They depend on nothing else in the engine, so host tests
+// can compile this header on its own. All coordinates are 320x200 game pixels.
+
+namespace Kyra {
+namespace EoBTouch {
+
+enum PressResult {
+	kPressPending = 0,
+	kPressTap,
+	kPressLong,
+	kPressCancel
+};
+
+// Chebyshev distance, so the tolerance is a square around the press point.
+inline int moveDistance(int dx, int dy) {
+	if (dx < 0)
+		dx = -dx;
+	if (dy < 0)
+		dy = -dy;
+	return dx > dy ? dx : dy;
+}
+
+// Classifies a press on a hand, face or name strip. maxMove is the largest
+// distance from the press point seen so far. inside says whether the latest
+// position (the release position once released) is still over the pressed slot.
+inline PressResult classifyPress(unsigned int elapsedMs, int maxMove, bool inside, bool released,
+                                 unsigned int longPressMs, int moveTolerance) {
+	if (maxMove > moveTolerance)
+		return kPressCancel;
+	if (released)
+		return inside ? kPressTap : kPressCancel;
+	if (elapsedMs >= longPressMs)
+		return inside ? kPressLong : kPressCancel;
+	return kPressPending;
+}
+
+enum {
+	kFirstArrowDef = 49,
+	kLastArrowDef = 54
+};
+
+struct Area {
+	int x, y, w, h;
+};
+
+// Enlarged touch areas for the six movement arrows (button defs 49-54 in the
+// DOS/Amiga/PC-98/FM-Towns layouts). Together they tile the compass panel
+// (x 0-67, y 121-175 inclusive) without gaps or overlap, and no other button in the
+// main-view lists reaches into it. The arrow artwork is unchanged.
+inline bool arrowArea(int def, Area &area) {
+	static const Area areas[] = {
+		{ 24, 121, 20, 22 }, // 49 forward
+		{ 24, 144, 20, 31 }, // 50 back
+		{  0, 144, 23, 31 }, // 51 strafe left
+		{ 45, 144, 22, 31 }, // 52 strafe right
+		{  0, 121, 23, 22 }, // 53 turn left
+		{ 45, 121, 22, 22 }  // 54 turn right
+	};
+	if (def < kFirstArrowDef || def > kLastArrowDef)
+		return false;
+	area = areas[def - kFirstArrowDef];
+	return true;
+}
+
+// Inclusive hit test, matching GUI_EoB::processButtonList.
+inline bool areaContains(const Area &area, int x, int y) {
+	return x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
+}
+
+inline bool isTurnArrow(int def) {
+	return def == 53 || def == 54;
+}
+
+inline const char *arrowName(int def) {
+	static const char *const names[] = { "forward", "back", "strafe-left", "strafe-right", "turn-left", "turn-right" };
+	return (def >= kFirstArrowDef && def <= kLastArrowDef) ? names[def - kFirstArrowDef] : "none";
+}
+
+inline unsigned int repeatInterval(int def, unsigned int stepMs, unsigned int turnMs) {
+	return isTurnArrow(def) ? turnMs : stepMs;
+}
+
+// Millisecond clock comparison that survives the 32-bit counter wrapping.
+inline bool timeReached(unsigned int now, unsigned int due) {
+	return (int)(now - due) >= 0;
+}
+
+} // End of namespace EoBTouch
+} // End of namespace Kyra
+
+#endif

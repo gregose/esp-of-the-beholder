@@ -25,9 +25,9 @@ Record decisions that change implementation scope or constraints here. Recommend
 
 ### D-004 — Movement-pad handedness
 
-- **Status:** Open; recommendation.
+- **Status:** Resolved by #7 (D-018); playtest pending.
 - **Question:** Should the movement pad default to the left thumb?
-- **Recommendation:** Yes. Make handedness configurable later if playtests justify it; test the default on the Sunton before finalizing layout.
+- **Decision:** There is no separate movement pad. The game's own arrows, on the left of the screen, get enlarged invisible touch areas and hold-to-repeat, so they fall under the left thumb. Revisit handedness only if playtests justify it.
 
 ### D-005 — Public firmware binaries
 
@@ -111,3 +111,16 @@ Record decisions that change implementation scope or constraints here. Recommend
 - **Decision:** Import the full pinned source using `git subtree --squash`; replay the existing changes as individually explained `scummvm:` commits. Later downstream edits are direct, minimal vendor-source changes, not exported patches. Prefer the backend in `main/` when feasible and keep imports/updates separate from functional changes.
 - **Requirements:** Preserve subtree ancestry with **Create a merge commit** on import/update PRs; retain the pristine upstream tree ID in the lock, auditable downstream change notices, actual source provenance including dirty edits, and out-of-source builds. Keep upstream licenses and do not bundle game data. The [ScummVM procedure](scummvm.md) distinguishes verified migration steps from pending validation.
 - **Evidence:** Import commit `1a107d16eed8f289e22d3bd180085401a574025c` has pristine tree `15648d3f185ec67c551fde20ad4223ab47bd2bd7`. The three downstream commits produce tree `76556d15c3bdea5526f2b56773d9a3dae236ae45`, independently reproduced from the pristine source by applying the three plain patches in order. At `01a00e2`, the out-of-source subtree build produced image `f1444cea23472dba11f6d7326d0a96b03503695db48d352ec42edd541ffaa906` with a clean ScummVM manifest; a fresh project clone matched the vendor hash, and a vendor edit was recompiled and recorded as dirty. See [`docs/build.md`](build.md).
+
+## 2026-11-24 — Touch controls
+
+### D-018 — EOB touch mapping in the engine, gestures in the backend
+
+- **Status:** Implemented for #7 on top of merged main. Host tests, the SBX build and bounded serial-injected EOB1 device checks pass. Desktop, physical touch and playtest checks remain open; see [touch controls](touch-controls.md#implementation-status-v1-2026-11-24).
+- **Decision:**
+  - The backend stays game-agnostic. A tap is a left press and release at the finger, sent on contact with no wait. The first finger is authoritative and extra contacts are ignored. There is no two-finger right click and no long-press-to-right-click conversion: the pinned EOB1/EOB2 audit found that every right-click action has a touch-mode tap or long-press equivalent, so Greg removed the chord fallback (2026-11-24).
+  - Touch mode follows `kFeatureTouchscreen`, overridable with `eob_touch_controls`. The EOB engine owns the game rules: tap a hand to use, long-press to pick up, long-press a face or name strip to swap, hold an arrow to repeat, enlarged arrow areas, and no pointer when nothing is held.
+  - With touch mode off, the engine behaves as stock ScummVM.
+- **Long-press:** polled inside the hand, face and name-strip handler (`updateInput()` every 5 ms, at most `eob_touch_longpress_ms`) rather than through a main-loop state machine. This blocks only during a deliberate press on those targets and keeps the change local. Queued events stay in place. The decision is the pure helper `EoBTouch::classifyPress`, which is unit-tested.
+- **Arrow repeat:** runs from the main loop without blocking. It stops on release, on leaving the area, under a modal button list, or when a step leaves the party on the same block. It never queues moves ahead of drawing.
+- **Hardware-agnostic:** engine touch logic is in 320×200 game pixels. The backend derives scale, letterbox and border clamping from panel and game sizes (`main/panel_map.c`), so a different panel, such as the Waveshare ESP32-P4, needs no change to the game rules.

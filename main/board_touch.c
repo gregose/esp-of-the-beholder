@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "touch_gesture.h"
 
 static const char *TAG = "sunton-touch";
 static i2c_master_dev_handle_t touch;
@@ -26,8 +27,9 @@ static esp_err_t clear_status(void)
 static void touch_task(void *arg)
 {
     (void)arg;
-    bool down = false;
-    unsigned last_x = 0, last_y = 0;
+    touch_gesture_t gesture = {0};
+    touch_contact_t contacts[5] = {0};
+    unsigned contact_count = 0;
     unsigned errors = 0;
     for (;;) {
         uint8_t status;
@@ -36,32 +38,28 @@ static void touch_task(void *arg)
             unsigned count = status & 0x0f;
             if (count > 5) {
                 ESP_LOGW(TAG, "invalid touch count %u", count);
-            } else if (count) {
-                uint8_t point[8];
-                err = read_register(0x814f, point, sizeof(point));
+            } else {
+                uint8_t points[5 * 8];
+                err = count ? read_register(0x814f, points, count * 8) : ESP_OK;
                 if (err == ESP_OK) {
-                    unsigned x = point[1] | (unsigned)point[2] << 8;
-                    unsigned y = point[3] | (unsigned)point[4] << 8;
-                    if (x < 800 && y < 480) {
-                        uint8_t event[] = {down ? 1 : 0, x, x >> 8, y, y >> 8};
-                        if (!down || x != last_x || y != last_y) {
-                            if (!device_submit_input(0x20, event, sizeof(event), true)) {
-                                ESP_LOGW(TAG, "input queue full");
-                            }
+                    bool valid = true;
+                    touch_contact_t next[5];
+                    for (unsigned i = 0; i < count; ++i) {
+                        const uint8_t *p = points + i * 8;
+                        next[i] = (touch_contact_t){p[0], p[1] | (unsigned)p[2] << 8,
+                                                        p[3] | (unsigned)p[4] << 8};
+                        if (next[i].x >= 800 || next[i].y >= 480) valid = false;
+                        for (unsigned j = 0; j < i; ++j) {
+                            if (next[j].id == next[i].id) valid = false;
                         }
-                        down = true;
-                        last_x = x;
-                        last_y = y;
+                    }
+                    if (valid) {
+                        for (unsigned i = 0; i < count; ++i) contacts[i] = next[i];
+                        contact_count = count;
                     } else {
-                        ESP_LOGW(TAG, "touch coordinates outside screen: %u,%u", x, y);
+                        ESP_LOGW(TAG, "invalid touch contacts");
                     }
                 }
-            } else if (down) {
-                uint8_t event[] = {2, last_x, last_x >> 8, last_y, last_y >> 8};
-                if (!device_submit_input(0x20, event, sizeof(event), true)) {
-                    ESP_LOGW(TAG, "input queue full");
-                }
-                down = false;
             }
             esp_err_t clear_err = clear_status();
             if (err == ESP_OK) {
@@ -74,6 +72,14 @@ static void touch_task(void *arg)
             }
         } else {
             errors = 0;
+        }
+        touch_mouse_event_t e;
+        if (touch_gesture_update(&gesture, contacts, contact_count, &e)) {
+            uint8_t payload[] = {e.action, e.button, e.x, e.x >> 8, e.y, e.y >> 8};
+            while (!device_submit_input(0x23, payload, sizeof(payload), true)) {
+                ESP_LOGW(TAG, "input queue full; retrying touch event");
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }

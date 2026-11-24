@@ -145,6 +145,15 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_configEnhancedReload = false;
 	_configNPCPatch = false;
 	_configAutomap = false;
+	_configTouchControls = false;
+	_configTouchLongPressMs = 450;
+	_configTouchMoveTolerance = 8;
+	_configTouchRepeatDelayMs = 350;
+	_configTouchRepeatStepMs = 250;
+	_configTouchRepeatTurnMs = 400;
+	_touchHeldArrow = -1;
+	_touchArrowNextRepeat = 0;
+	_touchArrowRepeats = 0;
 
 	_npcSequenceSub = 0;
 	_moveCounter = 0;
@@ -641,7 +650,10 @@ Common::Error EoBCoreEngine::go() {
 
 	loadItemsAndDecorationsShapes();
 
-	_screen->setMouseCursor(0, 0, _itemIconShapes[0]);
+	if (_configTouchControls)
+		_screen->setTransparentMouseCursor(); // non-original: touch mode (#7)
+	else
+		_screen->setMouseCursor(0, 0, _itemIconShapes[0]);
 
 	// Import original save game files (especially the "Quick Start Party").
 	// The SegaCD version has a "Default Party" main menu option instead.
@@ -713,6 +725,13 @@ void EoBCoreEngine::registerDefaultSettings() {
 	if (_flags.gameID == GI_EOB1)
 		ConfMan.registerDefault("npcpatch", false);
 	ConfMan.registerDefault("automap", _flags.platform != Common::kPlatformSegaCD);
+	// non-original: touch controls (ESP of the Beholder #7)
+	ConfMan.registerDefault("eob_touch_controls", g_system->hasFeature(OSystem::kFeatureTouchscreen));
+	ConfMan.registerDefault("eob_touch_longpress_ms", 450);
+	ConfMan.registerDefault("eob_touch_move_tolerance", 8);
+	ConfMan.registerDefault("eob_touch_repeat_delay_ms", 350);
+	ConfMan.registerDefault("eob_touch_repeat_step_ms", 250);
+	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
 }
 
 void EoBCoreEngine::readSettings() {
@@ -722,6 +741,12 @@ void EoBCoreEngine::readSettings() {
 	_configEnhancedReload = ConfMan.getBool("mreload");
 	_configNPCPatch = (_flags.gameID == GI_EOB1) ? ConfMan.getBool("npcpatch") : false;
 	_configAutomap = ConfMan.getBool("automap");
+	_configTouchControls = ConfMan.getBool("eob_touch_controls");
+	_configTouchLongPressMs = MAX(ConfMan.getInt("eob_touch_longpress_ms"), 1);
+	_configTouchMoveTolerance = MAX(ConfMan.getInt("eob_touch_move_tolerance"), 0);
+	_configTouchRepeatDelayMs = MAX(ConfMan.getInt("eob_touch_repeat_delay_ms"), 1);
+	_configTouchRepeatStepMs = MAX(ConfMan.getInt("eob_touch_repeat_step_ms"), 1);
+	_configTouchRepeatTurnMs = MAX(ConfMan.getInt("eob_touch_repeat_turn_ms"), 1);
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
 	_configMusic = (_flags.platform == Common::kPlatformPC98 || _flags.platform == Common::kPlatformSegaCD) ? (ConfMan.getBool("music_mute") ? 0 : 1) : (_configSounds ? 1 : 0);
 
@@ -779,8 +804,11 @@ void EoBCoreEngine::runLoop() {
 		uint32 frameEnd = _system->getMillis() + 8;
 
 		checkPartyStatus(true);
-		checkInput(_activeButtons, true, 0);
+		int inputResult = checkInput(_activeButtons, true, 0);
 		removeInputTop();
+
+		if (_configTouchControls)
+			touch_updateArrowHold(inputResult);
 
 		if (!_runFlag)
 			break;
@@ -1057,7 +1085,10 @@ void EoBCoreEngine::setHandItem(Item itemIndex) {
 	}
 
 	int mouseOffs = itemIndex ? 8 : 0;
-	_screen->setMouseCursor(mouseOffs, mouseOffs, shp, ovl);
+	if (!itemIndex && _configTouchControls)
+		_screen->setTransparentMouseCursor(); // non-original: touch mode (#7)
+	else
+		_screen->setMouseCursor(mouseOffs, mouseOffs, shp, ovl);
 
 	if (_flags.useHiColorMode) {
 		_screen->setFadeTable(_greyFadingTable);

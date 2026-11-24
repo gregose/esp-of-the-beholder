@@ -22,6 +22,29 @@ remain in `third_party/scummvm`.
   build directory rather than modifying the vendored source during builds, and
   create the configured output directory before ESP-IDF validates include paths.
 
-The import and first three changes are separate `scummvm:` commits. The
+## 2026-11-24
+
+Touch controls v1 (#7). One `scummvm:` commit per feature. Every change is
+inactive unless `eob_touch_controls` is on, which by default means the backend
+reports `kFeatureTouchscreen`.
+
+- `third_party/scummvm/engines/kyra/engine/eob_touch.h` (new): pure helpers for
+  the tap or long-press decision, the enlarged arrow areas and repeat timing,
+  shared with the host tests.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: hands (tap uses,
+  long-press picks up), faces and name strips (long-press starts a swap, tap
+  on another character completes it), enlarged arrow touch areas and
+  hold-to-repeat. The stock swap completion moves into a shared helper.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`,
+  `third_party/scummvm/engines/kyra/engine/eobcommon.h`: touch settings, the
+  main-loop arrow repeat hook, and a transparent cursor when nothing is held.
+- `third_party/scummvm/engines/kyra/graphics/screen_eob.cpp`,
+  `third_party/scummvm/engines/kyra/graphics/screen_eob.h`: a 1×1 transparent
+  cursor helper.
+- `third_party/scummvm/engines/kyra/kyra_v1.h`,
+  `third_party/scummvm/engines/kyra/detection.cpp`: a `Touch` debug channel
+  for the decision logs.
+
+The import, the first three changes and each touch feature are separate `scummvm:` commits. The
 out-of-source build adjustment is a separate integration change. Update this
 record whenever a downstream vendor change is added or revised.

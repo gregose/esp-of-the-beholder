@@ -331,6 +331,17 @@ void Screen_EoB::setMouseCursor(int x, int y, const byte *shape, const uint8 *ov
 	updateBackendScreen(true);
 }
 
+void Screen_EoB::setTransparentMouseCursor() {
+	// Downstream (ESP of the Beholder #7): touch mode has no pointer while
+	// nothing is held. A single pixel equal to the key colour is transparent
+	// in every pixel format, and swapping the shape leaves the balanced
+	// showMouse/hideMouse calls elsewhere untouched.
+	static const byte pixel[4] = { 0, 0, 0, 0 };
+	Graphics::PixelFormat pixelFormat = _system->getScreenFormat();
+	CursorMan.replaceCursor(pixel, 1, 1, 0, 0, 0, &pixelFormat);
+	updateBackendScreen(true);
+}
+
 void Screen_EoB::loadFileDataToPage(Common::SeekableReadStream *s, int pageNum, uint32 size) {
 	s->read(_pagePtrs[pageNum], size);
 }

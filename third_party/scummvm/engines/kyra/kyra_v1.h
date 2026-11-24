@@ -104,6 +104,7 @@ enum DebugLevels {
 	kDebugLevelSequence,		///< debug level for "SeqPlayer" functions
 	kDebugLevelMovie,			///< debug level for movie specific funtions
 	kDebugLevelTimer,			///< debug level for "TimerManager" functions
+	kDebugLevelTouch,			///< non-original: EOB touch control decisions
 };
 
 enum AudioResourceSet {

@@ -806,6 +806,7 @@ protected:
 	int clickedButtonReturnIndex(Button *button);
 
 	void gui_processCharPortraitClick(int index);
+	void gui_completeCharacterSwap(int index);
 	void gui_processWeaponSlotClickLeft(int charIndex, int slotIndex);
 	void gui_processWeaponSlotClickRight(int charIndex, int slotIndex);
 	void gui_processInventorySlotClick(int slot);
@@ -864,6 +865,21 @@ protected:
 	bool _configEnhancedReload;
 	bool _configNPCPatch;
 	bool _configAutomap; // non-original: in-game automap overlay enabled (opt-out)
+
+	// non-original: touch controls (ESP of the Beholder #7)
+	bool _configTouchControls;
+	int _configTouchLongPressMs;
+	int _configTouchMoveTolerance;
+	int _configTouchRepeatDelayMs;
+	int _configTouchRepeatStepMs;
+	int _configTouchRepeatTurnMs;
+	bool touch_handleCharBoxPress(int charIndex);
+	bool touch_completeCharacterSwap();
+	void touch_updateArrowHold(int inputResult);
+	Button *touch_findActiveButton(int def);
+	int _touchHeldArrow;
+	uint32 _touchArrowNextRepeat;
+	int _touchArrowRepeats;
 
 	Graphics::Surface _thumbNail;
 

@@ -4,6 +4,8 @@ idf_component_register(
         "main.c"
         "memory_diagnostics.c"
         "text_input.c"
+        "touch_gesture.c"
+        "panel_map.c"
         "scummvm_backend.cpp"
         "esp-graphics.cpp"
         "esp-mutex.cpp"
