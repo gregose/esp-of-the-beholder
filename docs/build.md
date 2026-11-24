@@ -65,7 +65,25 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.png'
 ```
 
-The output suffix selects the format: `.png` writes an 8-bit RGB PNG and `.bmp` writes the original 24-bit BMP; any other suffix is rejected before decoding. Both use the same RGB565-to-RGB888 conversion and only the Python standard library. The decoder writes an image only from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete. Use this shared tool for every capture-to-image conversion. Do not write ad-hoc BMP-to-PNG or frame decoders under `captures/`; if a reusable screenshot helper is missing, add it to `tools/` with host tests and document it here. For an old BMP with no `.frames` capture, recapture rather than converting an unvalidated file.
+The output suffix selects the format: `.png` writes an 8-bit RGB PNG and `.bmp` writes the original 24-bit BMP; any other suffix is rejected before decoding. Both use the same RGB565-to-RGB888 conversion and only the Python standard library. The decoder writes an image only from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete. Use this shared tool for every capture-to-image conversion. Do not write ad-hoc BMP-to-PNG or frame decoders under `captures/`; if a reusable screenshot helper is missing, add it to `tools/` with host tests and document it here.
+
+For an existing project-generated BMP, convert without recapturing:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.bmp_to_png captures/screen.bmp captures/screen.png'
+```
+
+`tools.bmp_to_png` uses only the standard library and reuses `tools.serial_protocol.screenshot_png`, not a second PNG encoder. It accepts only the project screenshot BMP format: a 54-byte header with a 40-byte BITMAPINFOHEADER, bottom-up uncompressed 24-bit BGR rows with four-byte padding, dimensions up to 800x480, no palette, and exact file/image sizes. It losslessly recovers RGB565 from the project's rounded RGB888 channels; any color outside those exact quantization levels is rejected rather than changed. This is not a general BMP converter: top-down, compressed, paletted, truncated, inconsistent-size, and non-project-color BMPs fail with a nonzero exit and an explicit error. The source is unchanged; input and output must be different paths, and successful conversion overwrites the destination. Validation failures create no new output and leave an old destination untouched, so use fresh names.
+
+Conversion verifies BMP structure and pixel compatibility only, **not capture CRCs, firmware provenance, or physical-panel stability**. It writes no validation sidecar and does not copy BMP metadata. Prefer the original `.frames` and the validated decoder when available. For a rejected BMP, use its original `.frames` or recapture; do not edit headers or pixels to bypass validation. No device access or package installation is needed for offline conversion. Keep captures local unless approved for publication, and never copy game files into the repository.
+
+The BMP conversion command is verified in pinned SBX with synthetic odd-width rows, explicit PNG pixel colors/row order and chunk CRCs, every RGB565 color round-tripped exactly, and invalid-input/no-new-output cases. No hardware observation was performed. Reproduce the focused checks from the worktree root:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -p "test_bmp_to_png.py" -v'
+```
 
 For each hardware candidate, preserve the ELF and manifest before rebuilding (both are
 generated build artifacts, not game data), and decode backtraces in SBX after capturing:

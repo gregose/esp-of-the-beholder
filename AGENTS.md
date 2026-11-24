@@ -38,5 +38,5 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
 ## Change workflow
 
 - Use the GitHub issues roadmap (#22); make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. Greg reviews and merges PRs; never merge or enable auto-merge.
-- For screenshots, use the shared helpers: `tools.host_device screenshot` to capture and `tools.decode_screenshot <capture.frames> <image.png|image.bmp>` in SBX to validate and convert (see `docs/build.md`). Do not write ad-hoc BMP/PNG converters or frame decoders. Extend `tools/` with host tests and docs when a reusable helper is missing.
+- For screenshots, use the shared helpers: `tools.host_device screenshot` to capture, `tools.decode_screenshot <capture.frames> <image.png|image.bmp>` in SBX to validate and convert, and `tools.bmp_to_png <project.bmp> <image.png>` in SBX for existing project BMPs (see `docs/build.md`). BMP conversion does not revalidate capture CRCs. Do not write ad-hoc BMP/PNG converters or frame decoders. Extend `tools/` with host tests and docs when a reusable helper is missing.
 - For each feature, document its tooling, inputs/outputs, safety gates and limits, verified development/hardware loop, human-in-the-loop steps, and troubleshooting in `docs/build.md`; mark unverified behavior explicitly.
