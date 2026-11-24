@@ -39,9 +39,11 @@ MODULE_OBJS := \
 	str-enc.o \
 	encodings/singlebyte.o \
 	system.o \
+	text_entry.o \
 	textconsole.o \
 	text-to-speech.o \
 	tokenizer.o \
+	touch_keyboard.o \
 	translation.o \
 	unicode-bidi.o \
 	ustr.o \
