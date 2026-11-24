@@ -133,36 +133,55 @@ on the refreshed #7 dependency and merged #26/#30 base:
 - The keyboard-related objects contain 12 bytes of `.bss` for the signal, 32 bytes of `.data` for the layout's `Rect` initialisers, and 4 bytes of `.bss` for the backend mode. These object sizes are not an isolated whole-image RAM delta.
 - While a prompt is open, the 44,800-byte underlay is expected to prefer PSRAM: the backend enables PSRAM-first allocations with `heap_caps_malloc_extmem_enable(0)`. The core state is about 600 bytes of transient heap. Actual allocation locations and runtime heap deltas need device verification; both allocations are freed on exit.
 
-### Device verification (pending)
+For device testing, the documentation-only successor
+`b3ee13c544dfbb39fad742e7a113118181cffb33` was rebuilt so the manifest matched
+the current source. Its clean build's app SHA-256 is
+`d67948fddafb5234eca87712dfb795870a2ff00e4cbaf5a16ee5bba3d578b661`
+and its merged-image SHA-256 is
+`aef1931c7d60be83bd81fc10fbd5648d54a26b9e72e82c7519b6168da3996422`.
+The app, ELF, merged image and manifest are preserved locally under
+`captures/keyboard-candidate-b3ee13c5-20261124/`.
+
+### Device verification (blocked)
 
 Device steps need the board, which one session owns at a time. Discover and
 confirm the CH340 port, use app-only flashing so LittleFS saves are kept, and
-treat the microSD as read-only. The app-only binary built above has SHA-256
-`d3fad044e2cde409aa76ac048bf319b850f71b517775a30c548126371968dc07`
-and was checked against the merged image at offset `0x10000`. With the existing
-matching partition table and a verified `$PORT`, the planned host command is:
+treat the microSD as read-only. Follow the installed-partition and manifest
+checks in [build.md](build.md#app-only-flash-when-preserving-saves) before
+using this host command:
 
 ```sh
 python -m esptool --chip esp32s3 --port "$PORT" --baud 460800 \
   write_flash 0x10000 build/esp_of_the_beholder.bin
 ```
 
-This app-only procedure is **not yet verified for this candidate**. It bypasses
-the merged-image flash tool's manifest checks: verify the app against the
-intended build and preserve the matching manifest and ELF before flashing.
-Never use the merged image for this check: it includes the LittleFS image.
+On 2026-11-24, the installed partition table matched the build, the manifest
+matched the clean current source, and the preserved app matched the merged
+image at offset `0x10000`. Esptool verified the `b3ee13c` app-only write at
+460800 baud. Its erase range was `0x10000`–`0x451fff`, below LittleFS at
+`0xb10000`; the merged image was not flashed. Three subsequent reset boots
+identified the revision but failed read-only SD initialization with
+`ESP_ERR_INVALID_RESPONSE`, `ESP_ERR_NOT_SUPPORTED`, and
+`ESP_ERR_INVALID_CRC`. The game did not start, so this is not keyboard or
+save-restoration verification. A USB power cycle is pending; leave the card
+untouched and see [SD initialization after reset](build.md#troubleshooting).
+Local logs are under `captures/keyboard-device-b3ee-20261124/`.
+
+The app-only command bypasses the merged-image flash tool's manifest checks.
+Do not flash a merged image when preserving saves: it includes LittleFS.
+The `b3ee13c` candidate's runtime UART is 230400 baud; flashing baud is separate.
 
 Plan:
 
-1. Enable `eob_touch_keyboard=true` (see [Activation](#activation)).
+1. Verify the default touch controls are enabled, or set `eob_touch_keyboard=true` (see [Activation](#activation)).
 2. Start a new party and open character naming. Capture a framebuffer screenshot. Check that the panel, echo field and keys look native and that CANCEL is hidden.
 3. Drive input with serial injection:
    - Interleave `text` / `key` with touch and confirm no characters are lost or duplicated, including a field tap followed by typing.
    - `tap` / `drag` for touch, in Sunton screen coordinates. #7 maps the 320×200 game to 768×480 with 16 px side borders; the mapping code is host-tested but this keyboard is **unverified** on the device.
-   - Check DEL repeat with `python -m tools.host_device press --port "$PORT" --baud 115200 --hold-ms 1000 717 372` (Sunton panel coordinates).
+   - Check DEL repeat with `python -m tools.host_device press --port "$PORT" --baud 230400 --hold-ms 1000 717 372` (Sunton panel coordinates).
 4. Confirm the native field shows the final name after DONE. Compare the restored screen with the corresponding stock result, allowing for cursor blink phase.
 5. Copy protection: confirm the item picture (around game x 116, y 29) is fully visible above the panel, and a correct answer is accepted. CANCEL should behave like stock Escape. If this prompt cannot be reached, mark it unverified.
-6. Save menu: save a full 19-character name, confirm CANCEL leaves the slot unchanged, and enter an empty name to check that the keyboard reappears cleanly.
+6. Save menu: use an empty slot to save a full 19-character name without overwriting existing saves, confirm CANCEL leaves a slot unchanged, and enter an empty name to check that the keyboard reappears cleanly.
 7. Glyph check: on both pages, verify every label is legible in `_menuFont` with at least 2 px margin, and every symbol is legible in the caller's character-name, copy-protection and save-name fonts. Check EOB1 and EOB2 when available; replace or drop bad glyphs and record the result here.
 8. Physical feel (needs a person): type a 10-letter name at a normal pace without mistakes, assess the 31×28 cells, and check overlapping contacts produce no extra key or right-click. Keep this separate from framebuffer evidence.
 9. Keep a prompt open for at least 10 seconds, check for watchdog warnings, and compare the internal and PSRAM `memory:` logs before and during it. Those totals alone do not prove the underlay's location; use allocation-aware diagnostics to establish placement, and report unverified values if unavailable.
@@ -170,7 +189,7 @@ Plan:
 Use the shared capture and decoder rather than a separate converter:
 
 ```sh
-python -m tools.host_device screenshot --port "$PORT" --baud 115200 \
+python -m tools.host_device screenshot --port "$PORT" --baud 230400 \
   --output captures/keyboard.frames
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/keyboard.frames captures/keyboard.png'
