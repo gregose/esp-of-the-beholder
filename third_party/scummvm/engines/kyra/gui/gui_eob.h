@@ -39,6 +39,7 @@ struct EoBRect16 {
 
 class DarkMoonEngine;
 class Screen_EoB;
+struct EoBTouchKeyboardState;
 
 class GUI_EoB : public GUI {
 	friend class EoBCoreEngine;
@@ -197,6 +198,26 @@ private:
 	// FM-Towns / SegaCD specific
 	virtual uint16 checkClickableCharactersSelection();
 	virtual void printClickableCharacters(int page);
+
+	// Downstream (ESP of the Beholder, issue #9): native touch keyboard for
+	// DOS text input, see gui_eob_touchkb.cpp. Callers that need special
+	// keyboard behaviour set _textInputContext right before getTextInput()
+	// and reset it to kTextInputGeneric afterwards.
+	enum TextInputContext {
+		kTextInputGeneric = 0,
+		kTextInputCharacterName
+	};
+
+	bool touchKeyboardWanted() const;
+	bool touchKeyboardBegin(int &x, int &y);
+	void touchKeyboardSetCursor(int pos, int len, int maxLen);
+	void touchKeyboardEnd(const char *dest, int destMaxLen, int pos, int textColor1, int textColor2, int cursorColor, uint8 cursorState, const char *sufx);
+	void touchKeyboardRedraw();
+	void touchKeyboardDrawKey(int index, bool pressed);
+	uint16 touchKeyboardCheckInput();
+
+	EoBTouchKeyboardState *_touchKb;
+	TextInputContext _textInputContext;
 };
 
 } // End of namespace Kyra

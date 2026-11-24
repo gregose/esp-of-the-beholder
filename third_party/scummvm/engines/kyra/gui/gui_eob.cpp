@@ -23,6 +23,7 @@
 
 #include "kyra/engine/eobcommon.h"
 #include "kyra/gui/gui_eob.h"
+#include "kyra/gui/eob_touch_keyboard_input.h"
 #include "kyra/script/script_eob.h"
 #include "kyra/text/text_rpg.h"
 #include "kyra/engine/timer.h"
@@ -1865,6 +1866,8 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 
 	_charSelectRedraw = false;
 	_clickableCharactersPage = 0;
+	_touchKb = nullptr;
+	_textInputContext = kTextInputGeneric;
 
 	if (_vm->gameFlags().platform == Common::kPlatformAmiga)
 		_highLightColorTable = _highlightColorTableAmiga;
@@ -3187,6 +3190,9 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 	if (len >= destMaxLen)
 		pos--;
 
+	// Downstream (#9): with the touch keyboard up, x/y now address its echo field.
+	touchKeyboardBegin(x, y);
+
 	_screen->copyRegion((x - 1) << 3, y, 0, 200 - _textInputHeight, (destMaxLen + 2) << 3, _textInputHeight, 0, 2, Screen::CR_NO_P_CHECK);
 	if (_vm->gameFlags().platform == Common::kPlatformFMTowns)
 		_screen->copyRegion(0, 0, 160, 0, 160, 128, 2, 2, Screen::CR_NO_P_CHECK);
@@ -3205,6 +3211,7 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 	do {
 		in = 0;
 		_keyPressed.reset();
+		touchKeyboardSetCursor(pos, len, destMaxLen);
 
 		while (!in && !_vm->shouldQuit()) {
 			if (next <= _vm->_system->getMillis()) {
@@ -3231,25 +3238,30 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 			_vm->updateInput();
 			in = checkClickableCharactersSelection();
 
-			for (Common::List<KyraEngine_v1::Event>::const_iterator evt = _vm->_eventList.begin(); evt != _vm->_eventList.end(); ++evt) {
-				if (evt->event.type == Common::EVENT_KEYDOWN) {
-					_keyPressed = evt->event.kbd;
-					in = _keyPressed.ascii;
+			if (_touchKb) {
+				if (!_vm->_eventList.empty())
+					EoBTouchKeyboard::consumeFrontKeyDown(_vm->_eventList.front().event, _keyPressed, in);
+			} else {
+				for (Common::List<KyraEngine_v1::Event>::const_iterator evt = _vm->_eventList.begin(); evt != _vm->_eventList.end(); ++evt) {
+					if (evt->event.type == Common::EVENT_KEYDOWN) {
+						_keyPressed = evt->event.kbd;
+						in = _keyPressed.ascii;
 
-					if (_vm->_flags.platform == Common::kPlatformFMTowns && _keyPressed.ascii > 31 && _keyPressed.ascii < 123) {
-						Common::String s;
-						s.insertChar(in & 0xff, 0);
-						s = _vm->makeTwoByteString(s);
-						if (s.empty()) {
-							in = 0;
-						} else {
-							_csjis[0] = s[0];
-							_csjis[1] = s[1];
-							_csjis[2] = 0;
-							in = 0x89;
+						if (_vm->_flags.platform == Common::kPlatformFMTowns && _keyPressed.ascii > 31 && _keyPressed.ascii < 123) {
+							Common::String s;
+							s.insertChar(in & 0xff, 0);
+							s = _vm->makeTwoByteString(s);
+							if (s.empty()) {
+								in = 0;
+							} else {
+								_csjis[0] = s[0];
+								_csjis[1] = s[1];
+								_csjis[2] = 0;
+								in = 0x89;
+							}
 						}
+						break;
 					}
-					break;
 				}
 			}
 			_vm->removeInputTop();
@@ -3374,6 +3386,9 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 
 	} while (_keyPressed.keycode != Common::KEYCODE_RETURN && _keyPressed.keycode != Common::KEYCODE_ESCAPE && !_vm->shouldQuit());
 
+	if (_touchKb)
+		touchKeyboardEnd(dest, destMaxLen, pos, textColor1, textColor2, cursorColor, cursorState, sufx);
+
 	delete[] segaCharBuf;
 
 	lolKeymap->setEnabled(true);
@@ -3382,6 +3397,9 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 }
 
 uint16 GUI_EoB::checkClickableCharactersSelection() {
+	if (_touchKb)
+		return touchKeyboardCheckInput();
+
 	if (_vm->_flags.platform != Common::kPlatformFMTowns)
 		return 0;
 
@@ -3470,6 +3488,11 @@ uint16 GUI_EoB::checkClickableCharactersSelection() {
 }
 
 void GUI_EoB::printClickableCharacters(int page) {
+	if (_touchKb) {
+		touchKeyboardRedraw();
+		return;
+	}
+
 	if (_vm->_flags.platform != Common::kPlatformFMTowns)
 		return;
 

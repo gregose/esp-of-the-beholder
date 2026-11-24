@@ -83,3 +83,10 @@ there.
 The recogniser lives in `main/touch_gesture.c`; `tests/test_touch_gesture.py`
 exercises the production C state machine without hardware. Game-level touch rules (tap, long-press, held
 arrows) live in the engine; see [touch controls](touch-controls.md).
+
+During an engine-drawn text-entry prompt (#9), the physical path keeps these
+first-contact semantics. Entering or leaving the prompt releases a press that is
+still held and ignores contacts until all fingers lift. The injected TOUCH and
+MOUSE streams bypass this physical state machine and cannot verify
+multi-contact ownership. KEY and TEXT remain available.
+See [touch keyboard](touch-keyboard.md#backend-touch-mode).

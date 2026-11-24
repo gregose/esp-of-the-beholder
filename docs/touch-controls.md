@@ -68,7 +68,9 @@ where it lives:
 - **Hidden pointer:** a 1×1 cursor whose only pixel is the key colour. The backend stores nothing for a fully transparent cursor.
 - **No two-finger right click** (Greg, 2026-11-24). The right-click audit found no touch-mode action that needs it, so the chord recogniser and its `TOUCH_CHORD_MS` wait are gone. The first finger sends left down on contact, with no wait. It is authoritative: extra contacts are ignored, and after it lifts nothing new starts until every finger is up. Right click remains available from a real mouse on desktop and from `0x23 MOUSE` injection.
 - **Hardware-agnostic:** engine touch logic uses 320×200 game pixels. The backend derives scale, letterbox and clamping from the panel and game sizes (`panel_fit_rect`, `panel_map_point`). The 2.4× and millimetre figures in §4.2 describe the Sunton only.
-- **Not in v1:** the text-entry mode for the on-screen keyboard (#9). Its session adds that mode to `touch_gesture.c` later.
+- **Text entry:** #9 keeps this gesture and adds a release-and-drain on
+  text-entry begin/end in `touch_gesture.c`; see [touch-keyboard.md](touch-keyboard.md#backend-touch-mode).
+  Device verification of that mode is pending.
 
 **Debug output.** The engine's `Touch` debug channel (`--debugflags=Touch`, on by default in the device argv) logs one line per decision:
 - `eob-touch: hand char=N slot=top|bottom tap -> use`, `long-press -> pickup`, `held -> place`, `cancel -> none`

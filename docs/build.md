@@ -12,6 +12,10 @@ For limited local detection troubleshooting, Greg may place a GOG copy under `lo
 
 The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) is the roadmap; its linked issues carry priorities, scope and done-when criteria. File one issue per change with the problem, scope and acceptance criteria; apply relevant existing labels such as `documentation`, `sunton`, `audio`, `input`, `testing` or `tooling`. Reference the issue in the branch, commits and PR; use `Closes #N` in the PR when its merge should close the completed issue. Greg reviews and merges PRs. Record tested revision and image hash, commands, logs, screenshots and unverified behavior in the PR and this guide; keep the issue focused on scope, acceptance criteria, and links to the work. Never publish user game files or raw captures containing sensitive data.
 
+## Feature guides
+
+- [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
+
 ## 1. Prepare an isolated SBX
 
 Use your session's worktree, never the primary checkout. Keep Git operations on the host. SBX is the `sbx` CLI connected to its own local `sandboxd` daemon; it is not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. Never invoke those alternatives. If SBX fails, stop and report instead of switching runtimes. Check `sbx daemon status`; if stopped, start it with `sbx daemon start`. Ask Greg before widening SBX network policy.

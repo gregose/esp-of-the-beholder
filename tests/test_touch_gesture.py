@@ -23,7 +23,8 @@ class Mouse(ctypes.Structure):
 
 class Gesture(ctypes.Structure):
     _fields_ = [("phase", ctypes.c_uint8), ("primary_id", ctypes.c_uint8),
-                ("last_x", ctypes.c_uint16), ("last_y", ctypes.c_uint16)]
+                ("last_x", ctypes.c_uint16), ("last_y", ctypes.c_uint16),
+                ("mode", ctypes.c_uint32)]
 
 
 class TouchGestureTests(unittest.TestCase):
@@ -40,13 +41,15 @@ class TouchGestureTests(unittest.TestCase):
             ctypes.POINTER(Mouse),
         ]
         cls.lib.touch_gesture_update.restype = ctypes.c_size_t
+        cls.lib.touch_gesture_set_text_entry.argtypes = [ctypes.c_bool]
 
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
 
     def setUp(self):
-        self.state = Gesture()
+        self.lib.touch_gesture_set_text_entry(False)
+        self.state = Gesture(mode=self.lib.touch_gesture_mode())
 
     def update(self, *contacts):
         output = Mouse()
@@ -78,6 +81,52 @@ class TouchGestureTests(unittest.TestCase):
         self.assertEqual(self.update((3, 410, 410), (9, 20, 30)), [])
         self.assertEqual(self.update(), [])
         self.assertEqual(self.update((9, 20, 30)), [(DOWN, LEFT, 20, 30)])
+
+    def test_text_entry_overlap_keeps_primary_and_drains_secondary(self):
+        self.lib.touch_gesture_set_text_entry(True)
+        self.assertEqual(self.update((7, 100, 200)), [(DOWN, LEFT, 100, 200)])
+        self.assertEqual(self.update((3, 400, 400), (7, 101, 201)), [(MOVE, LEFT, 101, 201)])
+        self.assertEqual(self.update((3, 410, 410)), [(UP, LEFT, 101, 201)])
+        self.assertEqual(self.update((3, 420, 420), (1, 300, 300)), [])
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.update((9, 650, 200)), [(DOWN, LEFT, 650, 200)])
+        self.assertEqual(self.update(), [(UP, LEFT, 650, 200)])
+
+    def test_entering_text_entry_releases_held_game_press_and_drains(self):
+        self.assertEqual(self.update((7, 100, 200)), [(DOWN, LEFT, 100, 200)])
+        self.lib.touch_gesture_set_text_entry(True)
+        self.assertEqual(self.update((7, 105, 205), (3, 400, 400)), [(UP, LEFT, 105, 205)])
+        self.assertEqual(self.update((3, 400, 400)), [])
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.update((8, 200, 300)), [(DOWN, LEFT, 200, 300)])
+
+    def test_leaving_text_entry_releases_key_press_and_drains(self):
+        self.lib.touch_gesture_set_text_entry(True)
+        self.assertEqual(self.update((7, 100, 200)), [(DOWN, LEFT, 100, 200)])
+        self.lib.touch_gesture_set_text_entry(False)
+        self.assertEqual(self.update((7, 102, 203)), [(UP, LEFT, 102, 203)])
+        self.assertEqual(self.update((7, 110, 210)), [])
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.update((9, 200, 100)), [(DOWN, LEFT, 200, 100)])
+
+    def test_unobserved_mode_round_trip_still_releases_old_press(self):
+        self.lib.touch_gesture_set_text_entry(True)
+        self.assertEqual(self.update((7, 100, 200)), [(DOWN, LEFT, 100, 200)])
+        self.lib.touch_gesture_set_text_entry(False)
+        self.lib.touch_gesture_set_text_entry(True)
+        self.assertEqual(self.update((7, 101, 201)), [(UP, LEFT, 101, 201)])
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.update((8, 200, 300)), [(DOWN, LEFT, 200, 300)])
+
+    def test_mode_change_while_idle_or_draining_emits_nothing(self):
+        self.update((7, 100, 200))
+        self.assertEqual(self.update((3, 400, 400)), [(UP, LEFT, 100, 200)])
+        self.lib.touch_gesture_set_text_entry(True)
+        self.assertEqual(self.update((3, 400, 400)), [])
+        self.assertEqual(self.update(), [])
+        self.lib.touch_gesture_set_text_entry(False)
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.update((4, 1, 2)), [(DOWN, LEFT, 1, 2)])
 
 
 if __name__ == "__main__":

@@ -48,3 +48,47 @@ reports `kFeatureTouchscreen`.
 The import, the first three changes and each touch feature are separate `scummvm:` commits. The
 out-of-source build adjustment is a separate integration change. Update this
 record whenever a downstream vendor change is added or revised.
+
+## 2026-11-24
+
+Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
+
+- `third_party/scummvm/common/touch_keyboard.{h,cpp}`,
+  `third_party/scummvm/common/text_entry.{h,cpp}`,
+  `third_party/scummvm/common/module.mk`: add an engine-independent touch
+  keyboard core and a `TextEntryScope` begin/end signal for backends.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_layout.h`,
+  `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: add the EOB key layout,
+  hook input arbitration and CxxTest host tests.
+- `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/module.mk`: draw the keyboard with EOB's
+  own GUI during DOS `getTextInput()`, redirecting the field into the panel
+  and restoring the screen on exit; gated by `eob_touch_keyboard` or
+  touchscreen plus `eob_touch_controls`.
+- `third_party/scummvm/engines/kyra/engine/chargen.cpp`: mark the character
+  name prompt so the keyboard hides CANCEL there.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: while the keyboard is
+  active, consume key events in queue order and finish ASCII-zero editing keys
+  before later keys. This avoids duplicate or lost serial/physical input
+  alongside touch; the inactive path is unchanged.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: cancel a pending
+  field-tap caret movement when physical or serial input types a character,
+  so the stale tap cannot move the caret after the new input.
+- `third_party/scummvm/common/touch_keyboard.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: retain a field-tap
+  target while earlier edits are queued, even if the current cursor is
+  already at that target.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: defer a committed
+  touch key only for the KEYDOWN at the front of the event list, not for any
+  queued KEYDOWN, so touch and serial/physical characters keep arrival order.
+  Found on the Sunton: touch `GREG` + serial `OR` produced `GORREYGP`.
+
+Each group is a separate `scummvm:` commit.
