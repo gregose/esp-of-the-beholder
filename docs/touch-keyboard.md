@@ -2,7 +2,7 @@
 
 An on-screen keyboard for DOS Eye of the Beholder text prompts: character names, the copy-protection word, and save names. It is drawn with EOB's own GUI routines, fonts and palette, so it looks native to the game. The design spec (v2) and mockups are on [#9](https://github.com/gregose/esp-of-the-beholder/issues/9#issuecomment-7136927533).
 
-Status: the engine core, EOB renderer, caller handling and backend text-entry touch mode are implemented and host-tested on top of #7. The integrated keyboard has not been verified on a device; see [Unverified](#unverified).
+Status: the engine core, EOB renderer, caller handling and backend text-entry touch mode are implemented and host-tested on top of #7. Character naming was verified on the Sunton over serial on `1b049d8`; an input-ordering fix found there (`8065bd0`) is host-tested only. See [Device results](#device-results-1b049d8) and [Unverified](#unverified).
 
 ## Architecture
 
@@ -140,7 +140,7 @@ including the app-only flashed `b3ee13c544d` in
 `captures/keyboard-candidate-b3ee13c5-20261124/`, predate #7's gesture change
 and are superseded.
 
-### Device verification (blocked)
+### Device verification
 
 Device steps need the board, which one session owns at a time. Discover and
 confirm the CH340 port, use app-only flashing so LittleFS saves are kept, and
@@ -172,8 +172,7 @@ verified the app-only write. The app's SHA-256 is
 the erase range again ended at `0x451fff`. Two bounded reset boots reported
 `ESP_ERR_INVALID_STATE` and `ESP_ERR_INVALID_ARG` while mounting the SD
 read-only, and ScummVM did not start. No saves were written. A USB power cycle
-and renewed device handoff are pending; leave the card untouched and see
-[SD initialization after reset](build.md#troubleshooting). The app, ELF,
+fixed this; see [SD initialization after reset](build.md#troubleshooting). The app, ELF,
 manifest, partition read and logs are under
 `captures/keyboard-main-1b049d8-20261124/`.
 
@@ -199,6 +198,45 @@ Plan:
 8. Physical feel (needs a person): type a 10-letter name at a normal pace without mistakes, assess the 31×28 cells, and check overlapping contacts produce no extra key or right-click. Keep this separate from framebuffer evidence.
 9. Keep a prompt open for at least 10 seconds, check for watchdog warnings, and compare the internal and PSRAM `memory:` logs before and during it. Those totals alone do not prove the underlay's location; use allocation-aware diagnostics to establish placement, and report unverified values if unavailable.
 
+### Device results (`1b049d8`)
+
+On 2026-11-24, after a USB power cycle, the installed `1b049d8` app booted
+with the SD mounted read-only. Testing used serial-injected touch and keys
+only: no flash, reset or save write. Answering **No** to ScummVM's
+`EOBDATA.SAV` import prompt writes the `importOrigSaves` config flag, not a
+save. Evidence (`s00`–`s17` PNGs and frames, monitor logs) is under
+`captures/keyboard-run-1b049d8-20261124/`.
+
+| Check | Result |
+|---|---|
+| Character naming panel, EOB palette and fonts, CANCEL hidden | Pass (`s08`) |
+| Touch `GREG`, serial `TEXT OR`, touch `P`, serial `KEY Y` | No loss or duplication, but **wrong order**: `GORREYGP` (`s09`); fixed in `8065bd0`, see below |
+| DEL hold 1000 ms | Repeated, 5 deletions (`s10`) |
+| Field tap then touch key | Inserted at the tapped caret: `GAOR` (`s11`) |
+| 123/ABC paging, digits and symbols | Legible; typed `GA1-OR` (`s12`, `s13`) |
+| DONE | Native name strip shows `GA1-OR`; screen restored (`s14`) |
+| Serial-only `TEXT SERIAL` + Enter | Committed `SERIAL` (`s16`, `s17`) |
+| Prompt open 25 s | No watchdog warnings |
+| Memory | PSRAM free 2,412,124 open vs 2,458,152 closed (46,028 B, ≈ the 44,800 B underlay); internal free 122,431 in both, so the underlay is in PSRAM |
+
+The ordering bug: a KEYDOWN anywhere in the event list deferred touch actions
+that had been committed earlier, so later serial keys overtook them. Now only
+the front KEYDOWN, which the stock loop consumes in the same pass, defers
+touch actions. Host tests cover the reported sequence; the fixed build
+`8065bd039e75dfa6be392f2a566742ff9c8c98b2` (merged image SHA-256
+`da7c832d8d39d57eedb938b3d87a0067823503c22323739c590a33a4692be705`, app
+`daaa22e1b24dee790d912848404668aba51a5b999900bd8d0ed51c22d443a148`) is
+preserved under `captures/keyboard-main-8065bd0-20261124/` but has not been
+flashed.
+
+`W EspGraphics: updateScreen took ~91 ms` appears on every caret blink. It is
+not keyboard-specific: the same warning appears outside text entry, because
+`main/esp-graphics.cpp` rebuilds the full frame on each update.
+
+The save-menu test was not run: in game, ScummVM's autosave (default
+`autosave_period` 300 s) could write slot 999, which the no-save-write gate
+forbids. Run it with `autosave_period=0` or with explicit save-write approval.
+
 Use the shared capture and decoder rather than a separate converter:
 
 ```sh
@@ -221,5 +259,7 @@ input.
 
 ## Unverified
 
-- Everything on the device: rendering, glyphs, item-picture visibility, touch feel, physical contact ownership, serial coexistence, and actual heap placement.
+- The `8065bd0` ordering fix on hardware (host-tested only).
+- Save-name prompt and its CANCEL (blocked by the autosave risk above), copy protection and the item-picture visibility.
 - EOB2: the layout is shared, but has only been reasoned about, not run.
+- Physical feel, overlapping-contact ownership and physical-panel stability: these need a person.
