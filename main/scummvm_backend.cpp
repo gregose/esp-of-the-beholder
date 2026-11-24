@@ -147,7 +147,10 @@ public:
 	}
 
 	void delayMillis(uint msecs) override {
-		vTaskDelay(pdMS_TO_TICKS(msecs));
+		TickType_t ticks = pdMS_TO_TICKS(msecs);
+		// Sub-tick waits still need to yield to the idle task.
+		if (msecs && !ticks) ticks = 1;
+		vTaskDelay(ticks);
 	}
 
 	void getTimeAndDate(TimeDate &date, bool skipRecord = false) const override {
