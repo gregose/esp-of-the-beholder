@@ -33,7 +33,8 @@ The first set of touch-control improvements for Eye of the Beholder 1 and 2 (DOS
 
 ## Implementation status (v1, 2026-11-24)
 
-Implemented on the #7 branch, stacked on the unmerged #26 subtree migration.
+Implemented on the #7 branch, rebased onto main after the #26 subtree migration
+merged.
 Every engine change is a separate `scummvm:` commit in `third_party/scummvm`.
 Backend, tooling and tests are separate commits. The table maps each section to
 where it lives:
@@ -55,10 +56,10 @@ where it lives:
 - **Name-strip tap** only selects, as a stock left click does. **Face tap** opens the inventory on release.
 - **Arrow areas** are set on the live `Button` in `gui_initButton`, not by patching `_buttonDefs`. The engine draws no arrow highlight from these rectangles (`data0Val1` is 0), so a separate hit rectangle is not needed. This keeps `_buttonDefs` stock and follows a change to `eob_touch_controls` when the button lists are rebuilt.
   - The areas tile x 0–67, y 121–175, inclusive, exactly as in §4.1.
-  - The static button table was checked, with the EOB1 spellbook and Chinese EOB2 adjustments applied: in every button list that includes the arrows (lists 1–6), no other button reaches x 0–67, y 121–175. The nearest are the EOB1 spellbook tabs from x 71. Inventory slot positions are loaded from `kyra.dat` at runtime, so the table check doesn't cover them; on the inventory screen, check that pressing near the arrows still moves the party. SegaCD has a different layout and is excluded.
+  - The static button table was checked, with the EOB1 spellbook and Chinese EOB2 adjustments applied: in every button list that includes the arrows (lists 1–6), no other button reaches x 0–67, y 121–175. The nearest are the EOB1 spellbook tabs from x 71. Inventory slot positions are loaded from `kyra.dat` at runtime; a left-border arrow press also turned the party on the EOB1 inventory screen. SegaCD has a different layout and is excluded.
 - **Repeat** starts when `checkInput` reports an arrow button for a left mouse press (`_gui->_progress == 0`, `_flagsMouseLeft == 1`); keyboard presses never start it. It stops when:
   - the finger is released or leaves the arrow's area;
-  - the arrow drops out of the active button list (camp menu, dialogue, inventory, swap mode and other modal lists);
+  - the arrow drops out of the active button list (camp menu, dialogue, swap mode and other modal lists);
   - the spellbook is open (`_updateFlags`);
   - a step leaves the party on the same block.
   - A repeat fires only after the previous move has been drawn (`!_sceneUpdateRequired`), so nothing queues.
@@ -79,10 +80,13 @@ where it lives:
   - Host tests: `tests/test_eob_touch.py` covers press classification, arrow tiling and repeat timing. `tests/test_touch_gesture.py`, `tests/test_panel_map.py` and `tests/test_host_device.py` cover the backend and tooling.
   - SBX firmware build with the ESP-IDF v6.1.1 toolchain.
   - Vendor audit against the pristine tree.
+  - On Sunton EOB1 using **serial-injected** input, the four available characters' top and bottom hand taps selected the correct slots. A weapon long-press picked it up; taps placed it in the same or another character's hand; moving beyond the tolerance cancelled a hand press. Face taps opened inventory, including with an item held. Name/face long-presses started swaps; taps completed swaps between both populated rows or cancelled on the same character or empty area.
+  - Held movement repeated in a corridor and stopped on release or a wall; a turn repeated at the slower interval. Leaving an arrow, opening the spellbook, and pressing the camp menu's covered arrow area stopped or avoided repeat as appropriate. Enlarged areas above and below the artwork, the left border, the right-border hand and an inventory-screen border arrow responded.
+  - Injected right-button input opened a spellbook and started/completed a name-strip swap. CRC-validated screenshots showed a multicoloured held-weapon cursor and its disappearance on placement; they also showed injected keyboard movement and text. The text was entered into an empty save-name field and cancelled without saving.
 - **Not yet verified:**
-  - Everything in §7.2 on the device, on desktop ScummVM and in a playtest.
-  - Chord gap and tap latency on the GT911.
-- **Desktop SBX harness: pending.** EOB data exists only on Greg's read-only microSD, and no game data may be copied into SBX, the repository or artifacts. A harness therefore needs a data source Greg approves. The device loop in [build.md](build.md#touch-controls-device-loop) is the automated path until then.
+  - Physical GT911 chord timing, latency and gesture feel; sustained combat and walking; physical panel stability. Injected input does not test the physical recogniser.
+  - EOB2, desktop and touch-mode-off regression; the two unoccupied party positions; potion, bow/sling, food and Detect Magic interactions; other cursor colours against desktop; NPC dialogue and overlay border behavior.
+- **Desktop SBX harness: pending.** The pinned sandbox lacks the needed SDL/headless tooling, whose installation requires approval under §7.1. Running the games also needs a data location Greg approves; the microSD stays read-only and game data must not be copied into the repository, firmware, CI or published artifacts. The device loop in [build.md](build.md#touch-controls-device-loop) is the available automated path until then.
 
 ## 1. Where this lives
 
@@ -362,4 +366,3 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 - Attack-all, quick-cast and any other new helpers.
 - The on-screen keyboard (#9).
 - Remaining touch audit after v1 (#10): spell menus, the camp flow, character creation and other modal screens.
-

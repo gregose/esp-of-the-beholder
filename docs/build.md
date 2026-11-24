@@ -298,36 +298,82 @@ Tunable ConfMan keys (compiled-in defaults; device persistence is #11): `eob_tou
 
 ### Touch controls device loop
 
-**Status: tooling in place; not yet run on the device.**
+**Status:** Bounded serial-injected checks ran on the Sunton; physical touch,
+desktop and EOB2 checks remain open. See
+[touch-controls.md](touch-controls.md#implementation-status-v1-2026-11-24)
+for the tested behaviors and gaps.
 
-The firmware starts ScummVM with `--debugflags=Touch`, so every engine touch decision goes to the serial log as `eob-touch: ...`. The messages are listed in [touch-controls.md](touch-controls.md). `press` holds an injected touch for a fixed time, so long-presses and arrow repeat need no human:
+The firmware starts ScummVM with `--debugflags=Touch`, so engine touch
+decisions go to the serial log as `eob-touch: ...`. The messages are listed in
+[touch-controls.md](touch-controls.md). With a party in the dungeon and a weapon
+in the first top hand, for example, set `MANIFEST` to the verified flashed
+firmware's manifest. These actions change the game in memory; do not overwrite
+a save without permission.
 
 ```sh
 python -m tools.host_device press --port "$PORT" --hold-ms 200  --log-output captures/hand-tap.raw   573 43
 python -m tools.host_device press --port "$PORT" --hold-ms 700  --log-output captures/hand-long.raw  573 43
+python -m tools.host_device press --port "$PORT" --hold-ms 200  --log-output captures/hand-place.raw 573 43
 python -m tools.host_device press --port "$PORT" --hold-ms 1600 --log-output captures/forward.raw    98 317
 python -m tools.host_device tap   --port "$PORT" --button right --log-output captures/right.raw 573 43
+python -m tools.host_device screenshot --port "$PORT" --manifest "$MANIFEST" --output captures/touch.frames
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -a "eob-touch:" captures/{hand-tap,hand-long,forward}.raw'
+  'set -eu
+   source "$IDF_PATH/export.sh" >/dev/null 2>&1
+   grep -aq "hand char=0 slot=top tap -> use" captures/hand-tap.raw
+   grep -aq "hand char=0 slot=top long-press -> pickup" captures/hand-long.raw
+   grep -aq "hand char=0 slot=top held -> place" captures/hand-place.raw
+   grep -aq "arrow forward repeat n=1" captures/forward.raw
+   python -m tools.decode_screenshot captures/touch.frames captures/touch.png'
 ```
 
 - **Inputs:** `x y` are panel pixels and `--hold-ms` is 0–10000; the hold is validated before the port opens.
 - **Coordinates:** convert game pixels to panel pixels from the panel fit (`panel_fit_rect`), not fixed constants. On the Sunton that is panel = (16 + 2.4·gx, 2.4·gy). The examples above are the first character's top hand at game (232,18) and the forward arrow at game (34,132). Another board has a different fit.
-- **Outputs:** raw replies and device logs, recorded during the hold and for one second after it. Pair them with `screenshot` captures, decoded in SBX, for visual checks.
+- **Outputs:** raw replies and device logs, recorded during the hold and for one second after it. `MANIFEST` must name the manifest for the independently verified flashed firmware. The shared decoder checks frame ordering and CRC before producing PNG.
 - **Expected:**
   - A 200 ms press logs `tap -> use`; a 700 ms press logs `long-press -> pickup`.
   - A 1600 ms press on forward logs `arrow forward press`, then `repeat n=1` and later repeats while the party can walk, and finally `stop ... released` or `blocked`.
 - **Limits:**
   - Injected `TOUCH` frames bypass the GT911 gesture recogniser and its chord delay, so they test engine timing, not the physical tap path.
-  - Serial-injected holds include UART and queue latency.
+  - The host bounds each blocking log read by the time remaining before release. Serial-injected holds still include UART, scheduling and queue latency; they are not precise physical contact measurements.
   - The one-second tail can miss late lines.
   - The game must already be in the dungeon with a party.
   - Long screenshots lock the framebuffer and delay queued input; don't capture during a timed press.
 - **Human step:** Greg's §7.2 playtest is about feel only. Measuring the physical chord window needs a bounded `monitor` while someone makes two-finger taps; read `sunton-touch: touch chord gap_ms=N` in SBX.
 
+**Device evidence (2026-11-24):** The flashed app came from source revision
+`c117a087cf116b662e5dd1486e80e833aa3d765a`, app SHA-256
+`4665048d9009ab6e5e081560d585572b630aa2a979d1ab15c6af235aaaee28d7`;
+its merged-image manifest records SHA-256
+`c4058efaf55c6c7c8f929fc46eb3ecc9342b6692e9817627423f1bce6db26428`
+and the pre-existing unrelated dirty vendor path
+`third_party/scummvm/dists/win32/ScummVM.iss`. The installed partition table
+matched the build; the verified app-only write erased `0x10000–0x44ffff`,
+below LittleFS at `0xb10000`. The boot mounted SD read-only and LittleFS and
+passed the `kyra.dat` checksum. An existing party was loaded, and the empty
+save-name field was cancelled rather than saved; the original party was
+reloaded afterward.
+
+Logs and images under the ignored local `captures/touch-v1/` record the
+behaviors in the status above. SBX assertions checked decision logs, repeat
+timing and stop reasons, and selected pixel-region changes in 17
+CRC-validated screenshots. A wall stopped forward after one failed repeat, a
+corridor produced five repeats before a wall, back stopped after release,
+and turns repeated at observed intervals of 400 and 410 ms.
+Two incomplete screenshot transfers were rejected and recaptured; byte loss
+is tracked in #28. The tested host press tool preceded the later host-only
+deadline fix: its 250 ms log-read timeout could extend a requested hold; the
+fix is covered by a host test, not a second device run.
+
+Separately, 20-second title-menu captures on the pre-rebase images
+`aef0eeafd3940770db92eb9e7312db67dafceecf` and
+`c5616d13f66506f924810c013c1c8a09c85a823a` recorded four idle-task watchdog
+reports before the sub-tick delay fix and none after. This is a bounded
+comparison, not proof of sustained stability.
+
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. EOB data exists only on Greg's read-only microSD and must not be copied into SBX, the repository or artifacts, so the harness needs a data source Greg approves before it can run the game. Until then, `tests/test_eob_touch.py` covers the pure decision helpers on the host. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim.
 
 ### Troubleshooting
 

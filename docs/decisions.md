@@ -116,7 +116,7 @@ Record decisions that change implementation scope or constraints here. Recommend
 
 ### D-018 — EOB touch mapping in the engine, gestures in the backend
 
-- **Status:** Implemented for #7, stacked on the #26 branch. Host tests and the SBX build pass. Device, desktop and playtest checks are not yet run; see [touch controls](touch-controls.md#implementation-status-v1-2026-11-24).
+- **Status:** Implemented for #7 on top of merged main. Host tests, the SBX build and bounded serial-injected EOB1 device checks pass. Desktop, physical touch and playtest checks remain open; see [touch controls](touch-controls.md#implementation-status-v1-2026-11-24).
 - **Decision:**
   - The backend stays game-agnostic. A tap is a left press and release at the finger. A two-finger chord within `TOUCH_CHORD_MS` (50 ms, not yet measured on the GT911) is a right click. There is no long-press-to-right-click conversion.
   - Touch mode follows `kFeatureTouchscreen`, overridable with `eob_touch_controls`. The EOB engine owns the game rules: tap a hand to use, long-press to pick up, long-press a face or name strip to swap, hold an arrow to repeat, enlarged arrow areas, and no pointer when nothing is held.
@@ -124,4 +124,3 @@ Record decisions that change implementation scope or constraints here. Recommend
 - **Long-press:** polled inside the hand, face and name-strip handler (`updateInput()` every 5 ms, at most `eob_touch_longpress_ms`) rather than through a main-loop state machine. This blocks only during a deliberate press on those targets and keeps the change local. Queued events stay in place. The decision is the pure helper `EoBTouch::classifyPress`, which is unit-tested.
 - **Arrow repeat:** runs from the main loop without blocking. It stops on release, on leaving the area, under a modal button list, or when a step leaves the party on the same block. It never queues moves ahead of drawing.
 - **Hardware-agnostic:** engine touch logic is in 320×200 game pixels. The backend derives scale, letterbox and border clamping from panel and game sizes (`main/panel_map.c`), so a different panel, such as the Waveshare ESP32-P4, needs no change to the game rules.
-
