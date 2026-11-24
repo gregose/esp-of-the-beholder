@@ -53,6 +53,7 @@ class FakeSerialPort:
         self.chunks = list(chunks)
         self.rts_states = []
         self.dtr_states = []
+        self.timeout = 0.25
 
     def __enter__(self):
         return self
@@ -132,6 +133,38 @@ class HostFlashTests(unittest.TestCase):
             command_protocol(args)
         self.assertEqual([c.args for c in send.call_args_list],
                          [(port, OP_TOUCH, touch_payload(a, 40, 330)) for a in (0, 2)])
+
+    def test_press_limits_log_read_to_remaining_hold(self):
+        clock = [0.0]
+
+        class TimeoutPort(FakeSerialPort):
+            def __init__(self):
+                super().__init__()
+                self.timeout = 0.25
+                self.read_timeouts = []
+
+            def read(self, _size):
+                self.read_timeouts.append(self.timeout)
+                clock[0] += self.timeout
+                return b""
+
+        port = TimeoutPort()
+        serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+        sent_at = []
+        with tempfile.TemporaryDirectory() as temporary:
+            args = Namespace(command="press", port="/dev/ttyTEST", baud=115200,
+                             x=40, y=330, hold_ms=400,
+                             log_output=Path(temporary) / "press.raw")
+            with patch("tools.host_device.import_serial", return_value=serial_module), patch(
+                "tools.host_device.send_acknowledged", side_effect=lambda *args: sent_at.append(clock[0])
+            ), patch("tools.host_device.time.monotonic", side_effect=lambda: clock[0]), \
+                    redirect_stdout(io.StringIO()):
+                command_protocol(args)
+
+        self.assertAlmostEqual(sent_at[1] - sent_at[0], 0.4)
+        self.assertAlmostEqual(port.read_timeouts[0], 0.25)
+        self.assertAlmostEqual(port.read_timeouts[1], 0.15)
+        self.assertEqual(port.timeout, 0.25)
 
     def test_press_rejects_out_of_range_hold(self):
         port = FakeSerialPort()

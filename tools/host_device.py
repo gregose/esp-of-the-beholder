@@ -333,7 +333,8 @@ def command_protocol(args) -> None:
         output.parent.mkdir(parents=True, exist_ok=True)
 
     with ExitStack() as stack:
-        port = stack.enter_context(serial.Serial(args.port, args.baud, timeout=0.25))
+        serial_port = stack.enter_context(serial.Serial(args.port, args.baud, timeout=0.25))
+        port = serial_port
         if args.command != "screenshot" and args.log_output:
             log_output = args.log_output.resolve()
             log_output.parent.mkdir(parents=True, exist_ok=True)
@@ -409,9 +410,13 @@ def command_protocol(args) -> None:
         elif args.command == "press":
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x, args.y))
             release_at = time.monotonic() + args.hold_ms / 1000.0
-            while time.monotonic() < release_at:
-                # Drain device logs (recorded with --log-output) while the finger is down.
+            while True:
+                remaining = release_at - time.monotonic()
+                if remaining <= 0:
+                    break
+                serial_port.timeout = min(0.25, remaining)
                 port.read(4096)
+            serial_port.timeout = 0.25
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_UP, args.x, args.y))
         elif args.command == "drag":
             send_acknowledged(port, OP_TOUCH, touch_payload(TOUCH_DOWN, args.x1, args.y1))
