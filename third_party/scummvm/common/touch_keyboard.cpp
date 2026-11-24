@@ -210,7 +210,8 @@ void Core::setCursor(int pos, int len, int maxLen) {
 	_cursorLen = len;
 	_cursorMaxLen = maxLen;
 	_cursorFresh = true;
-	if (_caretTarget >= 0 && CLIP(_caretTarget, 0, caretLimit()) == _cursorPos)
+	// A queued edit can still move a cursor currently at the target.
+	if (_caretTarget >= 0 && _queueCount == 0 && CLIP(_caretTarget, 0, caretLimit()) == _cursorPos)
 		_caretTarget = -1;
 }
 

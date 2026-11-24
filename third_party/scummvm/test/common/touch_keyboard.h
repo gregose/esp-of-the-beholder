@@ -439,6 +439,18 @@ public:
 		TS_ASSERT_EQUALS(pop().type, Common::TouchKeyboard::kActLeft);
 	}
 
+	void test_caret_at_current_position_waits_for_queued_edit() {
+		using namespace TouchKeyboardTest;
+		_core.setCursor(3, 5, 10);
+		tapKey(_core, kE, _now);
+		tap(_core, fieldPoint(3), _now);
+		_core.setCursor(3, 5, 10);
+		TS_ASSERT(_core.hasCursorRequest());
+		TS_ASSERT_EQUALS(pop().type, Common::TouchKeyboard::kActChar);
+		_core.setCursor(4, 6, 10);
+		TS_ASSERT_EQUALS(pop().type, Common::TouchKeyboard::kActLeft);
+	}
+
 	void test_mixed_physical_edit_then_touch_char() {
 		using namespace TouchKeyboardTest;
 		static const Common::KeyCode editKeys[] = { Common::KEYCODE_LEFT, Common::KEYCODE_RIGHT, Common::KEYCODE_BACKSPACE };

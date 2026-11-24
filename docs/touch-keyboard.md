@@ -114,7 +114,7 @@ mounted in SBX. The suites cover:
 - hit regions with no dead pixels, and disabled keys
 - commit, slide and cancel
 - DEL repeat timing, and paging
-- field-tap caret steps and cancellation by touch, physical editing keys or serial text
+- field-tap caret steps behind queued edits and cancellation by touch, physical editing keys or serial text
 - queue overflow
 - mixed physical, serial and touch input through the input-loop model, including queued mouse events and ASCII-zero edits
 - immediate text-mode events, overlapping contact ownership, mode transitions and restored game gestures

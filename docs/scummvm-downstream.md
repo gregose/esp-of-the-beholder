@@ -80,5 +80,9 @@ Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
   `third_party/scummvm/test/common/touch_keyboard.h`: cancel a pending
   field-tap caret movement when physical or serial input types a character,
   so the stale tap cannot move the caret after the new input.
+- `third_party/scummvm/common/touch_keyboard.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: retain a field-tap
+  target while earlier edits are queued, even if the current cursor is
+  already at that target.
 
 Each group is a separate `scummvm:` commit.
