@@ -64,6 +64,8 @@ public:
 
 	void setMouseCursor(int x, int y, const byte *shape) override;
 	void setMouseCursor(int x, int y, const byte *shape, const uint8 *ovl);
+	// non-original: hides the pointer by shape (ESP of the Beholder #7)
+	void setTransparentMouseCursor();
 
 	void loadFileDataToPage(Common::SeekableReadStream *s, int pageNum, uint32 size);
 

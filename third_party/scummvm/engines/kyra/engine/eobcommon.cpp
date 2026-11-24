@@ -650,7 +650,10 @@ Common::Error EoBCoreEngine::go() {
 
 	loadItemsAndDecorationsShapes();
 
-	_screen->setMouseCursor(0, 0, _itemIconShapes[0]);
+	if (_configTouchControls)
+		_screen->setTransparentMouseCursor(); // non-original: touch mode (#7)
+	else
+		_screen->setMouseCursor(0, 0, _itemIconShapes[0]);
 
 	// Import original save game files (especially the "Quick Start Party").
 	// The SegaCD version has a "Default Party" main menu option instead.
@@ -1082,7 +1085,10 @@ void EoBCoreEngine::setHandItem(Item itemIndex) {
 	}
 
 	int mouseOffs = itemIndex ? 8 : 0;
-	_screen->setMouseCursor(mouseOffs, mouseOffs, shp, ovl);
+	if (!itemIndex && _configTouchControls)
+		_screen->setTransparentMouseCursor(); // non-original: touch mode (#7)
+	else
+		_screen->setMouseCursor(mouseOffs, mouseOffs, shp, ovl);
 
 	if (_flags.useHiColorMode) {
 		_screen->setFadeTable(_greyFadingTable);
