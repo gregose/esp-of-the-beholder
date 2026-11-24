@@ -7,10 +7,12 @@ cd "$root_dir"
 
 : "${IDF_PATH:?Source the pinned ESP-IDF export.sh before building}"
 : "${PROJECT_SOURCE_REV:?Pass the host worktree commit as PROJECT_SOURCE_REV}"
+: "${PROJECT_VENDOR_DIRTY_PATHS_JSON:?Pass host-derived ScummVM dirty paths as JSON}"
 if [[ ! "$PROJECT_SOURCE_REV" =~ ^[0-9a-f]{40,64}$ ]]; then
     echo "PROJECT_SOURCE_REV must be a 40- or 64-character lowercase commit hash" >&2
     exit 2
 fi
+python3 -c 'import json,sys; paths=json.loads(sys.argv[1]); assert isinstance(paths,list) and all(isinstance(p,str) for p in paths)' "$PROJECT_VENDOR_DIRTY_PATHS_JSON"
 
 source "$IDF_PATH/export.sh" >/dev/null 2>&1
 idf_version="$(idf.py --version)"
@@ -19,11 +21,12 @@ if [[ "$idf_version" != "ESP-IDF v6.1.1" ]]; then
     exit 2
 fi
 
-scummvm_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["scummvm"]["tag"])' config/toolchain.lock.json)"
-patch_hash="$(python3 tools/scummvm_patches.py --hash-only)"
-SCUMMVM_DIR="${SCUMMVM_DIR:-$HOME/src/scummvm-${scummvm_tag}-${patch_hash}}"
+SCUMMVM_DIR="$root_dir/third_party/scummvm"
+if [[ ! -f "$SCUMMVM_DIR/backends/platform/esp32/components/scummvm/CMakeLists.txt" ]]; then
+    echo "Expected vendored ScummVM source at $SCUMMVM_DIR" >&2
+    exit 2
+fi
 export SCUMMVM_DIR
-bash tools/prepare_scummvm.sh
 
 mkdir -p dist
 rm -f -- dist/esp-of-the-beholder-sunton.bin dist/esp-of-the-beholder-sunton.json
@@ -40,4 +43,5 @@ python tools/write_manifest.py \
     --build-dir build \
     --image dist/esp-of-the-beholder-sunton.bin \
     --source-revision "$PROJECT_SOURCE_REV" \
+    --vendor-dirty-paths-json "$PROJECT_VENDOR_DIRTY_PATHS_JSON" \
     --output dist/esp-of-the-beholder-sunton.json

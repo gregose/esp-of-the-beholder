@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,8 +6,11 @@ from argparse import Namespace
 from unittest.mock import patch
 
 from tools.host_device import command_flash
-from tools.scummvm_patches import patch_manifest
-from tools.write_manifest import flash_offsets, source_tree_sha256
+from tools.write_manifest import (
+    flash_offsets,
+    scummvm_source_tree_sha256,
+    source_tree_sha256,
+)
 
 
 class BuildToolTests(unittest.TestCase):
@@ -35,24 +37,6 @@ class BuildToolTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "user approves"):
             command_flash(args)
 
-    def test_scummvm_patch_manifest_records_each_patch_hash(self):
-        manifest = patch_manifest()
-        self.assertEqual(
-            [entry["file"] for entry in manifest["files"]],
-            [
-                "patches/scummvm/0001-esp32-kyra-build.patch",
-                "patches/scummvm/0002-esp32-recursive-autodetect.patch",
-                "patches/scummvm/0003-kyra-text-input-order.patch",
-            ],
-        )
-        for entry in manifest["files"]:
-            patch_path = Path(__file__).resolve().parents[1] / entry["file"]
-            self.assertEqual(
-                hashlib.sha256(patch_path.read_bytes()).hexdigest(),
-                entry["sha256"],
-            )
-        self.assertEqual(len(manifest["sha256"]), 64)
-
     def test_local_game_files_are_excluded_from_source_tree_hash(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -63,6 +47,28 @@ class BuildToolTests(unittest.TestCase):
                 game_copy.parent.mkdir(parents=True)
                 game_copy.write_bytes(b"inspection-only test data")
                 self.assertEqual(source_tree_sha256(), source_hash)
+
+    def test_vendor_hash_includes_nested_build_files_and_tracks_modes_and_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            vendor = root / "third_party" / "scummvm"
+            nested_build = vendor / "backends" / "platform" / "openpandora" / "build"
+            nested_build.mkdir(parents=True)
+            source = nested_build / "script.sh"
+            source.write_text("#!/bin/sh\n", encoding="utf-8")
+            alias = vendor / "build-script"
+            alias.symlink_to(source.relative_to(vendor))
+            with patch("tools.write_manifest.ROOT", root):
+                initial = scummvm_source_tree_sha256()
+                source.chmod(0o755)
+                self.assertNotEqual(scummvm_source_tree_sha256(), initial)
+                executable = scummvm_source_tree_sha256()
+                source.write_text("#!/bin/sh\necho changed\n", encoding="utf-8")
+                self.assertNotEqual(scummvm_source_tree_sha256(), executable)
+                content_changed = scummvm_source_tree_sha256()
+                alias.unlink()
+                alias.symlink_to("different-target")
+                self.assertNotEqual(scummvm_source_tree_sha256(), content_changed)
 
 
 if __name__ == "__main__":

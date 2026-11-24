@@ -27,7 +27,19 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
   ```
 
 - Replace the example sandbox name with one unique to this worktree. Confirm the SBX mount is this worktree and IDF reports v6.1.1 before continuing. Source `$IDF_PATH/export.sh` inside every SBX execution. Remove only the sandbox you created with `sbx rm "$SBX"` when finished.
-- Keep ESP-IDF at v6.1.1 using the pinned image digest and bundled compiler. Keep ScummVM at `v2026.4.0`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`. Make ScummVM changes only as small static `.patch` files; validate with `git apply --check` and stop on failure. Do not write custom string-replacement patchers.
+- Keep ESP-IDF at v6.1.1 using the pinned image digest and bundled compiler. Keep ScummVM at `v2026.4.0`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`; its full source is vendored at `third_party/scummvm`. Normal builds must not fetch upstream or regenerate/apply patches. Do not write custom string-replacement patchers.
+
+## Changing vendored ScummVM
+
+The following workflow applies to the vendored ScummVM source. See [`docs/scummvm.md`](docs/scummvm.md).
+
+- Edit `third_party/scummvm` directly, without exporting or reapplying patches. Keep changes minimal; prefer backend or hook changes in `main/` where possible.
+- Use separate `scummvm:` commits, one logical change each, with rationale. Separate engine changes from subtree imports/updates and, when possible, from backend changes in `main/`.
+- Record each downstream modification with a date, paths and reason in the downstream modifications record; preserve upstream notices and applicable component terms.
+- Audit committed changes against the pristine upstream tree ID recorded in `config/toolchain.lock.json`, and inspect unstaged and staged vendor edits separately.
+- Only dedicated import/update PRs run `git subtree`; preserve its ancestry and land those PRs with **Create a merge commit**. Greg reviews and merges.
+- On this host, invoke subtree with `env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git subtree ...`; see [`docs/scummvm.md`](docs/scummvm.md) for other macOS hosts and missing dependencies. Do not change global Git settings or install Git silently.
+- Keep builds out of the vendor source, identify dirty vendor inputs in the manifest, and validate in SBX. Do not claim firmware or hardware acceptance from source-tree equivalence alone.
 
 ## Hardware and data
 

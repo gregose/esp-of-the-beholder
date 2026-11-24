@@ -10,4 +10,4 @@ Device captures after automated character creation and dungeon entry:
 
 ![The four-character party in the Eye of the Beholder dungeon](docs/images/eob1-dungeon.png)
 
-Start with the [developer and hardware-test guide](docs/build.md). See the [project brief](BRIEF.md), [engineering context](PLAN.md), [decision log](docs/decisions.md), and [serial protocol](docs/serial-protocol.md) for implementation details. Verified build and device evidence, including known limitations, is recorded in the guide.
+Start with the [developer and hardware-test guide](docs/build.md). See the [ScummVM source and update workflow](docs/scummvm.md), [downstream modifications record](docs/scummvm-downstream.md), [third-party notices](THIRD_PARTY_NOTICES.md), [project brief](BRIEF.md), [engineering context](PLAN.md), [decision log](docs/decisions.md), and [serial protocol](docs/serial-protocol.md) for implementation details. Verified build and device evidence, including known limitations, is recorded in the guide.
