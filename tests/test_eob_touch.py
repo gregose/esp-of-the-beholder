@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise the EOB touch decision helpers in the vendored engine on the host."""
+
+import ctypes
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HEADER = ROOT / "third_party/scummvm/engines/kyra/engine/eob_touch.h"
+
+SHIM = """
+#include "eob_touch.h"
+using namespace Kyra::EoBTouch;
+extern "C" {
+int classify(unsigned e, int m, bool in, bool rel, unsigned lp, int tol) {
+	return classifyPress(e, m, in, rel, lp, tol);
+}
+int distance(int dx, int dy) { return moveDistance(dx, dy); }
+}
+"""
+
+PENDING, TAP, LONG, CANCEL = range(4)
+
+
+class EoBTouchTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        shim = Path(cls.temp.name) / "shim.cpp"
+        shim.write_text(SHIM)
+        library = Path(cls.temp.name) / "eob_touch.so"
+        subprocess.run([shutil.which("c++") or "c++", "-std=c++11", "-Wall", "-Wextra",
+                        "-Werror", "-shared", "-fPIC", "-I", str(HEADER.parent),
+                        str(shim), "-o", str(library)], check=True)
+        cls.lib = ctypes.CDLL(str(library))
+        cls.lib.classify.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_bool,
+                                     ctypes.c_bool, ctypes.c_uint, ctypes.c_int]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def classify(self, elapsed, moved=0, inside=True, released=False):
+        return self.lib.classify(elapsed, moved, inside, released, 450, 8)
+
+    def test_release_before_threshold_inside_is_tap(self):
+        self.assertEqual(self.classify(100, released=True), TAP)
+        self.assertEqual(self.classify(449, moved=8, released=True), TAP)
+
+    def test_release_outside_slot_does_nothing(self):
+        self.assertEqual(self.classify(100, inside=False, released=True), CANCEL)
+
+    def test_hold_reaches_long_press_at_threshold(self):
+        self.assertEqual(self.classify(449), PENDING)
+        self.assertEqual(self.classify(450), LONG)
+
+    def test_long_press_needs_finger_still_on_slot(self):
+        self.assertEqual(self.classify(450, inside=False), CANCEL)
+
+    def test_moving_past_tolerance_cancels_early(self):
+        self.assertEqual(self.classify(50, moved=9), CANCEL)
+        self.assertEqual(self.classify(100, moved=9, released=True), CANCEL)
+
+    def test_distance_is_chebyshev(self):
+        self.assertEqual(self.lib.distance(-3, 7), 7)
+        self.assertEqual(self.lib.distance(8, -8), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()
