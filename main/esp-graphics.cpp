@@ -32,6 +32,7 @@
 #include "esp-graphics.h"
 #include "memory_diagnostics.h"
 #include "board_sunton.h"
+#include "panel_map.h"
 
 #include "esp_check.h"
 #include "esp_err.h"
@@ -61,6 +62,7 @@ static esp_err_t presentPanelBuffer(const uint16_t *pixels) {
 bool EspGraphicsManager::hasFeature(OSystem::Feature f) const {
 	if (f == OSystem::kFeatureNoQuit) return true;
 	if (f == OSystem::kFeatureCursorPalette) return true;
+	if (f == OSystem::kFeatureTouchscreen) return true;
 	return false;
 }
 
@@ -105,18 +107,12 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	_surf.free();
 	_surf.create(width, height, _format);
 
-	// Compute letterbox / downscale mapping.
 	// Preserve aspect ratio; center on the panel.
-	int dstW = _panelW;
-	int dstH = (int)((int64_t)_panelW * height / width);
-	if (dstH > _panelH) {
-		dstH = _panelH;
-		dstW = (int)((int64_t)_panelH * width / height);
-	}
-	_dstW = dstW;
-	_dstH = dstH;
-	_dstX = (_panelW - _dstW) / 2;
-	_dstY = (_panelH - _dstH) / 2;
+	const panel_rect_t dst = panel_fit_rect(_panelW, _panelH, width, height);
+	_dstX = dst.x;
+	_dstY = dst.y;
+	_dstW = dst.w;
+	_dstH = dst.h;
 
 	// Blank one safe back buffer; the other is released by the frame-complete callback.
 	if (sunton_screen_begin_render(&_panelfb) == ESP_OK) {
@@ -130,13 +126,9 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 }
 
 bool EspGraphicsManager::mapPanelPoint(int panelX, int panelY, int &gameX, int &gameY) const {
-	if (!_width || !_height || panelX < _dstX || panelY < _dstY ||
-	    panelX >= _dstX + _dstW || panelY >= _dstY + _dstH) {
-		return false;
-	}
-	gameX = (panelX - _dstX) * _width / _dstW;
-	gameY = (panelY - _dstY) * _height / _dstH;
-	return true;
+	const panel_rect_t dst = {_dstX, _dstY, _dstW, _dstH};
+	return panel_map_point(&dst, _panelW, _panelH, _width, _height,
+	                       panelX, panelY, &gameX, &gameY);
 }
 
 Graphics::Surface *EspGraphicsManager::lockScreen() {
