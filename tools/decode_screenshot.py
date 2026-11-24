@@ -11,7 +11,7 @@ from .serial_protocol import ProtocolError, decode_capture
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Decode a raw serial screenshot capture to BMP")
+    parser = argparse.ArgumentParser(description="Validate a raw serial screenshot capture and write a BMP or PNG (chosen by the output suffix)")
     parser.add_argument("capture", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
@@ -47,7 +47,7 @@ def main() -> None:
     args.output.with_suffix(args.output.suffix + ".json").write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    print(f"Wrote CRC-validated {width}x{height} BMP: {args.output}")
+    print(f"Wrote CRC-validated {width}x{height} {args.output.suffix[1:].upper()}: {args.output}")
 
 
 if __name__ == "__main__":

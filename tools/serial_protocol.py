@@ -224,28 +224,41 @@ class ScreenshotAssembler:
         return None
 
 
-def screenshot_bmp(width: int, height: int, rgb565: bytes) -> bytes:
+IMAGE_FORMATS = (".bmp", ".png")
+
+
+def _validate_rgb565(width: int, height: int, rgb565: bytes) -> None:
     if not 0 < width <= MAX_WIDTH or not 0 < height <= MAX_HEIGHT:
         raise ProtocolError("invalid bitmap dimensions")
     if len(rgb565) != width * height * 2:
         raise ProtocolError("RGB565 data size does not match dimensions")
 
-    row_size = (width * 3 + 3) & ~3
-    pixel_data = bytearray()
-    for y in range(height - 1, -1, -1):
-        row = rgb565[y * width * 2 : (y + 1) * width * 2]
-        for (pixel,) in struct.iter_unpack("<H", row):
-            red = (pixel >> 11) & 0x1F
-            green = (pixel >> 5) & 0x3F
-            blue = pixel & 0x1F
-            pixel_data.extend(
+
+def _rgb888_rows(width: int, height: int, rgb565: bytes) -> Iterator[bytearray]:
+    """Yield top-down RGB888 rows using the same rounding for every output format."""
+    for y in range(height):
+        row = bytearray()
+        for (pixel,) in struct.iter_unpack("<H", rgb565[y * width * 2 : (y + 1) * width * 2]):
+            row.extend(
                 (
-                    (blue * 255 + 15) // 31,
-                    (green * 255 + 31) // 63,
-                    (red * 255 + 15) // 31,
+                    (((pixel >> 11) & 0x1F) * 255 + 15) // 31,
+                    (((pixel >> 5) & 0x3F) * 255 + 31) // 63,
+                    ((pixel & 0x1F) * 255 + 15) // 31,
                 )
             )
-        pixel_data.extend(b"\0" * (row_size - width * 3))
+        yield row
+
+
+def screenshot_bmp(width: int, height: int, rgb565: bytes) -> bytes:
+    _validate_rgb565(width, height, rgb565)
+    row_size = (width * 3 + 3) & ~3
+    padding = b"\0" * (row_size - width * 3)
+    rows = list(_rgb888_rows(width, height, rgb565))
+    pixel_data = bytearray()
+    for row in reversed(rows):
+        row[0::3], row[2::3] = row[2::3], row[0::3]
+        pixel_data.extend(row)
+        pixel_data.extend(padding)
 
     file_size = 14 + 40 + len(pixel_data)
     file_header = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
@@ -255,11 +268,44 @@ def screenshot_bmp(width: int, height: int, rgb565: bytes) -> bytes:
     return file_header + info_header + pixel_data
 
 
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def screenshot_png(width: int, height: int, rgb565: bytes) -> bytes:
+    """Encode validated RGB565 pixels as an 8-bit RGB PNG using only the standard library."""
+    _validate_rgb565(width, height, rgb565)
+    scanlines = bytearray()
+    for row in _rgb888_rows(width, height, rgb565):
+        scanlines.append(0)
+        scanlines.extend(row)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + _png_chunk(b"IDAT", zlib.compress(bytes(scanlines), 6))
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+def screenshot_image(output_path: Path, width: int, height: int, rgb565: bytes) -> bytes:
+    suffix = output_path.suffix.lower()
+    if suffix == ".png":
+        return screenshot_png(width, height, rgb565)
+    if suffix == ".bmp":
+        return screenshot_bmp(width, height, rgb565)
+    raise ProtocolError(f"unsupported image format {output_path.suffix!r}; use .bmp or .png")
+
+
 def decode_capture(capture_path: Path, output_path: Path) -> tuple[int, int]:
+    """Validate a capture and write only a complete image; format follows the output suffix."""
+    if output_path.suffix.lower() not in IMAGE_FORMATS:
+        raise ProtocolError(f"unsupported image format {output_path.suffix!r}; use .bmp or .png")
     assembler = ScreenshotAssembler()
     for frame in iter_frames(capture_path.read_bytes()):
         pixels = assembler.accept(frame)
         if pixels is not None:
-            output_path.write_bytes(screenshot_bmp(assembler.width, assembler.height, pixels))
+            output_path.write_bytes(
+                screenshot_image(output_path, assembler.width, assembler.height, pixels)
+            )
             return assembler.width, assembler.height
     raise ProtocolError("no complete screenshot found in capture")
