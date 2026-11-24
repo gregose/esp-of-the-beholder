@@ -4,9 +4,11 @@
 #include <string.h>
 
 enum {
-    SCREENSHOT = 0x10, TOUCH = 0x20, KEY = 0x21, TEXT = 0x22,
+    SCREENSHOT = 0x10, COMPRESSED_SCREENSHOT = 0x11,
+    TOUCH = 0x20, KEY = 0x21, TEXT = 0x22,
     ACK = 0x80, ERROR = 0x81, BEGIN = 0x90, CHUNK = 0x91, END = 0x92,
     INVALID = 1, NOT_READY = 2, UNSUPPORTED = 3,
+    PIXEL_RGB565 = 1, PIXEL_ZLIB_RGB565 = 2,
 };
 
 static void put16(uint8_t *p, uint16_t value)
@@ -73,7 +75,7 @@ static bool valid_utf8(const uint8_t *p, size_t length)
     return true;
 }
 
-static bool screenshot(protocol_endpoint_t *endpoint, uint16_t sequence)
+static bool screenshot(protocol_endpoint_t *endpoint, uint16_t sequence, bool allow_compression)
 {
     protocol_screen_t screen = {0};
     if (!endpoint->acquire_screen || !endpoint->release_screen ||
@@ -88,23 +90,37 @@ static bool screenshot(protocol_endpoint_t *endpoint, uint16_t sequence)
     }
     uint32_t total = (uint32_t)screen.width * screen.height * 2;
     uint32_t checksum = protocol_crc32(screen.pixels, total);
+    const uint8_t *pixels = screen.pixels;
+    uint32_t transfer_total = total;
+    uint8_t pixel_format = PIXEL_RGB565;
+    if (allow_compression && endpoint->compress_screen) {
+        const uint8_t *compressed = NULL;
+        size_t compressed_length = 0;
+        if (endpoint->compress_screen(endpoint->context, screen.pixels, total,
+                                      &compressed, &compressed_length) &&
+            compressed && compressed_length > 0 && compressed_length < total) {
+            pixels = compressed;
+            transfer_total = compressed_length;
+            pixel_format = PIXEL_ZLIB_RGB565;
+        }
+    }
     uint8_t ack = 0;
     put16(endpoint->payload, screen.width);
     put16(endpoint->payload + 2, screen.height);
-    endpoint->payload[4] = 1;
-    put32(endpoint->payload + 5, total);
+    endpoint->payload[4] = pixel_format;
+    put32(endpoint->payload + 5, transfer_total);
     put32(endpoint->payload + 9, checksum);
     if (!send_frame(endpoint, ACK, sequence, &ack, 1) ||
         !send_frame(endpoint, BEGIN, sequence, endpoint->payload, 13)) {
         goto release;
     }
-    for (uint32_t offset = 0; offset < total;) {
-        size_t length = total - offset;
+    for (uint32_t offset = 0; offset < transfer_total;) {
+        size_t length = transfer_total - offset;
         if (length > PROTOCOL_MAX_PAYLOAD - 4) {
             length = PROTOCOL_MAX_PAYLOAD - 4;
         }
         put32(endpoint->payload, offset);
-        memcpy(endpoint->payload + 4, screen.pixels + offset, length);
+        memcpy(endpoint->payload + 4, pixels + offset, length);
         if (!send_frame(endpoint, CHUNK, sequence, endpoint->payload, length + 4)) {
             goto release;
         }
@@ -121,7 +137,12 @@ bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *fram
     const uint8_t *p = frame->payload;
     size_t n = frame->length;
     if (frame->opcode == SCREENSHOT) {
-        return n ? error(endpoint, frame->sequence, INVALID) : screenshot(endpoint, frame->sequence);
+        return n ? error(endpoint, frame->sequence, INVALID) :
+               screenshot(endpoint, frame->sequence, false);
+    }
+    if (frame->opcode == COMPRESSED_SCREENSHOT) {
+        return n ? error(endpoint, frame->sequence, INVALID) :
+               screenshot(endpoint, frame->sequence, true);
     }
     if (frame->opcode == TOUCH) {
         if (n != 5 || p[0] > 2 || ((unsigned)p[1] | (unsigned)p[2] << 8) >= 800 ||

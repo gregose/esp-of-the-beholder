@@ -3,9 +3,11 @@
 
 #include "driver/gpio.h"
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -20,8 +22,10 @@ static uint32_t pending_completion_count;
 static uint32_t presented_frame_count;
 static uint32_t frame_sync_timeout_count;
 static SemaphoreHandle_t screen_lock;
+static SemaphoreHandle_t snapshot_lock;
 static SemaphoreHandle_t render_lock;
 static SemaphoreHandle_t frame_complete;
+static uint8_t *screen_snapshot;
 static bool swap_pending;
 static bool swap_uncertain;
 static bool frame_sync_warning_logged;
@@ -75,6 +79,10 @@ esp_err_t sunton_display_init(void)
 {
     screen_lock = xSemaphoreCreateMutex();
     if (!screen_lock) {
+        return ESP_ERR_NO_MEM;
+    }
+    snapshot_lock = xSemaphoreCreateMutex();
+    if (!snapshot_lock) {
         return ESP_ERR_NO_MEM;
     }
     render_lock = xSemaphoreCreateMutex();
@@ -138,20 +146,46 @@ esp_err_t sunton_display_init(void)
     return err;
 }
 
-bool sunton_screen_acquire(protocol_screen_t *screen)
+bool sunton_screen_acquire(protocol_screen_t *screen, uint32_t *lock_duration_us)
 {
-    if (!display_ready || xSemaphoreTake(screen_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    if (!screen || !lock_duration_us || !display_ready ||
+        xSemaphoreTake(snapshot_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
         return false;
     }
+    *lock_duration_us = 0;
+    const size_t size = WIDTH * HEIGHT * sizeof(uint16_t);
+    screen_snapshot = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!screen_snapshot) {
+        xSemaphoreGive(snapshot_lock);
+        return false;
+    }
+    if (xSemaphoreTake(screen_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        heap_caps_free(screen_snapshot);
+        screen_snapshot = NULL;
+        xSemaphoreGive(snapshot_lock);
+        return false;
+    }
+    int64_t lock_started = esp_timer_get_time();
     resolve_pending_swap();
-    *screen = (protocol_screen_t){WIDTH, HEIGHT,
-                                  (const uint8_t *)framebuffers[displayed_framebuffer]};
+    if (swap_uncertain) {
+        xSemaphoreGive(screen_lock);
+        heap_caps_free(screen_snapshot);
+        screen_snapshot = NULL;
+        xSemaphoreGive(snapshot_lock);
+        return false;
+    }
+    memcpy(screen_snapshot, framebuffers[displayed_framebuffer], size);
+    xSemaphoreGive(screen_lock);
+    *lock_duration_us = (uint32_t)(esp_timer_get_time() - lock_started);
+    *screen = (protocol_screen_t){WIDTH, HEIGHT, screen_snapshot};
     return true;
 }
 
 void sunton_screen_release(void)
 {
-    xSemaphoreGive(screen_lock);
+    heap_caps_free(screen_snapshot);
+    screen_snapshot = NULL;
+    xSemaphoreGive(snapshot_lock);
 }
 
 esp_err_t sunton_screen_begin_render(uint16_t **pixels)

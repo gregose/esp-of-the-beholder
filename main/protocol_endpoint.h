@@ -17,6 +17,9 @@ typedef struct {
     bool (*input)(void *context, uint8_t opcode, const uint8_t *payload, size_t length);
     /* A successful acquisition stays immutable until release_screen. */
     bool (*acquire_screen)(void *context, protocol_screen_t *screen);
+    /* Return true only when the compressed data is smaller than the source. */
+    bool (*compress_screen)(void *context, const uint8_t *pixels, size_t length,
+                            const uint8_t **compressed, size_t *compressed_length);
     void (*release_screen)(void *context);
     uint8_t output[PROTOCOL_MAX_PAYLOAD + PROTOCOL_FRAME_OVERHEAD];
     uint8_t payload[PROTOCOL_MAX_PAYLOAD];

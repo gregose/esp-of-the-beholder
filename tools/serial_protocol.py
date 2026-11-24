@@ -22,6 +22,7 @@ CHUNK_OFFSET = struct.Struct("<I")
 OP_ACK = 0x80
 OP_ERROR = 0x81
 OP_SCREENSHOT_REQUEST = 0x10
+OP_SCREENSHOT_COMPRESSED_REQUEST = 0x11
 OP_TOUCH = 0x20
 OP_KEY = 0x21
 OP_TEXT = 0x22
@@ -33,6 +34,7 @@ TOUCH_DOWN = 0
 TOUCH_MOVE = 1
 TOUCH_UP = 2
 PIXEL_RGB565_LE = 1
+PIXEL_ZLIB_RGB565_LE = 2
 
 
 class ProtocolError(ValueError):
@@ -126,27 +128,47 @@ def text_payload(text: str) -> bytes:
 
 class ScreenshotAssembler:
     def __init__(self) -> None:
+        self._reset()
+
+    def _reset(self) -> None:
         self.width = 0
         self.height = 0
+        self.pixel_format = 0
+        self.total = 0
         self._expected_crc = 0
         self._pixels = bytearray()
         self._active = False
         self._sequence = None
 
     def accept(self, frame: Frame) -> Optional[bytes]:
+        try:
+            return self._accept(frame)
+        except ProtocolError:
+            self._reset()
+            raise
+
+    def _accept(self, frame: Frame) -> Optional[bytes]:
         if frame.opcode == OP_SCREENSHOT_BEGIN:
             if self._active:
                 raise ProtocolError("screenshot already in progress")
             if len(frame.payload) != SCREENSHOT_BEGIN.size:
                 raise ProtocolError("invalid screenshot header")
-            self.width, self.height, pixel_format, total, self._expected_crc = (
+            self.width, self.height, self.pixel_format, self.total, self._expected_crc = (
                 SCREENSHOT_BEGIN.unpack(frame.payload)
             )
+            image_size = self.width * self.height * 2
             if (
                 not 0 < self.width <= MAX_WIDTH
                 or not 0 < self.height <= MAX_HEIGHT
-                or pixel_format != PIXEL_RGB565_LE
-                or total != self.width * self.height * 2
+                or self.pixel_format not in (PIXEL_RGB565_LE, PIXEL_ZLIB_RGB565_LE)
+                or (
+                    self.pixel_format == PIXEL_RGB565_LE
+                    and self.total != image_size
+                )
+                or (
+                    self.pixel_format == PIXEL_ZLIB_RGB565_LE
+                    and not 0 < self.total < image_size
+                )
             ):
                 raise ProtocolError("unsupported screenshot dimensions or format")
             self._pixels = bytearray()
@@ -163,7 +185,7 @@ class ScreenshotAssembler:
             chunk = frame.payload[CHUNK_OFFSET.size :]
             if offset != len(self._pixels):
                 raise ProtocolError("screenshot chunks must be contiguous and ordered")
-            if len(self._pixels) + len(chunk) > self.width * self.height * 2:
+            if len(self._pixels) + len(chunk) > self.total:
                 raise ProtocolError("screenshot chunk exceeds declared image size")
             self._pixels.extend(chunk)
             return None
@@ -173,11 +195,29 @@ class ScreenshotAssembler:
                 raise ProtocolError("invalid screenshot end")
             if frame.sequence != self._sequence:
                 raise ProtocolError("screenshot end sequence mismatch")
-            if len(self._pixels) != self.width * self.height * 2:
+            if len(self._pixels) != self.total:
                 raise ProtocolError("screenshot is incomplete")
-            if zlib.crc32(self._pixels) & 0xFFFFFFFF != self._expected_crc:
+            if self.pixel_format == PIXEL_ZLIB_RGB565_LE:
+                try:
+                    decoder = zlib.decompressobj()
+                    pixels = decoder.decompress(
+                        self._pixels, self.width * self.height * 2 + 1
+                    )
+                except zlib.error as error:
+                    raise ProtocolError("invalid compressed screenshot") from error
+                expected_size = self.width * self.height * 2
+                if len(pixels) > expected_size or decoder.unconsumed_tail:
+                    raise ProtocolError("compressed screenshot exceeds image size")
+                if not decoder.eof:
+                    raise ProtocolError("compressed screenshot stream is truncated")
+                if decoder.unused_data:
+                    raise ProtocolError("compressed screenshot has trailing data")
+                if len(pixels) != expected_size:
+                    raise ProtocolError("decompressed screenshot size is incorrect")
+            else:
+                pixels = bytes(self._pixels)
+            if zlib.crc32(pixels) & 0xFFFFFFFF != self._expected_crc:
                 raise ProtocolError("screenshot CRC mismatch")
-            pixels = bytes(self._pixels)
             self._active = False
             self._sequence = None
             return pixels

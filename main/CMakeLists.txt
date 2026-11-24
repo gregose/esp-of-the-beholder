@@ -24,6 +24,7 @@ idf_component_register(
         esp_lcd
         esp_psram
         esp_timer
+        espressif__zlib
         fatfs
         sdmmc
         scummvm

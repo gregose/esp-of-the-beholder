@@ -137,6 +137,7 @@ rebuild on an incremental `idf.py build` after vendor edits; use
 `tools/build.sh`, which rebuilds from clean. See [the build guide](build.md).
 
 The subtree app at `a179677` booted EOB1 on the Sunton and responded to
-injected turn and forward inputs. Physical-panel stability and sustained
-gameplay remain unverified; see [the build guide](build.md) for the image
+injected turn and forward inputs before #27 was merged into this branch. The
+combined firmware, physical-panel stability and sustained gameplay remain
+unverified on the device; see [the build guide](build.md) for the image
 identity, preservation checks and evidence limits.

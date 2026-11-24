@@ -6,11 +6,14 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from tools.serial_protocol import (
     MAX_PAYLOAD, ScreenshotAssembler, decode_frame, encode_frame,
     touch_payload, OP_ACK, OP_ERROR, OP_TOUCH, OP_KEY, OP_TEXT, OP_SCREENSHOT_REQUEST,
+    OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_COMPRESSED_REQUEST,
+    PIXEL_RGB565_LE, PIXEL_ZLIB_RGB565_LE,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,12 +56,21 @@ INPUT = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint8,
                          ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t)
 ACQUIRE = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.POINTER(Screen))
 RELEASE = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+COMPRESS = ctypes.CFUNCTYPE(
+    ctypes.c_bool,
+    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8)),
+    ctypes.POINTER(ctypes.c_size_t),
+)
 
 
 class Endpoint(ctypes.Structure):
     _fields_ = [
         ("context", ctypes.c_void_p), ("send", SEND), ("input", INPUT),
-        ("acquire_screen", ACQUIRE), ("release_screen", RELEASE),
+        ("acquire_screen", ACQUIRE), ("compress_screen", COMPRESS),
+        ("release_screen", RELEASE),
         ("output", ctypes.c_uint8 * (MAX_PAYLOAD + 12)),
         ("payload", ctypes.c_uint8 * MAX_PAYLOAD),
     ]
@@ -205,6 +217,70 @@ class DeviceFrameTests(unittest.TestCase):
         endpoint.send = fail
         self.assertFalse(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(request)))
         self.assertEqual(len(releases), 2)
+
+    def test_compressed_request_round_trips_and_raw_request_stays_compatible(self):
+        pixels = b"\0" * 64
+        source = (ctypes.c_uint8 * len(pixels)).from_buffer_copy(pixels)
+        compressed_bytes = zlib.compress(pixels, 1)
+        compressed_source = (ctypes.c_uint8 * len(compressed_bytes)).from_buffer_copy(
+            compressed_bytes
+        )
+        replies, releases = [], []
+        send = SEND(lambda _c, p, n: replies.append(decode_frame(bytes(p[:n]))) or True)
+
+        @ACQUIRE
+        def acquire(_context, screen):
+            screen.contents.width = 16
+            screen.contents.height = 2
+            screen.contents.pixels = source
+            return True
+
+        @COMPRESS
+        def compress(_context, _pixels, _length, output, output_length):
+            output[0] = ctypes.cast(compressed_source, ctypes.POINTER(ctypes.c_uint8))
+            output_length[0] = len(compressed_bytes)
+            return True
+
+        release = RELEASE(lambda _c: releases.append(True))
+        endpoint = Endpoint(
+            send=send,
+            acquire_screen=acquire,
+            compress_screen=compress,
+            release_screen=release,
+        )
+
+        def request(opcode, sequence):
+            frame = Frame(opcode, sequence, 0, None)
+            self.assertTrue(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(frame)))
+            response = replies[:]
+            replies.clear()
+            return response
+
+        response = request(OP_SCREENSHOT_COMPRESSED_REQUEST, 23)
+        begin = response[1]
+        self.assertEqual(begin.opcode, OP_SCREENSHOT_BEGIN)
+        self.assertEqual(begin.payload[4], PIXEL_ZLIB_RGB565_LE)
+        self.assertLess(int.from_bytes(begin.payload[5:9], "little"), len(pixels))
+        assembler = ScreenshotAssembler()
+        result = None
+        for reply in response[1:]:
+            result = assembler.accept(reply)
+        self.assertEqual(result, pixels)
+
+        response = request(OP_SCREENSHOT_REQUEST, 24)
+        self.assertEqual(response[1].payload[4], PIXEL_RGB565_LE)
+        assembler = ScreenshotAssembler()
+        result = None
+        for reply in response[1:]:
+            result = assembler.accept(reply)
+        self.assertEqual(result, pixels)
+        self.assertEqual(len(releases), 2)
+
+        reject_compression = COMPRESS(lambda *_: False)
+        endpoint.compress_screen = reject_compression
+        response = request(OP_SCREENSHOT_COMPRESSED_REQUEST, 25)
+        self.assertEqual(response[1].payload[4], PIXEL_RGB565_LE)
+        self.assertEqual(len(releases), 3)
 
 
 if __name__ == "__main__":
