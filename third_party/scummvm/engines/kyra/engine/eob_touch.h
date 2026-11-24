@@ -59,6 +59,39 @@ inline PressResult classifyPress(unsigned int elapsedMs, int maxMove, bool insid
 	return kPressPending;
 }
 
+enum {
+	kFirstArrowDef = 49,
+	kLastArrowDef = 54
+};
+
+struct Area {
+	int x, y, w, h;
+};
+
+// Enlarged touch areas for the six movement arrows (button defs 49-54 in the
+// DOS/Amiga/PC-98/FM-Towns layouts). Together they tile the compass panel
+// (x 0-67, y 121-175 inclusive) without gaps or overlap, and no other button in the
+// main-view lists reaches into it. The arrow artwork is unchanged.
+inline bool arrowArea(int def, Area &area) {
+	static const Area areas[] = {
+		{ 24, 121, 20, 22 }, // 49 forward
+		{ 24, 144, 20, 31 }, // 50 back
+		{  0, 144, 23, 31 }, // 51 strafe left
+		{ 45, 144, 22, 31 }, // 52 strafe right
+		{  0, 121, 23, 22 }, // 53 turn left
+		{ 45, 121, 22, 22 }  // 54 turn right
+	};
+	if (def < kFirstArrowDef || def > kLastArrowDef)
+		return false;
+	area = areas[def - kFirstArrowDef];
+	return true;
+}
+
+// Inclusive hit test, matching GUI_EoB::processButtonList.
+inline bool areaContains(const Area &area, int x, int y) {
+	return x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
+}
+
 } // End of namespace EoBTouch
 } // End of namespace Kyra
 

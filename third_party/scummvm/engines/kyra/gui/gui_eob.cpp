@@ -904,6 +904,17 @@ void EoBCoreEngine::gui_initButton(int index, int, int, int) {
 	b->keyCode = d->keyCode;
 	b->keyCode2 = d->keyCode2;
 	b->arg = d->arg;
+
+	// Downstream (ESP of the Beholder #7): enlarge the movement arrow hit
+	// areas in touch mode. Only the live button changes; _buttonDefs stays
+	// stock so toggling the setting takes effect on the next list rebuild.
+	EoBTouch::Area area;
+	if (_configTouchControls && _flags.platform != Common::kPlatformSegaCD && EoBTouch::arrowArea(index, area)) {
+		b->x = area.x;
+		b->y = area.y;
+		b->width = area.w;
+		b->height = area.h;
+	}
 }
 
 int EoBCoreEngine::clickedCharPortraitDefault(Button *button) {
