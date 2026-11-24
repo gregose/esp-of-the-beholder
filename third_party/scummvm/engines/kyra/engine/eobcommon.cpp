@@ -145,6 +145,9 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_configEnhancedReload = false;
 	_configNPCPatch = false;
 	_configAutomap = false;
+	_configTouchControls = false;
+	_configTouchLongPressMs = 450;
+	_configTouchMoveTolerance = 8;
 
 	_npcSequenceSub = 0;
 	_moveCounter = 0;
@@ -713,6 +716,10 @@ void EoBCoreEngine::registerDefaultSettings() {
 	if (_flags.gameID == GI_EOB1)
 		ConfMan.registerDefault("npcpatch", false);
 	ConfMan.registerDefault("automap", _flags.platform != Common::kPlatformSegaCD);
+	// non-original: touch controls (ESP of the Beholder #7)
+	ConfMan.registerDefault("eob_touch_controls", g_system->hasFeature(OSystem::kFeatureTouchscreen));
+	ConfMan.registerDefault("eob_touch_longpress_ms", 450);
+	ConfMan.registerDefault("eob_touch_move_tolerance", 8);
 }
 
 void EoBCoreEngine::readSettings() {
@@ -722,6 +729,9 @@ void EoBCoreEngine::readSettings() {
 	_configEnhancedReload = ConfMan.getBool("mreload");
 	_configNPCPatch = (_flags.gameID == GI_EOB1) ? ConfMan.getBool("npcpatch") : false;
 	_configAutomap = ConfMan.getBool("automap");
+	_configTouchControls = ConfMan.getBool("eob_touch_controls");
+	_configTouchLongPressMs = MAX(ConfMan.getInt("eob_touch_longpress_ms"), 1);
+	_configTouchMoveTolerance = MAX(ConfMan.getInt("eob_touch_move_tolerance"), 0);
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
 	_configMusic = (_flags.platform == Common::kPlatformPC98 || _flags.platform == Common::kPlatformSegaCD) ? (ConfMan.getBool("music_mute") ? 0 : 1) : (_configSounds ? 1 : 0);
 
