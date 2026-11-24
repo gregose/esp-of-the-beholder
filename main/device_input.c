@@ -76,8 +76,11 @@ static bool send_bytes(void *context, const uint8_t *bytes, size_t length)
     (void)context;
     xSemaphoreTakeRecursive(serial_lock, portMAX_DELAY);
     int written = uart_write_bytes(UART_NUM_0, bytes, length);
+    esp_err_t tx_result = written == (int)length
+                              ? uart_wait_tx_done(UART_NUM_0, pdMS_TO_TICKS(1000))
+                              : ESP_FAIL;
     xSemaphoreGiveRecursive(serial_lock);
-    return written == (int)length;
+    return written == (int)length && tx_result == ESP_OK;
 }
 
 static bool submit(void *context, uint8_t opcode, const uint8_t *payload, size_t length)
