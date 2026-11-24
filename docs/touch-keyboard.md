@@ -40,15 +40,16 @@ The existing virtual hooks `printClickableCharacters` and `checkClickableCharact
 
 ### Backend touch mode
 
-The `TextEntryScope` callback changes an atomic mode snapshot read by the touch
-task. A generation detects even a begin/end pair between polls. During text
-entry, the first physical contact produces immediate left down, move and up;
-there is no chord window, right-click or gesture hold. Concurrent contacts are
-ignored. When the primary lifts, its up uses its last reported position, and
-other contacts are drained until all have lifted before a new primary is
-accepted. On a mode change, an already-emitted down is balanced with an up and
-any remaining contacts are drained; an uncommitted game-mode press is cancelled.
-Game gestures return after text entry.
+#7's physical gesture already suits the keyboard in every mode: the first
+contact produces immediate left down, move and up at its last reported
+position; other contacts are ignored, and after the primary lifts nothing new
+starts until every finger is up. There is no right click from the panel.
+
+The `TextEntryScope` callback adds one rule through an atomic mode snapshot
+read by the touch task: when text entry begins or ends, a press that is still
+held is released with an up at its last position, and contacts are drained
+until all fingers lift. A press therefore never crosses into or out of the
+keyboard. A generation detects even a begin/end pair between polls.
 
 Serial `0x20 TOUCH` and `0x23 MOUSE` bypass this physical state machine. They
 are useful for deterministic keyboard checks but cannot exercise overlapping
@@ -117,7 +118,7 @@ mounted in SBX. The suites cover:
 - field-tap caret steps behind queued edits and cancellation by touch, physical editing keys or serial text
 - queue overflow
 - mixed physical, serial and touch input through the input-loop model, including queued mouse events and ASCII-zero edits
-- immediate text-mode events, overlapping contact ownership, mode transitions and restored game gestures
+- overlapping contact ownership in text entry, press release and drain on mode transitions, and missed begin/end pairs
 - serial KEY/TEXT acceptance while text-entry mode is active
 
 To compile-check the EOB renderer on the host, configure a second directory (for example `build/host-kyra`) with `--enable-engine=kyra,eob` and run `make`. `tools/build.sh` deletes `build/`, so rerun these after a firmware build.
@@ -204,7 +205,7 @@ input.
 - **Keyboard doesn't appear:** check the platform and language gate and the config switch spelling. `eob_touch_keyboard=false` wins over everything. Look for the underlay allocation warning in the log.
 - **A typed character lands in the wrong place, or twice:** reproduce it in the input-loop model in `test/common/touch_keyboard.h`. The keyboard-active path processes the front event only; the inactive stock path is unchanged.
 - **Garbage under the panel after closing:** the underlay restore uses page 0, with 8-bit DOS pages. Other platforms are gated off.
-- **Right-click or holds fire while typing:** check whether the input was physical or serial. Serial MOUSE can still inject a right click; inspect the `TextEntryScope` callback and physical contact log, and reproduce contact sequences in `tests/test_touch_gesture.py`.
+- **Unexpected right-click or key while typing:** check whether the input was physical or serial. Only serial MOUSE can inject a right click; inspect the `TextEntryScope` callback and physical contact log, and reproduce contact sequences in `tests/test_touch_gesture.py`.
 
 ## Unverified
 
