@@ -2,7 +2,7 @@
 
 An on-screen keyboard for DOS Eye of the Beholder text prompts: character names, the copy-protection word, and save names. It is drawn with EOB's own GUI routines, fonts and palette, so it looks native to the game. The design spec (v2) and mockups are on [#9](https://github.com/gregose/esp-of-the-beholder/issues/9#issuecomment-7136927533).
 
-Status: the engine core, the EOB renderer and the caller handling are implemented and host-tested. The backend text-entry touch mode (spec §2.3) is **not implemented**; it builds on the touch-controls gesture code from #7. Nothing in this document has been verified on a device yet; see [Unverified](#unverified).
+Status: the engine core, EOB renderer, caller handling and backend text-entry touch mode are implemented and host-tested on top of #7. The integrated keyboard has not been verified on a device; see [Unverified](#unverified).
 
 ## Architecture
 
@@ -15,6 +15,9 @@ Status: the engine core, the EOB renderer and the caller handling are implemente
 | EOB renderer | `engines/kyra/gui/gui_eob_touchkb.cpp` + hooks in `gui_eob.{h,cpp}` | Draws the panel, echo field and keys with `drawMenuButtonBox`, `gui_drawBox` and `_menuFont`; redirects the field; restores the screen. |
 | Callers | `engines/kyra/engine/chargen.cpp` | Sets the character-name context, which hides CANCEL. |
 
+The backend listener is in `main/scummvm_backend.cpp`; the physical touch mode
+is in `main/touch_gesture.{h,c}` and is fed by `main/board_touch.c`.
+
 Design rules:
 
 - All geometry is in 320×200 game coordinates; no board-specific sizes appear in code. On the Sunton, the 31×28 touch cells are about 10×9 mm (spec §4); other boards scale differently.
@@ -23,7 +26,7 @@ Design rules:
 
 ### How the renderer hooks `getTextInput`
 
-`GUI_EoB::getTextInput` stays stock except for three one-line hooks:
+`GUI_EoB::getTextInput` has three lifecycle hooks:
 
 1. **Entry** (`touchKeyboardBegin`): when the keyboard is wanted, copy the 320×140 area under the panel (y 60–199) into a 44,800-byte heap buffer, start a `TextEntryScope`, draw the panel and inset echo field, begin the core, and redirect the field to column 2, y 69. Stock code then draws the text, cursor and blink in the echo field, in the caller's font and colours. Screen pages 2, 10 and 12 are not used, because other dialogs own them.
 2. **Top of each outer iteration** (`touchKeyboardSetCursor`): mirror `pos`, `len` and the maximum length into the core, so a field tap moves the caret one Left/Right step per iteration from the actual position.
@@ -33,7 +36,23 @@ The existing virtual hooks `printClickableCharacters` and `checkClickableCharact
 
 - Only the front event of `_eventList` is read, because the stock loop removes exactly one event per pass. Mouse motion is polled while a key is held, because motion never reaches `_eventList`.
 - Only dirty keys are redrawn, and the screen is updated only when something changed.
-- A touch action is emitted only when no KEYDOWN is pending. An ASCII-0 editing key (Backspace, Left, Right) left by the previous scan is finished first.
+- A touch action is emitted only when no KEYDOWN is pending. While the keyboard is active, the loop processes only the front KEYDOWN, and finishes ASCII-0 editing keys immediately. This prevents a key behind a mouse event from being duplicated and prevents a later key from overwriting an edit. The inactive path remains stock.
+
+### Backend touch mode
+
+The `TextEntryScope` callback changes an atomic mode snapshot read by the touch
+task. A generation detects even a begin/end pair between polls. During text
+entry, the first physical contact produces immediate left down, move and up;
+there is no chord window, right-click or gesture hold. Concurrent contacts are
+ignored. When the primary lifts, its up uses its last reported position, and
+other contacts are drained until all have lifted before a new primary is
+accepted. On a mode change, an already-emitted down is balanced with an up and
+any remaining contacts are drained; an uncommitted game-mode press is cancelled.
+Game gestures return after text entry.
+
+Serial `0x20 TOUCH` and `0x23 MOUSE` bypass this physical state machine. They
+are useful for deterministic keyboard checks but cannot exercise overlapping
+contact ownership. Serial `0x21 KEY` and `0x22 TEXT` remain independent.
 
 ### Behaviour
 
@@ -64,7 +83,7 @@ The keyboard is active when **all** of these hold:
 - The game is the DOS version, and the language is not ZH_TWN.
 - Either `eob_touch_keyboard=true` is set, or the backend reports `kFeatureTouchscreen` (#7) and `eob_touch_controls=true`.
 
-`eob_touch_keyboard=false` forces it off. The switches are read like `ConfMan.getBool()`: from the game domain, the application domain or a backend-registered default. Missing or malformed values count as unset instead of calling `error()`. On the device, the ScummVM config file is `/scummvm-data/scummvm.ini` on LittleFS. A backend can also call `ConfMan.registerDefault("eob_touch_keyboard", true)`.
+`eob_touch_keyboard=false` forces it off. #7 defaults `eob_touch_controls` to true when the backend reports a touchscreen. The switches are read like `ConfMan.getBool()`: from the game domain, the application domain or a registered default. Missing or malformed values count as unset instead of calling `error()`. On the device, the ScummVM config file is `/scummvm-data/scummvm.ini` on LittleFS. A backend can also call `ConfMan.registerDefault("eob_touch_keyboard", true)`.
 
 If the 44,800-byte underlay can't be allocated, stock text input is used and a warning is logged.
 
@@ -76,58 +95,99 @@ The core, the arbitration and a model of the stock DOS input loop are covered by
 
 ```sh
 sbx exec -w "$PWD" "$SBX" bash -lc '
+  export PYTHONDONTWRITEBYTECODE=1
   source "$IDF_PATH/export.sh" >/dev/null 2>&1
   mkdir -p build/host-tests && cd build/host-tests
   [ -f config.mk ] || ../../third_party/scummvm/configure --backend=null \
     --disable-all-engines --disable-debug --enable-release-mode
   make -j"$(nproc)" test'
+sbx exec -w "$PWD" "$SBX" bash -lc '
+  source "$IDF_PATH/export.sh" >/dev/null 2>&1
+  python -m unittest tests.test_touch_gesture tests.test_device_frame -v'
 ```
 
-The runner prints `Running cxxtest tests (N tests)...OK!`. The suite covers:
+The environment setting keeps CxxTest's Python bytecode out of the vendored
+tree. The runner prints `Running cxxtest tests (N tests)...OK!`. Configure may
+print a harmless Git-metadata error because the host worktree metadata is not
+mounted in SBX. The suites cover:
 
 - hit regions with no dead pixels, and disabled keys
 - commit, slide and cancel
 - DEL repeat timing, and paging
-- field-tap caret steps and their cancellation
+- field-tap caret steps and cancellation by touch, physical editing keys or serial text
 - queue overflow
-- mixed physical and touch input through the stock-loop model, including a physical Left, Right or Backspace followed by a touch character
+- mixed physical, serial and touch input through the input-loop model, including queued mouse events and ASCII-zero edits
+- immediate text-mode events, overlapping contact ownership, mode transitions and restored game gestures
+- serial KEY/TEXT acceptance while text-entry mode is active
 
 To compile-check the EOB renderer on the host, configure a second directory (for example `build/host-kyra`) with `--enable-engine=kyra,eob` and run `make`. `tools/build.sh` deletes `build/`, so rerun these after a firmware build.
 
 ### Firmware build
 
-Commit first, then run `tools/build.sh` as described in [build.md](build.md) §2. Evidence from 2026-11-24 (revision `d70a3f83733`, the last code commit before the docs commit):
+Commit first, then run `tools/build.sh` as described in [build.md](build.md) §2.
+Evidence from 2026-11-24 for code revision `9a7b73429056f72ea5fbf2421094b6bc177b5858`
+on the #7 dependency:
 
-- The build succeeded with `scummvm.dirty: false` and an empty dirty-path list. The image SHA-256 is `53cf63c6d518bba07ff9d23aba2ad961a65b7277a1395eec6421824a1971e5e1` (15,794,176 bytes), and the ScummVM `source_tree_sha256` is `fb4273c3003552bcd1fcc6562533d45927dac92179aedd91409b46f6c46c99db`.
-- The app is `0x439ef0` bytes, 5,824 bytes more than the #26 baseline `0x438830`. 62% of the app partition is free.
-- The new code adds 44 bytes of static RAM: 12 bytes of `.bss` for the signal and 32 bytes of `.data` for the layout's `Rect` initialisers. The key tables are in flash.
-- While a prompt is open, the 44,800-byte underlay is above `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` (16,384), so it is allocated in PSRAM. About 600 bytes of core state are allocated from internal heap. Both are freed when the prompt closes.
+- The build succeeded with `scummvm.dirty: false` and an empty dirty-path list. The image SHA-256 is `72d337d8fe9b97190c95e187ac11659951bc445eedc3526c66e6bffe22ca6b0a` (15,794,176 bytes), and the ScummVM `source_tree_sha256` is `67a79f5d27eb8d6bdc94cb3a9fb149230853ee56a35a43afc7d36e077ebc9f1c`. Image and source hashes were checked against the manifest.
+- The app is `0x43b7d0` bytes with 62% of the partition free. It is 12,192 bytes more than the #26 baseline `0x438830`; that increase includes both #7 and #9, not the keyboard alone. `idf.py size` reports 173,918 bytes of DIRAM used.
+- The keyboard-related objects contain 12 bytes of `.bss` for the signal, 32 bytes of `.data` for the layout's `Rect` initialisers, and 4 bytes of `.bss` for the backend mode. These object sizes are not an isolated whole-image RAM delta.
+- While a prompt is open, the 44,800-byte underlay is above `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` (16,384), so it is expected to prefer PSRAM. The core state is about 600 bytes of transient heap. Actual allocation locations and runtime heap deltas need device verification; both allocations are freed on exit.
 
 ### Device verification (pending)
 
-Device steps need the board, which one session owns at a time. Use app-only flashing so the LittleFS saves are kept, and treat the microSD as read-only. Plan:
+Device steps need the board, which one session owns at a time. Discover and
+confirm the CH340 port, use app-only flashing so LittleFS saves are kept, and
+treat the microSD as read-only. The app-only binary built above has SHA-256
+`0b705625f6f5f896d79bbcb38d879f13c87a37cc1a46516ce8dfbb9b1c7923bc`
+and was checked against the merged image at offset `0x10000`. With the existing
+matching partition table and a verified `$PORT`, the planned host command is:
+
+```sh
+python -m esptool --chip esp32s3 --port "$PORT" --baud 460800 \
+  write_flash 0x10000 build/esp_of_the_beholder.bin
+```
+
+This app-only procedure is **not yet verified for this candidate**. It bypasses
+the merged-image flash tool's manifest checks: verify the app against the
+intended build and preserve the matching manifest and ELF before flashing.
+Never use the merged image for this check: it includes the LittleFS image.
+
+Plan:
 
 1. Enable `eob_touch_keyboard=true` (see [Activation](#activation)).
 2. Start a new party and open character naming. Capture a framebuffer screenshot. Check that the panel, echo field and keys look native and that CANCEL is hidden.
 3. Drive input with serial injection:
    - `text` / `key` for physical-key coexistence.
-   - `tap` / `drag` for touch, in Sunton screen coordinates. Converting a game point to screen coordinates depends on #7's mapping (about 2.4× with side borders) and is **unverified**.
-   - Check DEL repeat with a long press: `drag` with no movement, or separate down/up injections.
+   - `tap` / `drag` for touch, in Sunton screen coordinates. #7 maps the 320×200 game to 768×480 with 16 px side borders; the mapping code is host-tested but this keyboard is **unverified** on the device.
+   - Check DEL repeat with `python -m tools.host_device press --port "$PORT" --baud 115200 --hold-ms 1000 717 372` (Sunton panel coordinates).
 4. Confirm the native field shows the final name after DONE, and that the screen under the panel is restored.
 5. Copy protection: confirm the item picture (around game x 116, y 29) is fully visible above the panel. CANCEL should behave like stock Escape.
 6. Save menu: name a lower slot, cancel, and enter an empty name to check that the keyboard reappears cleanly.
 7. Glyph check: page through the symbols and confirm every label renders well in `_menuFont` for EOB1 (and EOB2 when available). Replace or drop bad glyphs in the layout table and record the result here.
-8. Physical feel (needs a person): typing speed, mis-hits, and whether the 31×28 cells are large enough. Keep this separate from framebuffer evidence.
+8. Physical feel (needs a person): typing speed, mis-hits, whether the 31×28 cells are large enough, and overlapping contacts producing no extra key or right-click. Keep this separate from framebuffer evidence.
+
+Use the shared capture and decoder rather than a separate converter:
+
+```sh
+python -m tools.host_device screenshot --port "$PORT" --baud 115200 \
+  --output captures/keyboard.frames
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/keyboard.frames captures/keyboard.bmp'
+```
+
+The shared decoder in this revision writes BMP; when the shared PNG extension
+is available, use it directly with a `.png` output path. Captures contain game
+screen content and must not be published without checking it. Do not capture
+during a timed press: screenshot transfer can delay input.
 
 ## Troubleshooting
 
 - **Keyboard doesn't appear:** check the platform and language gate and the config switch spelling. `eob_touch_keyboard=false` wins over everything. Look for the underlay allocation warning in the log.
-- **A typed character lands in the wrong place, or twice:** reproduce it in the stock-loop model in `test/common/touch_keyboard.h` before changing the hooks. Stock has a known quirk where a KEYDOWN behind a mouse event can be scanned twice; only fix it if it is observed, as a separate downstream change.
+- **A typed character lands in the wrong place, or twice:** reproduce it in the input-loop model in `test/common/touch_keyboard.h`. The keyboard-active path processes the front event only; the inactive stock path is unchanged.
 - **Garbage under the panel after closing:** the underlay restore uses page 0, with 8-bit DOS pages. Other platforms are gated off.
-- **Right-click or holds fire while typing:** the backend text-entry mode (§2.3) is not implemented yet.
+- **Right-click or holds fire while typing:** check whether the input was physical or serial. Serial MOUSE can still inject a right click; inspect the `TextEntryScope` callback and physical contact log, and reproduce contact sequences in `tests/test_touch_gesture.py`.
 
 ## Unverified
 
-- Everything on the device: the rendering, the glyph check, the item-picture visibility in copy protection, touch feel, and serial-injected touch coordinates.
-- Backend §2.3: suspending chords and holds during text entry, the primary-contact ownership rule and its overlap test, and keeping serial KEY/TEXT working. Pending #7's `main/touch_gesture.c`.
+- Everything on the device: rendering, glyphs, item-picture visibility, touch feel, physical contact ownership, serial coexistence, and actual heap placement.
 - EOB2: the layout is shared, but has only been reasoned about, not run.

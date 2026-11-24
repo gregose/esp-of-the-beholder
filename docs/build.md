@@ -14,7 +14,7 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 ## Feature guides
 
-- [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, host CxxTest loop in SBX, firmware evidence, device verification plan and unverified items.
+- [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
 
 ## 1. Prepare an isolated SBX
 
