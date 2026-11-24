@@ -87,6 +87,7 @@ class DeviceFrameTests(unittest.TestCase):
                 shutil.which("cc") or "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-shared", "-fPIC", str(ROOT / "main/protocol_frame.c"),
                 str(ROOT / "main/protocol_endpoint.c"), str(ROOT / "main/text_input.c"),
+                str(ROOT / "main/touch_gesture.c"),
                 "-o", str(library),
             ],
             check=True,
@@ -108,6 +109,7 @@ class DeviceFrameTests(unittest.TestCase):
         cls.lib.text_input_next.argtypes = [ctypes.POINTER(TextInput), ctypes.POINTER(ctypes.c_uint16),
                                            ctypes.POINTER(ctypes.c_bool)]
         cls.lib.text_input_next.restype = ctypes.c_bool
+        cls.lib.touch_gesture_set_text_entry.argtypes = [ctypes.c_bool]
 
     @classmethod
     def tearDownClass(cls):
@@ -200,6 +202,25 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertEqual(events, [(65, True), (65, False), (233, True), (233, False),
                                   (13, True), (13, False)])
         self.assertTrue(self.lib.text_input_start(ctypes.byref(state), source, len(data)))
+
+    def test_serial_key_and_text_are_accepted_during_text_entry(self):
+        events, replies = [], []
+        send = SEND(lambda _c, p, n: replies.append(decode_frame(bytes(p[:n]))) or True)
+        accept = INPUT(lambda _c, op, p, n: events.append((op, bytes(p[:n]))) or True)
+        endpoint = Endpoint(send=send, input=accept)
+        self.lib.touch_gesture_set_text_entry(True)
+        try:
+            for opcode, payload in ((OP_KEY, b"\x01\x61\x00"),
+                                    (OP_KEY, b"\x00\x61\x00"),
+                                    (OP_TEXT, b"ABC")):
+                data = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
+                frame = Frame(opcode, 9, len(payload), data)
+                self.assertTrue(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(frame)))
+                self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ACK, b"\0"))
+            self.assertEqual(events, [(OP_KEY, b"\x01\x61\x00"),
+                                      (OP_KEY, b"\x00\x61\x00"), (OP_TEXT, b"ABC")])
+        finally:
+            self.lib.touch_gesture_set_text_entry(False)
 
     def test_endpoint_screenshot_is_chunked_and_releases_on_transport_failure(self):
         pixels = bytes(range(256)) * 10

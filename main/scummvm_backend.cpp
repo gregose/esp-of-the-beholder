@@ -21,6 +21,7 @@
 #include "common/config-manager.h"
 #include "common/fs.h"
 #include "common/system.h"
+#include "common/text_entry.h"
 #include "esp-graphics.h"
 #include "esp-mutex.h"
 #include "esp_heap_caps.h"
@@ -33,11 +34,16 @@
 #include "posixesp-fs-factory.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
+#include "touch_gesture.h"
 
 static const char *TAG = "scummvm";
 static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
 static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
 extern "C" OSystem *OSystem_esp32_create(void);
+
+static void textEntryChanged(bool active, const Common::TextEntryInfo *, void *) {
+	touch_gesture_set_text_entry(active);
+}
 
 class OSystem_esp32 final : public ModularMixerBackend,
                             public ModularGraphicsBackend,
@@ -46,6 +52,11 @@ public:
 	OSystem_esp32() {
 		_fsFactory = new POSIXESPFilesystemFactory();
 		_mousePos = Common::Point(0, 0);
+	}
+
+	~OSystem_esp32() override {
+		Common::setTextEntryCallback(nullptr, nullptr);
+		touch_gesture_set_text_entry(false);
 	}
 
 	void initBackend() override {
@@ -61,6 +72,7 @@ public:
 		_mixerManager->init();
 
 		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
+		Common::setTextEntryCallback(textEntryChanged, nullptr);
 		BaseBackend::initBackend();
 		ESP_LOGI(TAG, "backend ready; free internal=%u psram=%u",
 		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
