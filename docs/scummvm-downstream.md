@@ -84,5 +84,11 @@ Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
   `third_party/scummvm/test/common/touch_keyboard.h`: retain a field-tap
   target while earlier edits are queued, even if the current cursor is
   already at that target.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: defer a committed
+  touch key only for the KEYDOWN at the front of the event list, not for any
+  queued KEYDOWN, so touch and serial/physical characters keep arrival order.
+  Found on the Sunton: touch `GREG` + serial `OR` produced `GORREYGP`.
 
 Each group is a separate `scummvm:` commit.

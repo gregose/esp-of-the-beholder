@@ -79,14 +79,11 @@ public:
 		_keyPressed.reset();
 
 		for (int pass = 0; !in && pass < 8; ++pass) {
-			bool keyDown = false;
+			const bool keyDown = _numEvents && _events[0].type == Common::EVENT_KEYDOWN;
 			bool editKeyDown = false;
 			for (uint i = 0; i < _numEvents; ++i) {
-				if (_events[i].type == Common::EVENT_KEYDOWN) {
-					keyDown = true;
-					if (EoBKb::isEditingInput(_events[i].kbd))
-						editKeyDown = true;
-				}
+				if (_events[i].type == Common::EVENT_KEYDOWN && EoBKb::isEditingInput(_events[i].kbd))
+					editKeyDown = true;
 			}
 			in = EoBKb::arbitrateTouchInput(_core, keyDown, editKeyDown, _keyPressed);
 			if (_numEvents) {
@@ -485,14 +482,32 @@ public:
 		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("XQW"));
 	}
 
-	void test_mouse_event_before_serial_char_does_not_duplicate_it() {
+	// The touch release is ahead of the serial key, so its character comes
+	// first, exactly once (device run: touch GREG + serial OR gave GORREYGP).
+	void test_touch_release_before_serial_char_keeps_order() {
 		using namespace TouchKeyboardTest;
 		StockLoopModel loop(_core, "", 10);
 		loop.pushMouse();
 		loop.pushKey(key(Common::KEYCODE_x, 'X'));
 		tapKey(_core, kQ, _now);
 		loop.run();
-		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("XQ"));
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("QX"));
+	}
+
+	void test_interleaved_touch_and_serial_chars_keep_arrival_order() {
+		using namespace TouchKeyboardTest;
+		StockLoopModel loop(_core, "", 10);
+		// Touch A released, serial O and R queued behind it.
+		tapKey(_core, kA, _now);
+		loop.pushMouse();
+		loop.pushKey(key(Common::KEYCODE_o, 'O'));
+		loop.pushKey(key(Common::KEYCODE_r, 'R'));
+		TS_ASSERT(loop.outerIteration());
+		TS_ASSERT(loop.outerIteration());
+		// Touch S is released after the serial keys.
+		tapKey(_core, kS, _now);
+		loop.run();
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("AORS"));
 	}
 
 	void test_ascii_zero_edit_before_serial_char_is_not_lost() {

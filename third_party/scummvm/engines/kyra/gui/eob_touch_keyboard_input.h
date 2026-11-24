@@ -60,8 +60,10 @@ inline void consumeFrontKeyDown(const Common::Event &event, Common::KeyState &ke
  * Returns the value the hook hands to the stock inner loop and updates the
  * GUI's _keyPressed for it. At most one touch action is emitted per call.
  *
- * keyDownPending:     a KEYDOWN is queued anywhere in the event list; give
- *                     the physical or serial input priority.
+ * frontKeyDown:       the front event is a KEYDOWN, which the stock loop
+ *                     consumes in this pass. Touch actions wait only for
+ *                     that key; KEYDOWNs further back are later input, so
+ *                     deferring for them would reorder earlier touches.
  * editKeyDownPending: a queued KEYDOWN edits text or moves the caret; it
  *                     cancels a pending field-tap caret target.
  * keyPressed:         the GUI's _keyPressed, possibly still holding an
@@ -70,7 +72,7 @@ inline void consumeFrontKeyDown(const Common::Event &event, Common::KeyState &ke
  *                     otherwise keep spinning and a later action would
  *                     overwrite or misapply it).
  */
-inline uint16 arbitrateTouchInput(Common::TouchKeyboard::Core &core, bool keyDownPending, bool editKeyDownPending, Common::KeyState &keyPressed) {
+inline uint16 arbitrateTouchInput(Common::TouchKeyboard::Core &core, bool frontKeyDown, bool editKeyDownPending, Common::KeyState &keyPressed) {
 	using namespace Common::TouchKeyboard;
 
 	if (editKeyDownPending)
@@ -81,7 +83,7 @@ inline uint16 arbitrateTouchInput(Common::TouchKeyboard::Core &core, bool keyDow
 		return 1;
 	}
 
-	if (keyDownPending)
+	if (frontKeyDown)
 		return 0;
 
 	Common::TouchKeyboard::Action a;

@@ -11,7 +11,7 @@ Status: the engine core, EOB renderer, caller handling and backend text-entry to
 | Core | `common/touch_keyboard.{h,cpp}` | Engine-independent layout model, full-pitch hit-testing, commit-on-release with slide, DEL repeat, paging, per-key enable masks, dirty tracking, field-tap caret steps, action queue. No drawing, OSystem or engine types; driven by pointer positions and a millisecond clock. |
 | Text-entry signal | `common/text_entry.{h,cpp}` | `TextEntryScope` (RAII, depth-counted) tells an optional backend listener when text entry starts and ends, with the keyboard rect in game coordinates. With no listener it only tracks depth. |
 | EOB layout | `engines/kyra/gui/eob_touch_keyboard_layout.h` | The two-page key table (letters, symbols) in 320×200 game pixels. |
-| EOB arbitration | `engines/kyra/gui/eob_touch_keyboard_input.h` | Header-only merge of core actions into stock `getTextInput`'s hook contract (physical keys keep priority). |
+| EOB arbitration | `engines/kyra/gui/eob_touch_keyboard_input.h` | Header-only merge of core actions into stock `getTextInput`'s hook contract (a front physical or serial key goes first; queued touch and key input keep arrival order). |
 | EOB renderer | `engines/kyra/gui/gui_eob_touchkb.cpp` + hooks in `gui_eob.{h,cpp}` | Draws the panel, echo field and keys with `drawMenuButtonBox`, `gui_drawBox` and `_menuFont`; redirects the field; restores the screen. |
 | Callers | `engines/kyra/engine/chargen.cpp` | Sets the character-name context, which hides CANCEL. |
 

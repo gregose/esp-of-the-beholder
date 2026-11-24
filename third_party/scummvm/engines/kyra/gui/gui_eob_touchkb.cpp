@@ -223,17 +223,14 @@ uint16 GUI_EoB::touchKeyboardCheckInput() {
 
 	touchKeyboardRedraw();
 
-	bool keyDownPending = false;
+	const bool frontKeyDown = !_vm->_eventList.empty() && _vm->_eventList.front().event.type == Common::EVENT_KEYDOWN;
 	bool editKeyDownPending = false;
 	for (Common::List<KyraEngine_v1::Event>::const_iterator evt = _vm->_eventList.begin(); evt != _vm->_eventList.end(); ++evt) {
-		if (evt->event.type == Common::EVENT_KEYDOWN) {
-			keyDownPending = true;
-			if (EoBTouchKeyboard::isEditingInput(evt->event.kbd))
-				editKeyDownPending = true;
-		}
+		if (evt->event.type == Common::EVENT_KEYDOWN && EoBTouchKeyboard::isEditingInput(evt->event.kbd))
+			editKeyDownPending = true;
 	}
 
-	return EoBTouchKeyboard::arbitrateTouchInput(core, keyDownPending, editKeyDownPending, _keyPressed);
+	return EoBTouchKeyboard::arbitrateTouchInput(core, frontKeyDown, editKeyDownPending, _keyPressed);
 }
 
 } // End of namespace Kyra
