@@ -48,3 +48,26 @@ reports `kFeatureTouchscreen`.
 The import, the first three changes and each touch feature are separate `scummvm:` commits. The
 out-of-source build adjustment is a separate integration change. Update this
 record whenever a downstream vendor change is added or revised.
+
+## 2026-11-24
+
+Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
+
+- `third_party/scummvm/common/touch_keyboard.{h,cpp}`,
+  `third_party/scummvm/common/text_entry.{h,cpp}`,
+  `third_party/scummvm/common/module.mk`: add an engine-independent touch
+  keyboard core and a `TextEntryScope` begin/end signal for backends.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_layout.h`,
+  `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_input.h`,
+  `third_party/scummvm/test/common/touch_keyboard.h`: add the EOB key layout,
+  hook input arbitration and CxxTest host tests.
+- `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/module.mk`: draw the keyboard with EOB's
+  own GUI during DOS `getTextInput()`, redirecting the field into the panel
+  and restoring the screen on exit; gated by `eob_touch_keyboard` or
+  touchscreen plus `eob_touch_controls`.
+- `third_party/scummvm/engines/kyra/engine/chargen.cpp`: mark the character
+  name prompt so the keyboard hides CANCEL there.
+
+Each group is a separate `scummvm:` commit.
