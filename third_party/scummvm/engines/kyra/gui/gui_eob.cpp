@@ -1492,6 +1492,75 @@ bool EoBCoreEngine::touch_completeCharacterSwap() {
 	return false;
 }
 
+Button *EoBCoreEngine::touch_findActiveButton(int def) {
+	for (Button *b = _activeButtons; b; b = b->nextButton) {
+		if (b->index == def + 1)
+			return b;
+	}
+	return 0;
+}
+
+// Called once per main-loop frame in touch mode. A left press on a movement
+// arrow already moved the party through the stock button code; this keeps
+// repeating that arrow while the finger stays on its touch area.
+void EoBCoreEngine::touch_updateArrowHold(int inputResult) {
+	if (inputResult & 0x8000) {
+		int def = (inputResult & 0x7FFF) - 1;
+		EoBTouch::Area area;
+		if (_flags.platform != Common::kPlatformSegaCD && EoBTouch::arrowArea(def, area) && !_gui->_progress && _gui->_flagsMouseLeft == 1) {
+			_touchHeldArrow = def;
+			_touchArrowRepeats = 0;
+			_touchArrowNextRepeat = _system->getMillis() + _configTouchRepeatDelayMs;
+			debugC(kDebugLevelTouch, "eob-touch: arrow %s press", EoBTouch::arrowName(def));
+			return;
+		}
+		_touchHeldArrow = -1;
+	}
+
+	if (_touchHeldArrow < 0)
+		return;
+
+	int def = _touchHeldArrow;
+	EoBTouch::Area area;
+	if (!EoBTouch::arrowArea(def, area)) {
+		_touchHeldArrow = -1;
+		return;
+	}
+	Common::Point pos = getMousePos();
+	Button *button = touch_findActiveButton(def);
+	const char *stopReason = 0;
+
+	if (!(_eventMan->getButtonState() & Common::EventManager::LBUTTON))
+		stopReason = "released";
+	else if (!EoBTouch::areaContains(area, pos.x, pos.y))
+		stopReason = "left area";
+	else if (_updateFlags || !button)
+		stopReason = "ignored (modal)";
+
+	if (stopReason) {
+		debugC(kDebugLevelTouch, "eob-touch: arrow %s stop n=%d %s", EoBTouch::arrowName(def), _touchArrowRepeats, stopReason);
+		_touchHeldArrow = -1;
+		return;
+	}
+
+	// No backlog: wait until the previous move has been drawn.
+	if (_sceneUpdateRequired || !EoBTouch::timeReached(_system->getMillis(), _touchArrowNextRepeat))
+		return;
+
+	uint16 block = _currentBlock;
+	(*button->buttonCallback)(button);
+	++_touchArrowRepeats;
+	debugC(kDebugLevelTouch, "eob-touch: arrow %s repeat n=%d", EoBTouch::arrowName(def), _touchArrowRepeats);
+
+	if (!EoBTouch::isTurnArrow(def) && _currentBlock == block) {
+		debugC(kDebugLevelTouch, "eob-touch: arrow %s stop n=%d blocked", EoBTouch::arrowName(def), _touchArrowRepeats);
+		_touchHeldArrow = -1;
+		return;
+	}
+
+	_touchArrowNextRepeat = _system->getMillis() + EoBTouch::repeatInterval(def, _configTouchRepeatStepMs, _configTouchRepeatTurnMs);
+}
+
 int EoBCoreEngine::clickedSceneThrowItem(Button *button) {
 	if (!_itemInHand)
 		return button->index;

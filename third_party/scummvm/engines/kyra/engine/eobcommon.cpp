@@ -148,6 +148,12 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_configTouchControls = false;
 	_configTouchLongPressMs = 450;
 	_configTouchMoveTolerance = 8;
+	_configTouchRepeatDelayMs = 350;
+	_configTouchRepeatStepMs = 250;
+	_configTouchRepeatTurnMs = 400;
+	_touchHeldArrow = -1;
+	_touchArrowNextRepeat = 0;
+	_touchArrowRepeats = 0;
 
 	_npcSequenceSub = 0;
 	_moveCounter = 0;
@@ -720,6 +726,9 @@ void EoBCoreEngine::registerDefaultSettings() {
 	ConfMan.registerDefault("eob_touch_controls", g_system->hasFeature(OSystem::kFeatureTouchscreen));
 	ConfMan.registerDefault("eob_touch_longpress_ms", 450);
 	ConfMan.registerDefault("eob_touch_move_tolerance", 8);
+	ConfMan.registerDefault("eob_touch_repeat_delay_ms", 350);
+	ConfMan.registerDefault("eob_touch_repeat_step_ms", 250);
+	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
 }
 
 void EoBCoreEngine::readSettings() {
@@ -732,6 +741,9 @@ void EoBCoreEngine::readSettings() {
 	_configTouchControls = ConfMan.getBool("eob_touch_controls");
 	_configTouchLongPressMs = MAX(ConfMan.getInt("eob_touch_longpress_ms"), 1);
 	_configTouchMoveTolerance = MAX(ConfMan.getInt("eob_touch_move_tolerance"), 0);
+	_configTouchRepeatDelayMs = MAX(ConfMan.getInt("eob_touch_repeat_delay_ms"), 1);
+	_configTouchRepeatStepMs = MAX(ConfMan.getInt("eob_touch_repeat_step_ms"), 1);
+	_configTouchRepeatTurnMs = MAX(ConfMan.getInt("eob_touch_repeat_turn_ms"), 1);
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
 	_configMusic = (_flags.platform == Common::kPlatformPC98 || _flags.platform == Common::kPlatformSegaCD) ? (ConfMan.getBool("music_mute") ? 0 : 1) : (_configSounds ? 1 : 0);
 
@@ -789,8 +801,11 @@ void EoBCoreEngine::runLoop() {
 		uint32 frameEnd = _system->getMillis() + 8;
 
 		checkPartyStatus(true);
-		checkInput(_activeButtons, true, 0);
+		int inputResult = checkInput(_activeButtons, true, 0);
 		removeInputTop();
+
+		if (_configTouchControls)
+			touch_updateArrowHold(inputResult);
 
 		if (!_runFlag)
 			break;

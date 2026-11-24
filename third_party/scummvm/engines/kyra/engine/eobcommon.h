@@ -870,8 +870,16 @@ protected:
 	bool _configTouchControls;
 	int _configTouchLongPressMs;
 	int _configTouchMoveTolerance;
+	int _configTouchRepeatDelayMs;
+	int _configTouchRepeatStepMs;
+	int _configTouchRepeatTurnMs;
 	bool touch_handleCharBoxPress(int charIndex);
 	bool touch_completeCharacterSwap();
+	void touch_updateArrowHold(int inputResult);
+	Button *touch_findActiveButton(int def);
+	int _touchHeldArrow;
+	uint32 _touchArrowNextRepeat;
+	int _touchArrowRepeats;
 
 	Graphics::Surface _thumbNail;
 

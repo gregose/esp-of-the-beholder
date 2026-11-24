@@ -92,6 +92,24 @@ inline bool areaContains(const Area &area, int x, int y) {
 	return x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
 }
 
+inline bool isTurnArrow(int def) {
+	return def == 53 || def == 54;
+}
+
+inline const char *arrowName(int def) {
+	static const char *const names[] = { "forward", "back", "strafe-left", "strafe-right", "turn-left", "turn-right" };
+	return (def >= kFirstArrowDef && def <= kLastArrowDef) ? names[def - kFirstArrowDef] : "none";
+}
+
+inline unsigned int repeatInterval(int def, unsigned int stepMs, unsigned int turnMs) {
+	return isTurnArrow(def) ? turnMs : stepMs;
+}
+
+// Millisecond clock comparison that survives the 32-bit counter wrapping.
+inline bool timeReached(unsigned int now, unsigned int due) {
+	return (int)(now - due) >= 0;
+}
+
 } // End of namespace EoBTouch
 } // End of namespace Kyra
 
