@@ -62,10 +62,10 @@ All builds, tests, and screenshot decoding/conversion run in SBX. For a raw scre
 
 ```sh
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.bmp'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen.frames captures/screen.png'
 ```
 
-The decoder outputs a BMP from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete.
+The output suffix selects the format: `.png` writes an 8-bit RGB PNG and `.bmp` writes the original 24-bit BMP; any other suffix is rejected before decoding. Both use the same RGB565-to-RGB888 conversion and only the Python standard library. The decoder writes an image only from a complete, CRC-checked RGB565 transfer; it does not fabricate a screenshot when the capture is incomplete. Use this shared tool for every capture-to-image conversion. Do not write ad-hoc BMP-to-PNG or frame decoders under `captures/`; if a reusable screenshot helper is missing, add it to `tools/` with host tests and document it here. For an old BMP with no `.frames` capture, recapture rather than converting an unvalidated file.
 
 For each hardware candidate, preserve the ELF and manifest before rebuilding (both are
 generated build artifacts, not game data), and decode backtraces in SBX after capturing:
@@ -142,18 +142,18 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -aE "source=|psram|touch|SD|ready" captures/boot.raw'
 ```
 
-Request the compressed-preferred full-panel screenshot on the host and decode it in SBX. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older BMP. Use `--raw` only for raw-path diagnostics:
+Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics:
 
 ```sh
 python -m tools.host_device screenshot --port "$PORT" \
   --output captures/screen-01.frames &&
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen-01.frames captures/screen-01.bmp'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/screen-01.frames captures/screen-01.png'
 python -m tools.host_device screenshot --port "$PORT" --raw \
   --output captures/screen-raw.frames
 ```
 
-The host reads the UART in 4096-byte batches and writes the raw protocol stream plus a sidecar with the selected manifest, byte count, wire format, transmitted image bytes, expected decoded-image CRC, and request-to-capture time. A sidecar is not proof of the installed firmware; match its revision to an independently captured boot log. The host waits for `SCREENSHOT_END`; the SBX decoder then verifies frame CRCs, dimensions, sequence, chunk order/contiguity, exact decoded length, zlib bounds/termination, and full decoded-image CRC before writing a BMP and request-to-validated-artifact timing sidecar. A saved `.frames` file that the decoder rejects is not a screenshot. Retry both commands with new names such as `screen-02.frames` and `screen-02.bmp`; the tools do not automatically retry or remove an old BMP when a later decode fails. There is no protocol retransmission, and repeated attempts may also fail.
+The host reads the UART in 4096-byte batches and writes the raw protocol stream plus a sidecar with the selected manifest, byte count, wire format, transmitted image bytes, expected decoded-image CRC, and request-to-capture time. A sidecar is not proof of the installed firmware; match its revision to an independently captured boot log. The host waits for `SCREENSHOT_END`; the SBX decoder then verifies frame CRCs, dimensions, sequence, chunk order/contiguity, exact decoded length, zlib bounds/termination, and full decoded-image CRC before writing the PNG or BMP and its `<image>.json` request-to-validated-artifact timing sidecar (for example `screen-01.png.json`). A saved `.frames` file that the decoder rejects is not a screenshot. Retry both commands with new names such as `screen-02.frames` and `screen-02.png`; the tools do not automatically retry or remove an old image when a later decode fails. There is no protocol retransmission, and repeated attempts may also fail.
 
 On the issue #4 candidate (ESP-IDF 6.1.1, firmware source revision `16a0b939edc69c99350f9d085b3481f28d8783ea`, merged-image SHA-256 `9d819d5c8a7918d4a78338fdb5a27492a0930ed65a52d2435d26fa7b338cf734`), 10 CRC-validated 800×480 captures at 230400 baud covered the save-import prompt, intro/logo, title menu, character generation/party screen, dungeon, and camp overlay. Request-to-validated-artifact latency was 1.920–5.215 s (median 4.779 s; nearest-rank p95 5.215 s); nine of ten exceeded 2 s. The fastest frame was a highly compressible 6,795-byte save prompt; representative 68–77 KB character/dungeon frames took 4.78–5.21 s. Ten validated artifacts required 11 attempts: the decoder rejected one noncontiguous/corrupt transfer, and a fresh capture validated. Subsequent repeated captures on this same firmware added six valid attempts; combined 230400 evidence is 16/17, not fault-free. At 460800 baud, 18 of 23 attempts validated; the 16 valid captures after excluding the first two samples that included host/SBX handoff delays took 2.502–4.208 s (median 3.454 s). The 460800 and 230400 series used different firmware images and unequal scenes/sample counts, so this is not a controlled comparison. The valid 460800 captures were faster, but its five rejected transfers make it the less reliable observed choice. Greg later confirmed that roughly 4–5 seconds for a complete full-frame capture is acceptable if the selected UART rate is reliable; the original 1–2 second target is superseded. The current 230400 setting is a conservative choice based on the observed lower failure count, not a proven error-free rate. At 921600, console output was unreadable and no screenshot validated; a 1 Mbaud log probe was also unreadable. Runtime 1.5/2 Mbaud were not tested. If a capture is rejected, the decoder reports an error rather than accepting a partial image; retry it. Do not describe 921600/1 Mbaud as supported.
 

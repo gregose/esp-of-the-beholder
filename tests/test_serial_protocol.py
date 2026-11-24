@@ -28,6 +28,7 @@ from tools.serial_protocol import (
     iter_frames,
     key_payload,
     screenshot_bmp,
+    screenshot_png,
     text_payload,
     touch_payload,
 )
@@ -209,6 +210,65 @@ class ScreenshotTests(unittest.TestCase):
             capture.write_bytes(b"boot log\r\n" + b"".join(frames))
             self.assertEqual(decode_capture(capture, output), (2, 1))
             self.assertEqual(output.read_bytes()[:2], b"BM")
+
+    def test_png_pixels_match_bmp_rgb888(self):
+        pixels = struct.pack("<6H", 0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000, 0x8410)
+        png = screenshot_png(3, 2, pixels)
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        chunks = {}
+        offset = 8
+        while offset < len(png):
+            (length,) = struct.unpack_from(">I", png, offset)
+            kind = png[offset + 4 : offset + 8]
+            data = png[offset + 8 : offset + 8 + length]
+            (crc,) = struct.unpack_from(">I", png, offset + 8 + length)
+            self.assertEqual(crc, zlib.crc32(kind + data))
+            chunks[kind] = data
+            offset += 12 + length
+        self.assertEqual(chunks[b"IHDR"], struct.pack(">IIBBBBB", 3, 2, 8, 2, 0, 0, 0))
+        self.assertIn(b"IEND", chunks)
+        scanlines = zlib.decompress(chunks[b"IDAT"])
+        png_rows = [scanlines[y * 10 + 1 : (y + 1) * 10] for y in range(2)]
+        self.assertTrue(all(scanlines[y * 10] == 0 for y in range(2)))
+        self.assertEqual(png_rows[0][:9], b"\xff\0\0\0\xff\0\0\0\xff")
+
+        bmp = screenshot_bmp(3, 2, pixels)
+        bmp_rows = [bmp[54 + y * 12 : 54 + y * 12 + 9] for y in (1, 0)]
+        for png_row, bmp_row in zip(png_rows, bmp_rows):
+            self.assertEqual(png_row[0::3], bmp_row[2::3])
+            self.assertEqual(png_row[1::3], bmp_row[1::3])
+            self.assertEqual(png_row[2::3], bmp_row[0::3])
+
+    def test_decoder_cli_writes_png_and_rejects_corrupt_capture(self):
+        pixels = struct.pack("<HH", 0xF800, 0x07E0)
+        begin = encode_frame(
+            OP_SCREENSHOT_BEGIN,
+            3,
+            SCREENSHOT_BEGIN.pack(2, 1, PIXEL_RGB565_LE, len(pixels), zlib.crc32(pixels)),
+        )
+        chunk = encode_frame(OP_SCREENSHOT_CHUNK, 3, CHUNK_OFFSET.pack(0) + pixels)
+        end = encode_frame(OP_SCREENSHOT_END, 3)
+        corrupt = bytearray(chunk)
+        corrupt[CHUNK_OFFSET.size + 8] ^= 0x01
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = Path(temporary) / "screen.frames"
+            output = Path(temporary) / "screen.png"
+            capture.write_bytes(begin + chunk + end)
+            with patch("sys.argv", ["decode_screenshot", str(capture), str(output)]):
+                with redirect_stdout(io.StringIO()):
+                    decode_screenshot_main()
+            self.assertEqual(output.read_bytes(), screenshot_png(2, 1, pixels))
+            metadata = json.loads(output.with_suffix(".png.json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["decoded_artifact"], "screen.png")
+
+            rejected = Path(temporary) / "rejected.png"
+            capture.write_bytes(begin + bytes(corrupt) + end)
+            with patch("sys.argv", ["decode_screenshot", str(capture), str(rejected)]):
+                with self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+                    decode_screenshot_main()
+            self.assertFalse(rejected.exists())
+            with self.assertRaisesRegex(ProtocolError, "unsupported image format"):
+                decode_capture(capture, Path(temporary) / "screen.jpg")
 
     def test_decoder_records_crc_validated_artifact_latency(self):
         pixels = b"\0\0"
