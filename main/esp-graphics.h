@@ -82,6 +82,9 @@ public:
 
 	bool showMouse(bool visible) override {
 		bool prev = _cursorVisible;
+		if (prev && !visible && _cursorData && _width && _height) {
+			_dirty = Common::Rect(0, 0, _width, _height);
+		}
 		_cursorVisible = visible;
 		return prev;
 	}
@@ -137,7 +140,7 @@ private:
 	uint32 _cursorKey = 0;
 	byte *_cursorData = nullptr;
 	byte _cursorPal[256 * 3];
-	bool _cursorHasPal = false;
+	bool _cursorPalEnabled = false;
 
 	SemaphoreHandle_t _panelLock = nullptr;
 };
