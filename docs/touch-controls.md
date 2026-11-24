@@ -1,0 +1,365 @@
+# EOB Touch Controls v1: Spec
+
+The first set of touch-control improvements for Eye of the Beholder 1 and 2 (DOS) in ESP of the Beholder. This is the implementation spec for issue #7. It replaces the earlier right-click design options in that issue.
+
+**Scope**
+1. Character hands and portraits: tap a hand to use or attack, long-press it to pick the item up.
+2. Hold to repeat on the game's own movement arrows.
+3. Larger, invisible touch areas around those arrows.
+4. Hide the normal mouse pointer, keep the held-item cursor, and fix the held-item colours (§5).
+
+**Ground rules from Greg**
+- **No new on-screen UI.** Reuse the game's own elements; nothing is drawn that the game doesn't already draw.
+- Escape-only actions are already covered by on-screen buttons or taps (checked separately), so none of that is in scope here.
+- Source references are to ScummVM **v2026.4.0** (pinned commit `7d2709da5136866589f7602f5f5a7b17de03420e`), `engines/kyra/`.
+
+> **Coordinator review (2026-11-23).** Greg's spec, checked against the repository. Changes from the original draft:
+> - **Engine changes are commits in the vendored ScummVM subtree** (#26), made under the AGENTS.md rules. This replaces the old static-patch workflow (D-015). Touch work starts after #26 merges.
+> - **The backend does not yet report `kFeatureTouchscreen`**, which the touch-mode default depends on. Adding it is in scope.
+> - **The yellow cursor is a deliberate backend override**: `drawCursorInto` in `main/esp-graphics.cpp` paints every opaque cursor pixel bright yellow. It is a confirmed bug to fix; Greg checked that stock desktop ScummVM doesn't do this (§5.3).
+> - **Sunton scaling is 2.4×, not 2×.** 320×200 maps to 768×480, centred with 16-pixel black borders left and right. Sizes in §4.2 are recalculated.
+> - **Touches in the left and right borders are currently dropped.** The left border sits right next to the arrows, so it should count as the game's edge column (§4.3).
+> - **Reuse the paused #7 work-in-progress**: the `0x23 MOUSE` serial opcode and the two-finger gesture state machine. Bound its chord delay (§1).
+> - **Device tests are automated and log-based**, with timed presses. They must not depend on Greg watching the panel (§7).
+> - **EOB2 runs only on desktop for now.** Device support for EOB2 is #12, so EOB2 checks here are desktop-only.
+> - **Right-click audit (pinned source).**
+>   - Only the hands and the name strips do something different on a right click. Every other button, menu and dialogue treats a right click like a left one. The save/load slots and the character-generation portrait picker accept only the left button.
+>   - So long-press is limited to the hands, the faces and the name strips. Adding it anywhere else would only delay the tap.
+>   - Every EOB button fires on the **press**, so long-press needs the action held back until the finger lifts or the threshold passes (§2.1).
+> - **`mousebtswap` affects only the hands**, contrary to the first draft of this review. It still isn't used, because a tap can't be told from a long-press at the moment of the press.
+> - **Party swap:**
+>   - Long-press also works on the face, because the name strip is only about 2.6 mm tall.
+>   - Tapping another character completes the swap. Stock swap mode cancels on any left click.
+
+## Implementation status (v1, 2026-11-24)
+
+Implemented on the #7 branch, stacked on the unmerged #26 subtree migration.
+Every engine change is a separate `scummvm:` commit in `third_party/scummvm`.
+Backend, tooling and tests are separate commits. The table maps each section to
+where it lives:
+
+| Spec | Where |
+|---|---|
+| §1 backend: `kFeatureTouchscreen`, two-finger right click, `0x23 MOUSE` | `main/esp-graphics.cpp`, `main/touch_gesture.c`, `main/board_touch.c`, `main/protocol_endpoint.c` |
+| §2 hands, faces, name strips, swap completion | `engines/kyra/gui/gui_eob.cpp` (`touch_handleCharBoxPress`, `touch_completeCharacterSwap`, shared `gui_completeCharacterSwap`) |
+| §3 hold to repeat | `touch_updateArrowHold`, called from `EoBCoreEngine::runLoop` |
+| §4 arrow areas | `EoBCoreEngine::gui_initButton` and the table in `engines/kyra/engine/eob_touch.h` |
+| §4.3 border clamping | `main/panel_map.c` |
+| §5.2 hidden pointer | `Screen_EoB::setTransparentMouseCursor`, used in `go()` and `setHandItem(0)` |
+| §5.3 cursor colours | `EspGraphicsManager::drawCursorInto` |
+| §6 settings | `EoBCoreEngine::registerDefaultSettings` / `readSettings` |
+
+**Choices and deviations**
+- **Polling, not a state machine** (§2.2). A left press on a hand, face or name strip polls `updateInput()` every 5 ms until it is released or reaches the long-press time. That blocks the game loop for at most `eob_touch_longpress_ms`, and only for those targets. Queued events are read but not removed. The decision itself is `EoBTouch::classifyPress` in `eob_touch.h`.
+- **Hand with an item on the cursor:** the press places or swaps the item immediately (stock left click), with no wait.
+- **Name-strip tap** only selects, as a stock left click does. **Face tap** opens the inventory on release.
+- **Arrow areas** are set on the live `Button` in `gui_initButton`, not by patching `_buttonDefs`. The engine draws no arrow highlight from these rectangles (`data0Val1` is 0), so a separate hit rectangle is not needed. This keeps `_buttonDefs` stock and follows a change to `eob_touch_controls` when the button lists are rebuilt.
+  - The areas tile x 0–67, y 121–175, inclusive, exactly as in §4.1.
+  - The static button table was checked, with the EOB1 spellbook and Chinese EOB2 adjustments applied: in every button list that includes the arrows (lists 1–6), no other button reaches x 0–67, y 121–175. The nearest are the EOB1 spellbook tabs from x 71. Inventory slot positions are loaded from `kyra.dat` at runtime, so the table check doesn't cover them; on the inventory screen, check that pressing near the arrows still moves the party. SegaCD has a different layout and is excluded.
+- **Repeat** starts when `checkInput` reports an arrow button for a left mouse press (`_gui->_progress == 0`, `_flagsMouseLeft == 1`); keyboard presses never start it. It stops when:
+  - the finger is released or leaves the arrow's area;
+  - the arrow drops out of the active button list (camp menu, dialogue, inventory, swap mode and other modal lists);
+  - the spellbook is open (`_updateFlags`);
+  - a step leaves the party on the same block.
+  - A repeat fires only after the previous move has been drawn (`!_sceneUpdateRequired`), so nothing queues.
+  - A press made into a wall bumps once more at the first repeat, then stops.
+- **Hidden pointer:** a 1×1 cursor whose only pixel is the key colour. The backend stores nothing for a fully transparent cursor.
+- **Chord window:** `TOUCH_CHORD_MS` is 50 ms, down from 120 in the WIP. That is the spec target, but it is **not yet measured** on the GT911. The firmware logs `sunton-touch: touch chord gap_ms=N` so it can be tuned.
+- **Hardware-agnostic:** engine touch logic uses 320×200 game pixels. The backend derives scale, letterbox and clamping from the panel and game sizes (`panel_fit_rect`, `panel_map_point`). The 2.4× and millimetre figures in §4.2 describe the Sunton only.
+- **Not in v1:** the text-entry mode for the on-screen keyboard (#9). Its session adds that mode to `touch_gesture.c` later.
+
+**Debug output.** The engine's `Touch` debug channel (`--debugflags=Touch`, on by default in the device argv) logs one line per decision:
+- `eob-touch: hand char=N slot=top|bottom tap -> use`, `long-press -> pickup`, `held -> place`, `cancel -> none`
+- `eob-touch: face|name char=N long-press -> swap-start`, `face char=N tap -> inventory`, `name char=N tap -> select`
+- `eob-touch: swap from=N to=M -> complete`, `swap from=N -> cancel`
+- `eob-touch: arrow forward press`, `arrow forward repeat n=N`, `arrow forward stop n=N released|left area|ignored (modal)|blocked`
+
+**Verification**
+- **Verified:**
+  - Host tests: `tests/test_eob_touch.py` covers press classification, arrow tiling and repeat timing. `tests/test_touch_gesture.py`, `tests/test_panel_map.py` and `tests/test_host_device.py` cover the backend and tooling.
+  - SBX firmware build with the ESP-IDF v6.1.1 toolchain.
+  - Vendor audit against the pristine tree.
+- **Not yet verified:**
+  - Everything in §7.2 on the device, on desktop ScummVM and in a playtest.
+  - Chord gap and tap latency on the GT911.
+- **Desktop SBX harness: pending.** EOB data exists only on Greg's read-only microSD, and no game data may be copied into SBX, the repository or artifacts. A harness therefore needs a data source Greg approves. The device loop in [build.md](build.md#touch-controls-device-loop) is the automated path until then.
+
+## 1. Where this lives
+
+Implement the hand, arrow and cursor features **in the EOB engine code**, behind a touch-mode switch, not as touch zones in the backend.
+
+**Why in the engine**
+- **It knows which buttons are live.** The arrows share screen space with other UI: the camp menu draws over the same bottom-left area (`clickedCamp` backs up 0,120,176,48), and NPC dialogue boxes cover y 121–199 (`gui_drawDialogueBox`). Touch zones in the backend would steal taps there; engine button lists don't.
+- **It knows whether an item is on the cursor** (`_itemInHand`), which decides what a tap on a hand should do.
+- **It already works out which hand was hit** (top or bottom), from `charBoxCoords.weaponSlotY`.
+
+**How engine changes are delivered**
+- This work starts after #26 merges. ScummVM is then vendored by `git subtree` under `third_party/scummvm`. Follow the "Changing vendored ScummVM" rules in AGENTS.md and `docs/scummvm.md`; don't write `.patch` files.
+- Edit the engine directly and make one `scummvm:` commit per feature (hands, arrow repeat, arrow hit areas, cursor), each with its rationale, so it can be reviewed and reverted on its own. Keep backend changes in `main/` in separate commits.
+- Add each change to the downstream modifications record, and check the delta against the pristine tree as AGENTS.md describes.
+- Keep the diffs narrow. Touch-mode logic should be easy to find, for example in clearly named helpers and early-returns guarded by the touch-mode flag.
+
+**Touch mode switch**
+- On when `g_system->hasFeature(OSystem::kFeatureTouchscreen)` is true. **The backend must start reporting it.** `EspGraphicsManager::hasFeature` currently returns true only for `kFeatureNoQuit` and `kFeatureCursorPalette`. First confirm the pinned tree defines that feature and that it is queried through the graphics manager. If not, use the closest equivalent and record it.
+- Overridable with the ConfMan key `eob_touch_controls` (true or false), so everything can be tested in desktop ScummVM with a mouse, where the left button stands in for a finger.
+- **With touch mode off, behaviour must be identical to stock ScummVM.**
+
+**What the backend does** (game-agnostic; no per-game-ID branches)
+- Tap: a left-button press and release at the finger position, with accurate timing. The engine measures long-presses itself.
+- Drag: a left-button press, mouse moves, release.
+- **No** long-press-to-right-click conversion and **no** drag-to-two-clicks conversion. The current backend already does neither; keep it that way. Doing it in both places would fire actions twice.
+- A two-finger tap sends a right click at the first finger's position, as a fallback for any right-click use not covered here. **Reuse the gesture state machine from the paused #7 work-in-progress** (`main/touch_gesture.c`, commit `9590bc2`).
+  - That code holds every single-finger press for up to `TOUCH_CHORD_MS` (120 ms) while it waits to see whether a second finger arrives, which delays every tap.
+  - Measure the real gap between contacts on the GT911 and cut the window to the smallest reliable value; aim for 50 ms or less.
+  - Record the chosen value and the resulting tap latency. The engine times long-presses from the moment it receives the left press, so a fixed delay doesn't skew them; it only adds lag.
+- Treat touches that land in the side borders as being on the game's nearest edge column; see §4.3.
+
+## 2. Character hands and portraits
+
+### 2.1 Current behaviour
+
+From `gui/gui_eob.cpp`:
+
+- **`clickedWeaponSlot`** picks the top or bottom hand by comparing the mouse Y with `guiSettings()->charBoxCoords.weaponSlotY`.
+  - Left click → `gui_processWeaponSlotClickLeft`: pick up, put down or swap the item.
+  - Right click → `gui_processWeaponSlotClickRight`: use the item. That means attack with a weapon (or punch with an empty hand), open the spell menu from a spellbook or holy symbol, drink a potion, read a scroll, use a wand.
+- **Every button here fires on the press, not the release.** Verified in the pinned tree, in `processButtonList`, `resource/staticres_eob.cpp` and `_buttonList1`/`_buttonList7`:
+  - Flag `0x100` means a left press triggers the button; `0x1000` means a right press does.
+  - The engine therefore can't tell a tap from a long-press unless the touch hook holds the action back.
+- **`clickedCharPortraitDefault`** covers the whole 63×50 character box and accepts either button. It only selects that character (`_updateCharNum`) and returns 0, so the button underneath also runs.
+- **`clickedCharPortrait2`** covers the 33×33 face and accepts either button. It opens the inventory screen; a right click does the same as a left click.
+- **`clickedCharNameLabelRight`** covers the 63×8 name strip and accepts the **right button only**.
+  - It starts a place swap and switches to swap mode (`_buttonList7`).
+  - Swap mode keeps only two kinds of button: the name labels (still right-only) and `clickedAbortCharSwitch`, which covers the whole portrait panel and accepts either button.
+  - So a second **right** click on another name completes the swap, and **any left click cancels it**.
+  - Movement and the 3D view don't respond during swap mode.
+  - A left press on the name strip never reaches this callback; it only selects the character.
+- **The name strip is only 8 game px tall**, about 19 panel px or 2.6 mm on the Sunton. That's too small for a reliable long-press on its own.
+- **ScummVM's `mousebtswap` option** ("Fight Button L/R Swap": left button attacks, right button picks up items) is offered for EOB1 and EOB2 DOS.
+  - It is read **only** in `clickedWeaponSlot`, so it affects only the hands.
+  - It still can't provide a long-press, because the hand action fires on the press.
+  - The touch hook calls `gui_processWeaponSlotClickLeft`/`Right` directly, so ignore `mousebtswap` in touch mode and leave it working as before when touch mode is off.
+- **Nothing else in EOB1 or EOB2 depends on the right button.**
+  - These all treat a right press exactly like a left one:
+    - every other playfield, inventory, spellbook, camp and cast-target button;
+    - menus, dialogue buttons and "more" prompts;
+    - most character-generation screens.
+  - Two places accept only the left button: the character-generation portrait picker and the save/load slot list. A right click there does nothing.
+  - So the two-finger right click is harmless everywhere, but it does something different from a tap only on the hands and the name strips.
+
+### 2.2 Touch rules (touch mode on)
+
+| Where | Situation | Gesture | Result |
+|---|---|---|---|
+| Hand slot | Nothing on the cursor | **Tap** | **Use or attack** (the right-click action) |
+| Hand slot | Nothing on the cursor | **Long-press** | **Pick up** the item (the left-click action); it attaches to the cursor at the finger |
+| Hand slot | Item on the cursor (`_itemInHand != 0`) | Tap or long-press | Place or swap (the left-click action, unchanged), dispatched **immediately** on press with no long-press wait |
+| Face | Any | Tap | Unchanged: open the inventory. In touch mode it fires on release, because the face also takes a long-press. |
+| Name strip | Any | Tap | Unchanged: selects the character (stock left-click behaviour) |
+| Name strip or face | Any | **Long-press** | **Start the place swap** (the right-click name-strip action). The face is included because the name strip is too small, and a right click on the face only repeats the left-click action. |
+| Another character's box, while a swap is in progress | Any | Tap or long-press | **Complete the swap.** Stock swap mode cancels on any left click, so this needs a small touch-mode change in `clickedAbortCharSwitch`. |
+| The same character or an empty part of the panel, while a swap is in progress | Any | Tap | Cancel the swap (unchanged) |
+| Hand slots on the inventory screen | Any | Tap | Unchanged. On that screen they're ordinary inventory slots that pick up and place, as on desktop. No long-press. |
+| Anywhere | Right button (two-finger fallback or USB mouse) | Any | Keeps its desktop meaning. The touch mapping applies only to left presses. |
+
+**No drag gesture.** After a long-press picks an item up, lifting the finger does **not** drop it. The item stays on the cursor, as with a normal click in EOB, and the **next tap** places it wherever it should go (another hand, the floor, thrown into the 3D view, or an inventory slot or the eat slot after tapping a face to open that inventory). EOB's existing tap-to-pick-up and tap-to-drop handling everywhere else stays exactly as it is.
+
+**Gesture definitions** (all configurable, §6)
+- **Long-press:** held for at least **450 ms** without moving more than **8 game pixels** (about 2.6 mm on the Sunton).
+- **Tap:** released before the long-press time, still over the same slot. If the finger moves away and is released outside the slot, nothing happens.
+- **Feedback:**
+  - for a long-press on a hand, the item lifting onto the cursor (with the game's own pickup sound, if it plays one; audio is #8);
+  - for a tap on a hand, the game's own result: the attack, or greying the hand for its cooldown.
+  - No new drawing.
+
+**Implementation notes**
+- The action is decided **on release or when the long-press time is reached, whichever comes first**. A tap therefore fires on release, roughly 100 ms after the press. That's acceptable.
+- Hook the **left** press on the hands, the face and the name strip.
+  - Don't hook `clickedCharNameLabelRight`; it never receives a left press.
+  - Either hook `clickedCharPortraitDefault`, which runs first for the whole box, or hook the hand and face callbacks plus a name-strip hit test.
+  - Long-press must not affect any other button. Everything else keeps acting immediately on press, including the arrows (§3).
+- One way to do it: when a hand, face or name strip is pressed in touch mode, poll input (`updateInput()` plus short delays) until the left button is released or the threshold passes, then dispatch the matching action. Polling briefly blocks the game loop, but only for at most 450 ms, and only during a deliberate long-press. A non-blocking state machine in the main loop is fine instead.
+  - Record the choice in `docs/decisions.md`.
+  - Keep the tap-or-long-press decision (elapsed time, movement, still inside the slot) in a small pure helper so it can be unit-tested without the game.
+- Don't swallow other input while waiting; leave it queued.
+- All six party positions must work, including the NPC row (positions 5 and 6), using the corrected `weaponSlotY` coordinates the engine already uses.
+- A hand on cooldown (greyed) does whatever the original right click does then. Don't change that.
+- **Completing a swap:** in touch mode, `clickedAbortCharSwitch` checks the press position against the six character boxes (the coordinates of buttons 0–3, 90 and 91).
+  - If the box holds a valid character (`testCharacter(i, 1)`) other than `_exchangeCharacterId`, run the same completion code as the second branch of `clickedCharNameLabelRight`. Move that code into a shared helper rather than copying it.
+  - Otherwise cancel, as stock ScummVM does.
+
+## 3. Hold to repeat on the movement arrows
+
+### 3.1 The arrows (DOS, from the button table in `resource/staticres_eob.cpp`, `initButtonData`)
+
+| Arrow | x, y, w, h (game px) |
+|---|---|
+| Turn left | 3, 128, 21, 16 |
+| Forward | 24, 128, 21, 16 |
+| Turn right | 45, 128, 21, 16 |
+| Strafe left | 3, 144, 21, 16 |
+| Back | 24, 144, 21, 16 |
+| Strafe right | 45, 144, 21, 16 |
+
+The arrow-to-action mapping follows the game's arrow block (top row turns and steps forward, bottom row strafes and steps back). **Confirm it against the button key codes and actions in the engine, and confirm the coordinates for EOB2.** EOB2 is expected to use the same table, but check.
+
+### 3.2 Behaviour
+
+- **The press acts immediately,** exactly as today.
+- **Keep holding:** after an initial **350 ms**, repeat that arrow's action every **250 ms** for steps (forward, back, strafe) and every **400 ms** for turns.
+- **Stop** when the finger lifts or leaves that arrow's touch area (§4). Sliding onto another arrow doesn't start a new repeat; lift and press again.
+- **No backlog.** Trigger a repeat only after the previous move has been processed. When the party is blocked or the game is busy, holding mustn't queue extra moves that run after release.
+- **Only while the play-field buttons are active.** Never repeat in the camp menu, dialogue boxes, the spell menu or any other modal screen. The engine knows this from its active button list.
+- The Kyra GUI already tracks held-button states (`_flagsMouseLeft` / `_flagsMouseRight` values in `GUI_EoB` input handling). Reuse that if it fits; otherwise track the held arrow in the main input loop.
+- Keyboard input is unchanged.
+
+## 4. Larger invisible touch areas for the arrows
+
+### 4.1 Areas
+
+Stretch the arrows' **touch areas only** (not their drawing) into the empty space around the arrow block, while the play-field buttons are active.
+
+| | Column x 0–23 | Column x 24–44 | Column x 45–67 |
+|---|---|---|---|
+| **Row y 121–143** | Turn left | Forward | Turn right |
+| **Row y 144–175** | Strafe left | Back | Strafe right |
+
+**Why these limits**
+- **Top, y 121:** the 3D view and its floor-click buttons (`clickedSceneDropPickupItem`, for example at 0,102,88,18) end at y 119.
+- **Right, x 67:** other buttons start at x 68 (for example 68,121,18,10). The compass is further right (from x 77 in EOB1).
+- **Bottom, y 175:** the message lines start around y 176–180.
+- **Verify** against the full list of play-field buttons that are active at the same time in both games, including with the inventory open. Shrink any area that overlaps a live button.
+
+### 4.2 Sizes on the Sunton
+
+The Sunton draws the 320×200 game at **2.4×** into 768×480, with 16-pixel black borders on the left and right (`EspGraphicsManager` keeps the aspect ratio and centres the image). On this 5" panel one game pixel is about **0.33 mm**.
+
+| | Drawn arrow (21×16) | Area width (24 / 21 / 23 px) | Area height (top 23 px / bottom 32 px) |
+|---|---|---|---|
+| Sunton 5" (2.4×) | 6.9 × 5.2 mm | 7.8 / 6.9 / 7.5 mm, plus about 2.2 mm of border on the left column (§4.3) | 7.5 / 10.5 mm |
+
+The arrows are already contiguous, so the middle column can't widen. Most of the gain is in height, and at the outer edges. Waveshare boards are deprioritized, and their sizes have not been rechecked.
+
+### 4.3 Implementation notes
+
+- In touch mode, after `_buttonDefs` is built, enlarge the six arrow entries. The engine already patches entries after building the table (for example `eob1SpellbookButtonDefs`), so this follows an existing pattern.
+- **If the engine also uses those rectangles to draw the pressed-arrow highlight,** keep a separate hit rectangle instead, so drawing stays at the real arrow position.
+- A press anywhere in an enlarged area behaves exactly like pressing the real arrow. Hold-to-repeat (§3) uses the enlarged area for "still on the arrow".
+- **Border clamping (backend).** `mapPanelPoint` currently drops touches in the side borders. Map them to the nearest game column instead, so x 0 on the left and x 319 on the right. Keep dropping touches outside the panel, and do the same for any top or bottom border that a future layout adds.
+  - This turns the 2.2 mm left border into extra area for the turn-left and strafe-left arrows.
+  - It is game-agnostic and harmless when nothing is at the edge.
+  - It applies only while a game is running, not in the overlay.
+
+## 5. Cursor
+
+### 5.1 Current behaviour (the original game's design)
+
+- **Holding nothing:** the cursor is the game's normal pointer, item icon 0 from the game's graphics (`_itemIconShapes[0]`), with its hotspot at the top-left (0,0). It's set at engine start-up (`engine/eobcommon.cpp`, around line 644) and again by `setHandItem(0)`.
+- **Holding an item:** `setHandItem` (`engine/eobcommon.cpp`, around line 1015) sets the cursor to that item's own icon, the same picture as in the inventory, with its hotspot at the centre (8,8).
+- **Detect Magic:** while it's active, magical items use a light-blue overlay or tint (`applyBluePal`).
+- In the DOS versions, those two places are the only cursor changes (other `setMouseCursor` calls are FM Towns or Sega CD only).
+
+### 5.2 Touch mode: hide the pointer, keep the item cursor
+
+- In touch mode, when **nothing is held**, set a **fully transparent** cursor instead of icon 0, at both the start-up call and in `setHandItem` when the item is 0.
+- When an item is held, use the item's icon exactly as now, including the Detect Magic tint.
+- **Don't** do this with `showMouse()` / `hideMouse()`. Kyra balances those calls across many screens; swapping the cursor shape is self-contained.
+- The backend needs no knowledge of which cursor is showing; it just draws whatever the engine sets.
+- With touch mode off, the normal pointer is unchanged.
+
+### 5.3 Fix the held-item colours (confirmed port bug)
+
+Greg's build shows the held-item cursor as a solid yellow shape. In the original, a held item appears in its **normal colours**: the same picture as in the inventory, and only tinted blue under Detect Magic.
+
+**Cause:** `EspGraphicsManager::drawCursorInto` (`main/esp-graphics.cpp`) deliberately paints every non-key-colour cursor pixel bright yellow. This was added during bring-up to make the dark DOS pointer visible.
+
+**Fix (backend):**
+- Draw cursor pixels through a palette. Use the cursor palette when the engine has set one and it is enabled; otherwise use the current game palette.
+- Check how `kFeatureCursorPalette` is reported and toggled. The backend says it supports the feature, but ignores `_cursorHasPal` when drawing.
+- Keep the key-colour transparency. Make sure a fully transparent cursor (§5.2) draws nothing and costs nothing.
+- Remove the yellow override completely. If the plain pointer ends up too dark with touch mode off, accept that, because it is hidden in touch mode anyway.
+- Compare against desktop ScummVM: load the same save and pick up a weapon, a potion and a scroll. Also include a magical item with Detect Magic active.
+
+## 6. Settings
+
+ConfMan keys, per game. The defaults are compiled in and are starting points to tune in playtests. Settings persistence on the device is #11, so none of these keys is required on the device.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `eob_touch_controls` | the touchscreen feature | Master switch for everything in this spec |
+| `eob_touch_longpress_ms` | 450 | Long-press time |
+| `eob_touch_move_tolerance` | 8 | Maximum movement in game px for a tap or long-press |
+| `eob_touch_repeat_delay_ms` | 350 | Hold time before arrows start repeating |
+| `eob_touch_repeat_step_ms` | 250 | Repeat interval for forward, back and strafe |
+| `eob_touch_repeat_turn_ms` | 400 | Repeat interval for turns |
+
+## 7. Testing
+
+### 7.1 Where tests run
+
+- **Desktop ScummVM** (logic and visuals):
+  - Build the vendored `third_party/scummvm` source, with our changes, as an SDL build **inside SBX**, following the repository's container rules. Run it headless, for example under Xvfb with scripted mouse input, and capture screenshots.
+  - Use `eob_touch_controls=true`, with the left mouse button standing in for the finger.
+  - Don't build or run on the host. If the sandbox needs extra packages or network access, ask first.
+  - This is the first piece of desktop test tooling; #16 builds on it later.
+- **Game data:**
+  - Use only Greg-provided EOB1/EOB2 data at a location he approves.
+  - Never copy game files into the repository, CI, firmware or published artifacts. Greg's SD card stays read-only.
+- **Device (Sunton), automated:**
+  - Add a timed press to the host tool, such as `press --hold-ms N`, using the existing `0x20 TOUCH` down, wait, up sequence. Keep `0x23 MOUSE` for right-click regression.
+  - Add engine debug messages for touch decisions on a dedicated debug channel. For example: `eob-touch: hand char=2 slot=top tap -> use`, `long-press -> pickup`, `arrow forward repeat n=4`, and `ignored (modal)`.
+  - Tests assert on those messages and on screenshots, so **no human needs to watch the panel**.
+- **Playtest (Greg):** feel only.
+
+### 7.2 Checklists
+
+**Hands and portraits** (EOB1 on device and desktop; EOB2 on desktop)
+- [ ] Tapping a melee weapon attacks; tapping a bow or sling fires; tapping a spellbook or holy symbol opens the spell menu; tapping a potion drinks it; tapping an empty hand punches.
+- [ ] Long-press picks up the item from a hand. With an item on the cursor, a tap places or swaps it.
+- [ ] Top and bottom hands are hit correctly for all six party positions.
+- [ ] A face tap opens the inventory, including with an item on the cursor. Feeding by placing food on the inventory's eat slot still works.
+- [ ] Long-press on a name strip or face starts a swap; tapping another character completes it; tapping the same character or an empty part of the panel cancels it. This works for all six positions.
+- [ ] Tapping a face still opens the inventory. On the inventory screen, the hand slots still pick up and place on a tap.
+- [ ] A two-finger right click does what a desktop right click does: on a hand it uses the item (or picks it up if `mousebtswap` is on), and on a name strip it starts or completes a swap.
+- [ ] A quick tap never picks up; a long-press never attacks.
+
+**Arrows** (EOB1 on device and desktop; EOB2 on desktop)
+- [ ] Holding forward walks steadily and stops on release with no extra steps afterwards, including when walking into a wall.
+- [ ] Holding a turn arrow turns at the slower rate.
+- [ ] Taps 1–2 mm outside the drawn arrows (inside the areas in §4.1) work, including in the left border.
+- [ ] No stolen taps in the camp menu, NPC dialogue boxes, the spell menu, the inventory, floor clicks at the bottom of the 3D view, or the message area.
+
+**Cursor** (EOB1 on device and desktop; EOB2 on desktop)
+- [ ] In touch mode, no pointer is visible when nothing is held: in the dungeon, the inventory, the camp menu, character creation and the main menu.
+- [ ] Picking up an item shows its icon as the cursor. Placing it hides the cursor again.
+- [ ] Held items appear in the same colours as in desktop ScummVM, for at least a weapon, a potion and a scroll, plus a magical item with Detect Magic active.
+- [ ] With touch mode off, the normal pointer appears as usual.
+
+**Backend**
+- [ ] `kFeatureTouchscreen` is reported; the measured two-finger chord window and tap latency are recorded.
+- [ ] Side-border touches map to the edge column; the overlay is unaffected.
+
+**Regression**
+- [ ] With touch mode off, mouse and keyboard behaviour is identical to stock ScummVM.
+- [ ] With touch mode on, keyboard controls and injected serial text and keys still work.
+
+**Playtest (Greg)**
+- [ ] Fight a few encounters on the Sunton using taps only. Does attacking feel immediate, and is long-press reliable?
+- [ ] Walk a long corridor by holding forward.
+
+## 8. Documentation and decisions
+
+- Commit this spec as `docs/touch-controls.md` and keep it current. Add the player-facing gesture guide to README or `docs/build.md`, following the existing documentation entry point.
+- Update `docs/decisions.md`:
+  - **Resolve D-004 (movement-pad handedness):** there is no separate movement pad. The game's own arrows, on the left, are used with enlarged hit areas.
+  - **Add a decision for the touch mapping:** tap to use, long-press to pick up, hold to repeat. Record the polling or state-machine choice and the chord window.
+- Document the device test loop (timed presses, debug log assertions, screenshots) and the desktop SBX harness, with inputs and outputs, limits, and troubleshooting.
+
+## 9. Out of scope for v1
+
+- Dragging items out of hands and between slots (picking up is long-press for now).
+- Swipe movement on the 3D view.
+- Attack-all, quick-cast and any other new helpers.
+- The on-screen keyboard (#9).
+- Remaining touch audit after v1 (#10): spell menus, the camp flow, character creation and other modal screens.
+

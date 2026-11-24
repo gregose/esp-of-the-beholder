@@ -276,6 +276,65 @@ An ACK means the input queue accepted the event, not that it was consumed or act
 
 For **physical** verification, run bounded `monitor`, ask a person to tap and drag while it is active, then inspect `input source=physical` down/move/up logs in SBX. Ask them separately whether the physical panel is stable. Keep these observations distinct from synthetic injection and framebuffer screenshots. The SD smoke test reports whether `games/` can be read using an adapter that rejects every disk write; it never formats the card or copies game files. A successful directory check is not a game boot test.
 
+## Touch controls (#7)
+
+The full spec, choices and verification status are in [touch-controls.md](touch-controls.md). Touch mode is on when the backend reports `kFeatureTouchscreen`, which the firmware does. The ConfMan key `eob_touch_controls=false` turns it off; desktop ScummVM can turn it on with `eob_touch_controls=true`, where the left mouse button stands in for a finger.
+
+### Gesture guide (player)
+
+| Where | Gesture | Result |
+|---|---|---|
+| Hand | Tap | Use the item: attack, fire, cast menu, drink, read; an empty hand punches |
+| Hand | Long-press (450 ms) | Pick the item up onto the cursor; the next tap places it |
+| Hand, item on cursor | Tap | Place or swap the item |
+| Face | Tap | Open the inventory |
+| Face or name strip | Long-press | Start a place swap; tap another character to complete it, or the same one or empty panel to cancel |
+| Movement arrow | Tap / hold | Move once; holding repeats after 350 ms, every 250 ms (steps) or 400 ms (turns) |
+| Anywhere | Two fingers within 50 ms | Right click at the first finger |
+
+The arrows answer in invisible areas covering the whole compass block (game x 0–67, y 121–175), including the panel's left border. In touch mode there is no pointer unless an item is held. Movement beyond 8 game pixels cancels a tap or long-press.
+
+Tunable ConfMan keys (compiled-in defaults; device persistence is #11): `eob_touch_longpress_ms` 450, `eob_touch_move_tolerance` 8, `eob_touch_repeat_delay_ms` 350, `eob_touch_repeat_step_ms` 250, `eob_touch_repeat_turn_ms` 400.
+
+### Touch controls device loop
+
+**Status: tooling in place; not yet run on the device.**
+
+The firmware starts ScummVM with `--debugflags=Touch`, so every engine touch decision goes to the serial log as `eob-touch: ...`. The messages are listed in [touch-controls.md](touch-controls.md). `press` holds an injected touch for a fixed time, so long-presses and arrow repeat need no human:
+
+```sh
+python -m tools.host_device press --port "$PORT" --hold-ms 200  --log-output captures/hand-tap.raw   573 43
+python -m tools.host_device press --port "$PORT" --hold-ms 700  --log-output captures/hand-long.raw  573 43
+python -m tools.host_device press --port "$PORT" --hold-ms 1600 --log-output captures/forward.raw    98 317
+python -m tools.host_device tap   --port "$PORT" --button right --log-output captures/right.raw 573 43
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -a "eob-touch:" captures/{hand-tap,hand-long,forward}.raw'
+```
+
+- **Inputs:** `x y` are panel pixels and `--hold-ms` is 0–10000; the hold is validated before the port opens.
+- **Coordinates:** convert game pixels to panel pixels from the panel fit (`panel_fit_rect`), not fixed constants. On the Sunton that is panel = (16 + 2.4·gx, 2.4·gy). The examples above are the first character's top hand at game (232,18) and the forward arrow at game (34,132). Another board has a different fit.
+- **Outputs:** raw replies and device logs, recorded during the hold and for one second after it. Pair them with `screenshot` captures, decoded in SBX, for visual checks.
+- **Expected:**
+  - A 200 ms press logs `tap -> use`; a 700 ms press logs `long-press -> pickup`.
+  - A 1600 ms press on forward logs `arrow forward press`, then `repeat n=1` and later repeats while the party can walk, and finally `stop ... released` or `blocked`.
+- **Limits:**
+  - Injected `TOUCH` frames bypass the GT911 gesture recogniser and its chord delay, so they test engine timing, not the physical tap path.
+  - Serial-injected holds include UART and queue latency.
+  - The one-second tail can miss late lines.
+  - The game must already be in the dungeon with a party.
+  - Long screenshots lock the framebuffer and delay queued input; don't capture during a timed press.
+- **Human step:** Greg's §7.2 playtest is about feel only. Measuring the physical chord window needs a bounded `monitor` while someone makes two-finger taps; read `sunton-touch: touch chord gap_ms=N` in SBX.
+
+### Desktop SBX harness
+
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. EOB data exists only on Greg's read-only microSD and must not be copied into SBX, the repository or artifacts, so the harness needs a data source Greg approves before it can run the game. Until then, `tests/test_eob_touch.py` covers the pure decision helpers on the host. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim.
+
+### Troubleshooting
+
+- **No `eob-touch:` lines:** the firmware may predate `--debugflags=Touch`, touch mode may be off (`eob_touch_controls`), or the press missed a target. Check the `input source=injected` consumer line first.
+- **Arrow repeat stops after one step:** the step was blocked, the finger left the arrow area, or a modal list replaced the play-field buttons. The `stop` reason says which.
+- **A pointer is visible in touch mode:** an FM Towns or SegaCD cursor path, which is not covered, or touch mode is off.
+
 ## Troubleshooting
 
 - **`docker ps` fails:** this does not diagnose SBX. Check `sbx daemon status` and, if stopped, run `sbx daemon start`; then retry the documented `sbx` commands. If SBX itself fails, stop and report. Do not start or switch to Docker, Colima, or another runtime.
