@@ -487,7 +487,7 @@ def main() -> None:
     tap.set_defaults(handler=command_protocol)
 
     press = commands.add_parser("press", help="hold a touch for a fixed time, e.g. a long-press or arrow repeat")
-    add_serial_options(press)
+    add_serial_options(press, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))
     press.add_argument("x", type=int)
     press.add_argument("y", type=int)
     press.add_argument("--hold-ms", type=int, required=True,

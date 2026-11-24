@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, read_frame
+from tools.host_device import capture_screenshot, command_flash, command_monitor, command_protocol, main, read_frame
 from tools.serial_protocol import (
     CHUNK_OFFSET,
     OP_ACK,
@@ -93,6 +93,15 @@ def flash_args(directory, target="esp32s3", digest=None):
 
 
 class HostFlashTests(unittest.TestCase):
+    def test_press_cli_uses_runtime_baud(self):
+        argv = ["host_device", "press", "--port", "/dev/ttyTEST", "--hold-ms", "200", "12", "34"]
+        with patch("sys.argv", argv), patch.dict("os.environ", {"ESP_SERIAL_BAUD": "230400"}), \
+                patch("tools.host_device.command_protocol") as handler:
+            main()
+        args = handler.call_args.args[0]
+        self.assertEqual((args.command, args.baud, args.hold_ms, args.x, args.y),
+                         ("press", 230400, 200, 12, 34))
+
     def test_tap_selects_right_mouse_or_legacy_left_touch(self):
         for button, opcode, payloads in (
             ("left", OP_TOUCH, [touch_payload(a, 600, 120) for a in (0, 2)]),
