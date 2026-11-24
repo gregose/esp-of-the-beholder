@@ -23,6 +23,7 @@
 
 #include "kyra/engine/eobcommon.h"
 #include "kyra/gui/gui_eob.h"
+#include "kyra/gui/eob_touch_keyboard_input.h"
 #include "kyra/script/script_eob.h"
 #include "kyra/text/text_rpg.h"
 #include "kyra/engine/timer.h"
@@ -3237,25 +3238,30 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 			_vm->updateInput();
 			in = checkClickableCharactersSelection();
 
-			for (Common::List<KyraEngine_v1::Event>::const_iterator evt = _vm->_eventList.begin(); evt != _vm->_eventList.end(); ++evt) {
-				if (evt->event.type == Common::EVENT_KEYDOWN) {
-					_keyPressed = evt->event.kbd;
-					in = _keyPressed.ascii;
+			if (_touchKb) {
+				if (!_vm->_eventList.empty())
+					EoBTouchKeyboard::consumeFrontKeyDown(_vm->_eventList.front().event, _keyPressed, in);
+			} else {
+				for (Common::List<KyraEngine_v1::Event>::const_iterator evt = _vm->_eventList.begin(); evt != _vm->_eventList.end(); ++evt) {
+					if (evt->event.type == Common::EVENT_KEYDOWN) {
+						_keyPressed = evt->event.kbd;
+						in = _keyPressed.ascii;
 
-					if (_vm->_flags.platform == Common::kPlatformFMTowns && _keyPressed.ascii > 31 && _keyPressed.ascii < 123) {
-						Common::String s;
-						s.insertChar(in & 0xff, 0);
-						s = _vm->makeTwoByteString(s);
-						if (s.empty()) {
-							in = 0;
-						} else {
-							_csjis[0] = s[0];
-							_csjis[1] = s[1];
-							_csjis[2] = 0;
-							in = 0x89;
+						if (_vm->_flags.platform == Common::kPlatformFMTowns && _keyPressed.ascii > 31 && _keyPressed.ascii < 123) {
+							Common::String s;
+							s.insertChar(in & 0xff, 0);
+							s = _vm->makeTwoByteString(s);
+							if (s.empty()) {
+								in = 0;
+							} else {
+								_csjis[0] = s[0];
+								_csjis[1] = s[1];
+								_csjis[2] = 0;
+								in = 0x89;
+							}
 						}
+						break;
 					}
-					break;
 				}
 			}
 			_vm->removeInputTop();

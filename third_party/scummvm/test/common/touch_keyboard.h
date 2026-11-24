@@ -4,6 +4,7 @@
 
 #include <cxxtest/TestSuite.h>
 
+#include "common/events.h"
 #include "common/text_entry.h"
 #include "common/touch_keyboard.h"
 #include "engines/kyra/gui/eob_touch_keyboard_input.h"
@@ -46,11 +47,10 @@ inline Common::KeyState key(Common::KeyCode code, uint16 ascii) {
 	return k;
 }
 
-// A faithful model of the DOS path of GUI_EoB::getTextInput: per outer
-// iteration the cursor mirror is refreshed, _keyPressed is reset, and the
-// inner loop calls the hook, scans for the first KEYDOWN (which overwrites
-// `in` and _keyPressed) and removes the front event. The editing rules
-// below mirror the stock code.
+// Model the keyboard-active DOS path of GUI_EoB::getTextInput. Each outer
+// iteration refreshes the cursor mirror and resets _keyPressed; the inner
+// loop calls the hook, consumes a front KEYDOWN and removes the front event.
+// The editing rules below mirror the stock code.
 class StockLoopModel {
 public:
 	StockLoopModel(Core &core, const char *text, int maxLen) : _core(core), _maxLen(maxLen), _numEvents(0), _done(false), _cancelled(false) {
@@ -63,7 +63,13 @@ public:
 
 	void pushKey(const Common::KeyState &k) {
 		assert(_numEvents < ARRAYSIZE(_events));
-		_events[_numEvents++] = k;
+		_events[_numEvents].type = Common::EVENT_KEYDOWN;
+		_events[_numEvents++].kbd = k;
+	}
+
+	void pushMouse() {
+		assert(_numEvents < ARRAYSIZE(_events));
+		_events[_numEvents++].type = Common::EVENT_LBUTTONUP;
 	}
 
 	// Runs one outer iteration. Returns false if the inner loop found no input.
@@ -73,13 +79,21 @@ public:
 		_keyPressed.reset();
 
 		for (int pass = 0; !in && pass < 8; ++pass) {
-			bool keyDown = _numEvents > 0;
-			bool editKeyDown = keyDown && EoBKb::isEditingKey(_events[0].keycode);
+			bool keyDown = false;
+			bool editKeyDown = false;
+			for (uint i = 0; i < _numEvents; ++i) {
+				if (_events[i].type == Common::EVENT_KEYDOWN) {
+					keyDown = true;
+					if (EoBKb::isEditingKey(_events[i].kbd.keycode))
+						editKeyDown = true;
+				}
+			}
 			in = EoBKb::arbitrateTouchInput(_core, keyDown, editKeyDown, _keyPressed);
 			if (_numEvents) {
-				_keyPressed = _events[0];
-				in = _keyPressed.ascii;
-				memmove(_events, _events + 1, sizeof(_events[0]) * --_numEvents);
+				EoBKb::consumeFrontKeyDown(_events[0], _keyPressed, in);
+				for (uint i = 1; i < _numEvents; ++i)
+					_events[i - 1] = _events[i];
+				--_numEvents;
 			}
 		}
 		if (!in)
@@ -138,7 +152,7 @@ public:
 	Core &_core;
 	char _dest[32];
 	int _len, _pos, _maxLen;
-	Common::KeyState _events[16];
+	Common::Event _events[16];
 	uint _numEvents;
 	Common::KeyState _keyPressed;
 	bool _done, _cancelled;
@@ -457,6 +471,45 @@ public:
 		loop.pushKey(key(Common::KEYCODE_x, 'X'));
 		loop.run();
 		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("XQW"));
+	}
+
+	void test_mouse_event_before_serial_char_does_not_duplicate_it() {
+		using namespace TouchKeyboardTest;
+		StockLoopModel loop(_core, "", 10);
+		loop.pushMouse();
+		loop.pushKey(key(Common::KEYCODE_x, 'X'));
+		tapKey(_core, kQ, _now);
+		loop.run();
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("XQ"));
+	}
+
+	void test_ascii_zero_edit_before_serial_char_is_not_lost() {
+		using namespace TouchKeyboardTest;
+		static const Common::KeyCode edits[] = {
+			Common::KEYCODE_LEFT, Common::KEYCODE_RIGHT, Common::KEYCODE_BACKSPACE
+		};
+		static const char *expected[] = { "AXQB", "AXQB", "AXQ" };
+		for (uint i = 0; i < ARRAYSIZE(edits); ++i) {
+			_core.begin(&Kyra::EoBTouchKeyboard::kLayout, _now);
+			StockLoopModel loop(_core, "AB", 10);
+			if (edits[i] == Common::KEYCODE_RIGHT)
+				loop._pos = 0;
+			loop.pushKey(key(edits[i], 0));
+			loop.pushKey(key(Common::KEYCODE_x, 'X'));
+			tapKey(_core, kQ, _now);
+			loop.run();
+			TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String(expected[i]));
+		}
+	}
+
+	void test_consecutive_ascii_zero_edits_each_complete() {
+		using namespace TouchKeyboardTest;
+		StockLoopModel loop(_core, "ABCD", 10);
+		loop.pushKey(key(Common::KEYCODE_LEFT, 0));
+		loop.pushKey(key(Common::KEYCODE_LEFT, 0));
+		tapKey(_core, kQ, _now);
+		loop.run();
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("ABQCD"));
 	}
 
 	void test_field_tap_moves_cursor_through_stock_loop() {

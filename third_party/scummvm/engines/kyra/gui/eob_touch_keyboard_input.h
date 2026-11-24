@@ -31,7 +31,7 @@
 #ifndef KYRA_EOB_TOUCH_KEYBOARD_INPUT_H
 #define KYRA_EOB_TOUCH_KEYBOARD_INPUT_H
 
-#include "common/keyboard.h"
+#include "common/events.h"
 #include "common/touch_keyboard.h"
 
 namespace Kyra {
@@ -43,12 +43,21 @@ inline bool isEditingKey(Common::KeyCode code) {
 		|| code == Common::KEYCODE_RIGHT || code == Common::KEYCODE_KP6;
 }
 
+inline void consumeFrontKeyDown(const Common::Event &event, Common::KeyState &keyPressed, int &input) {
+	if (event.type != Common::EVENT_KEYDOWN)
+		return;
+	keyPressed = event.kbd;
+	input = keyPressed.ascii;
+	if (!input && isEditingKey(keyPressed.keycode))
+		input = 1;
+}
+
 /**
  * Returns the value the hook hands to the stock inner loop and updates the
  * GUI's _keyPressed for it. At most one touch action is emitted per call.
  *
- * keyDownPending:     a KEYDOWN is queued anywhere in the event list; the
- *                     stock scan would overwrite a touch action, so wait.
+ * keyDownPending:     a KEYDOWN is queued anywhere in the event list; give
+ *                     the physical or serial input priority.
  * editKeyDownPending: that KEYDOWN is an editing/navigation key; it cancels
  *                     a pending field-tap caret target.
  * keyPressed:         the GUI's _keyPressed, possibly still holding an
