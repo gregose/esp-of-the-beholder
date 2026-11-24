@@ -126,22 +126,19 @@ To compile-check the EOB renderer on the host, configure a second directory (for
 ### Firmware build
 
 Commit first, then run `tools/build.sh` as described in [build.md](build.md) §2.
-Evidence from 2026-11-24 for revision `38985490b4dfd6b9ef9ddff7ee011a1fe93ee56b`
-on the refreshed #7 dependency and merged #26/#30 base:
+Evidence from 2026-11-24 for revision `7739535f4177d0d11ea45c0759a6ebad17dd8e26`
+on #7's first-contact gesture tip `1d15f97fa5a` and the merged #26/#30 base:
 
-- The build succeeded with `scummvm.dirty: false` and an empty dirty-path list. The image SHA-256 is `d375327d92f6339488a167e458c8e003d1be82e7c11da63732c413c46892af17` (15,794,176 bytes), and the ScummVM `source_tree_sha256` is `3e9980aacccbc9d662253b5c8b3654c5a8edc0edf01d54d7b752515403035e61`. Image and source hashes were checked against the manifest.
-- The app is `0x4416c0` bytes with 61% of the partition free. It is 36,496 bytes more than the #26 baseline `0x438830`; that increase includes #30, #7 and #9, not the keyboard alone. `idf.py size` reports 174,014 bytes of DIRAM used.
+- The build succeeded with `scummvm.dirty: false` and an empty dirty-path list. The image SHA-256 is `5584ff010f29e7962ea4cd58093dba54b81ed8d13d6607f8bccd5f161304dd0d` (15,794,176 bytes), and the ScummVM `source_tree_sha256` is `3e9980aacccbc9d662253b5c8b3654c5a8edc0edf01d54d7b752515403035e61`. Image and source hashes were checked against the manifest, and the app bytes match the merged image at `0x10000`.
+- The app is `0x441470` bytes (SHA-256 `a6b94e092384b85990350133cdf0a7f350df4618de36d9759c9102f466e780ca`) with 61% of the partition free. It is 35,904 bytes more than the #26 baseline `0x438830`; that increase includes #30, #7 and #9, not the keyboard alone. `idf.py size` reports 174,014 bytes of DIRAM used.
 - The keyboard-related objects contain 12 bytes of `.bss` for the signal, 32 bytes of `.data` for the layout's `Rect` initialisers, and 4 bytes of `.bss` for the backend mode. These object sizes are not an isolated whole-image RAM delta.
 - While a prompt is open, the 44,800-byte underlay is expected to prefer PSRAM: the backend enables PSRAM-first allocations with `heap_caps_malloc_extmem_enable(0)`. The core state is about 600 bytes of transient heap. Actual allocation locations and runtime heap deltas need device verification; both allocations are freed on exit.
 
-For device testing, the documentation-only successor
-`b3ee13c544dfbb39fad742e7a113118181cffb33` was rebuilt so the manifest matched
-the current source. Its clean build's app SHA-256 is
-`d67948fddafb5234eca87712dfb795870a2ff00e4cbaf5a16ee5bba3d578b661`
-and its merged-image SHA-256 is
-`aef1931c7d60be83bd81fc10fbd5648d54a26b9e72e82c7519b6168da3996422`.
-The app, ELF, merged image and manifest are preserved locally under
-`captures/keyboard-candidate-b3ee13c5-20261124/`.
+The app, ELF, partition table, merged image and manifest are preserved locally
+under `captures/keyboard-candidate-7739535-20261124/`. Earlier candidates,
+including the app-only flashed `b3ee13c544d` in
+`captures/keyboard-candidate-b3ee13c5-20261124/`, predate #7's gesture change
+and are superseded.
 
 ### Device verification (blocked)
 
