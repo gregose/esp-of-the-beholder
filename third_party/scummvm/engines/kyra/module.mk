@@ -128,6 +128,7 @@ MODULE_OBJS += \
 	graphics/screen_eob_towns.o \
 	gui/automap_eob.o \
 	gui/gui_eob.o \
+	gui/gui_eob_touchkb.o \
 	gui/gui_eob_segacd.o \
 	gui/saveload_eob.o \
 	resource/resource_segacd.o \
