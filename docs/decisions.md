@@ -118,7 +118,7 @@ Record decisions that change implementation scope or constraints here. Recommend
 
 - **Status:** Implemented for #7 on top of merged main. Host tests, the SBX build and bounded serial-injected EOB1 device checks pass. Desktop, physical touch and playtest checks remain open; see [touch controls](touch-controls.md#implementation-status-v1-2026-11-24).
 - **Decision:**
-  - The backend stays game-agnostic. A tap is a left press and release at the finger. A two-finger chord within `TOUCH_CHORD_MS` (50 ms, not yet measured on the GT911) is a right click. There is no long-press-to-right-click conversion.
+  - The backend stays game-agnostic. A tap is a left press and release at the finger, sent on contact with no wait. The first finger is authoritative and extra contacts are ignored. There is no two-finger right click and no long-press-to-right-click conversion: the pinned EOB1/EOB2 audit found that every right-click action has a touch-mode tap or long-press equivalent, so Greg removed the chord fallback (2026-11-25).
   - Touch mode follows `kFeatureTouchscreen`, overridable with `eob_touch_controls`. The EOB engine owns the game rules: tap a hand to use, long-press to pick up, long-press a face or name strip to swap, hold an arrow to repeat, enlarged arrow areas, and no pointer when nothing is held.
   - With touch mode off, the engine behaves as stock ScummVM.
 - **Long-press:** polled inside the hand, face and name-strip handler (`updateInput()` every 5 ms, at most `eob_touch_longpress_ms`) rather than through a main-loop state machine. This blocks only during a deliberate press on those targets and keeps the change local. Queued events stay in place. The decision is the pure helper `EoBTouch::classifyPress`, which is unit-tested.

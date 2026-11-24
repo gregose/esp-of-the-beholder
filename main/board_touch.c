@@ -5,7 +5,6 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "touch_gesture.h"
@@ -31,7 +30,6 @@ static void touch_task(void *arg)
     touch_gesture_t gesture = {0};
     touch_contact_t contacts[5] = {0};
     unsigned contact_count = 0;
-    uint32_t first_contact_ms = 0;
     unsigned errors = 0;
     for (;;) {
         uint8_t status;
@@ -56,14 +54,6 @@ static void touch_task(void *arg)
                         }
                     }
                     if (valid) {
-                        uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
-                        // Log the first-to-second contact gap to tune TOUCH_CHORD_MS.
-                        if (!contact_count && count) {
-                            first_contact_ms = now_ms;
-                        } else if (contact_count == 1 && count >= 2) {
-                            ESP_LOGI(TAG, "touch chord gap_ms=%u",
-                                     (unsigned)(now_ms - first_contact_ms));
-                        }
                         for (unsigned i = 0; i < count; ++i) contacts[i] = next[i];
                         contact_count = count;
                     } else {
@@ -83,12 +73,9 @@ static void touch_task(void *arg)
         } else {
             errors = 0;
         }
-        touch_mouse_event_t events[2];
-        size_t n = touch_gesture_update(&gesture, contacts, contact_count,
-                                        (uint32_t)(esp_timer_get_time() / 1000), events);
-        for (size_t i = 0; i < n; ++i) {
-            touch_mouse_event_t *e = &events[i];
-            uint8_t payload[] = {e->action, e->button, e->x, e->x >> 8, e->y, e->y >> 8};
+        touch_mouse_event_t e;
+        if (touch_gesture_update(&gesture, contacts, contact_count, &e)) {
+            uint8_t payload[] = {e.action, e.button, e.x, e.x >> 8, e.y, e.y >> 8};
             while (!device_submit_input(0x23, payload, sizeof(payload), true)) {
                 ESP_LOGW(TAG, "input queue full; retrying touch event");
                 vTaskDelay(pdMS_TO_TICKS(20));

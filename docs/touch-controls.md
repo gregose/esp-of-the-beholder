@@ -19,12 +19,13 @@ The first set of touch-control improvements for Eye of the Beholder 1 and 2 (DOS
 > - **The yellow cursor is a deliberate backend override**: `drawCursorInto` in `main/esp-graphics.cpp` paints every opaque cursor pixel bright yellow. It is a confirmed bug to fix; Greg checked that stock desktop ScummVM doesn't do this (§5.3).
 > - **Sunton scaling is 2.4×, not 2×.** 320×200 maps to 768×480, centred with 16-pixel black borders left and right. Sizes in §4.2 are recalculated.
 > - **Touches in the left and right borders are currently dropped.** The left border sits right next to the arrows, so it should count as the game's edge column (§4.3).
-> - **Reuse the paused #7 work-in-progress**: the `0x23 MOUSE` serial opcode and the two-finger gesture state machine. Bound its chord delay (§1).
+> - **Reuse the paused #7 work-in-progress**: the `0x23 MOUSE` serial opcode and the gesture state machine (§1). *Revised 2026-11-25:* the two-finger right click was later removed (§1).
 > - **Device tests are automated and log-based**, with timed presses. They must not depend on Greg watching the panel (§7).
 > - **EOB2 runs only on desktop for now.** Device support for EOB2 is #12, so EOB2 checks here are desktop-only.
 > - **Right-click audit (pinned source).**
 >   - Only the hands and the name strips do something different on a right click. Every other button, menu and dialogue treats a right click like a left one. The save/load slots and the character-generation portrait picker accept only the left button.
 >   - So long-press is limited to the hands, the faces and the name strips. Adding it anywhere else would only delay the tap.
+  - Re-checked 2026-11-25: in touch mode every right-click action has a single-finger equivalent (tap a hand to use, long-press a hand to pick up, long-press a name strip or face to start a swap, tap another character to complete it). The two-finger right-click fallback was therefore unnecessary and Greg had it removed.
 >   - Every EOB button fires on the **press**, so long-press needs the action held back until the finger lifts or the threshold passes (§2.1).
 > - **`mousebtswap` affects only the hands**, contrary to the first draft of this review. It still isn't used, because a tap can't be told from a long-press at the moment of the press.
 > - **Party swap:**
@@ -41,7 +42,7 @@ where it lives:
 
 | Spec | Where |
 |---|---|
-| §1 backend: `kFeatureTouchscreen`, two-finger right click, `0x23 MOUSE` | `main/esp-graphics.cpp`, `main/touch_gesture.c`, `main/board_touch.c`, `main/protocol_endpoint.c` |
+| §1 backend: `kFeatureTouchscreen`, single-finger gestures, `0x23 MOUSE` | `main/esp-graphics.cpp`, `main/touch_gesture.c`, `main/board_touch.c`, `main/protocol_endpoint.c` |
 | §2 hands, faces, name strips, swap completion | `engines/kyra/gui/gui_eob.cpp` (`touch_handleCharBoxPress`, `touch_completeCharacterSwap`, shared `gui_completeCharacterSwap`) |
 | §3 hold to repeat | `touch_updateArrowHold`, called from `EoBCoreEngine::runLoop` |
 | §4 arrow areas | `EoBCoreEngine::gui_initButton` and the table in `engines/kyra/engine/eob_touch.h` |
@@ -65,7 +66,7 @@ where it lives:
   - A repeat fires only after the previous move has been drawn (`!_sceneUpdateRequired`), so nothing queues.
   - A press made into a wall bumps once more at the first repeat, then stops.
 - **Hidden pointer:** a 1×1 cursor whose only pixel is the key colour. The backend stores nothing for a fully transparent cursor.
-- **Chord window:** `TOUCH_CHORD_MS` is 50 ms, down from 120 in the WIP. That is the spec target, but it is **not yet measured** on the GT911. The firmware logs `sunton-touch: touch chord gap_ms=N` so it can be tuned.
+- **No two-finger right click** (Greg, 2026-11-25). The right-click audit found no touch-mode action that needs it, so the chord recogniser and its `TOUCH_CHORD_MS` wait are gone. The first finger sends left down on contact, with no wait. It is authoritative: extra contacts are ignored, and after it lifts nothing new starts until every finger is up. Right click remains available from a real mouse on desktop and from `0x23 MOUSE` injection.
 - **Hardware-agnostic:** engine touch logic uses 320×200 game pixels. The backend derives scale, letterbox and clamping from the panel and game sizes (`panel_fit_rect`, `panel_map_point`). The 2.4× and millimetre figures in §4.2 describe the Sunton only.
 - **Not in v1:** the text-entry mode for the on-screen keyboard (#9). Its session adds that mode to `touch_gesture.c` later.
 
@@ -84,7 +85,7 @@ where it lives:
   - Held movement repeated in a corridor and stopped on release or a wall; a turn repeated at the slower interval. Leaving an arrow, opening the spellbook, and pressing the camp menu's covered arrow area stopped or avoided repeat as appropriate. Enlarged areas above and below the artwork, the left border, the right-border hand and an inventory-screen border arrow responded.
   - Injected right-button input opened a spellbook and started/completed a name-strip swap. CRC-validated screenshots showed a multicoloured held-weapon cursor and its disappearance on placement; they also showed injected keyboard movement and text. The text was entered into an empty save-name field and cancelled without saving.
 - **Not yet verified:**
-  - Physical GT911 chord timing, latency and gesture feel; sustained combat and walking; physical panel stability. Injected input does not test the physical recogniser.
+  - Physical GT911 tap latency, multi-finger rejection and gesture feel; sustained combat and walking; physical panel stability. Injected input does not test the physical recogniser.
   - EOB2, desktop and touch-mode-off regression; the two unoccupied party positions; potion, bow/sling, food and Detect Magic interactions; other cursor colours against desktop; NPC dialogue and overlay border behavior.
 - **Desktop SBX harness: pending.** The pinned sandbox lacks the needed SDL/headless tooling, whose installation requires approval under §7.1. Running the games also needs a data location Greg approves; the microSD stays read-only and game data must not be copied into the repository, firmware, CI or published artifacts. The device loop in [build.md](build.md#touch-controls-device-loop) is the available automated path until then.
 
@@ -112,10 +113,10 @@ Implement the hand, arrow and cursor features **in the EOB engine code**, behind
 - Tap: a left-button press and release at the finger position, with accurate timing. The engine measures long-presses itself.
 - Drag: a left-button press, mouse moves, release.
 - **No** long-press-to-right-click conversion and **no** drag-to-two-clicks conversion. The current backend already does neither; keep it that way. Doing it in both places would fire actions twice.
-- A two-finger tap sends a right click at the first finger's position, as a fallback for any right-click use not covered here. **Reuse the gesture state machine from the paused #7 work-in-progress** (`main/touch_gesture.c`, commit `9590bc2`).
-  - That code holds every single-finger press for up to `TOUCH_CHORD_MS` (120 ms) while it waits to see whether a second finger arrives, which delays every tap.
-  - Measure the real gap between contacts on the GT911 and cut the window to the smallest reliable value; aim for 50 ms or less.
-  - Record the chosen value and the resulting tap latency. The engine times long-presses from the moment it receives the left press, so a fixed delay doesn't skew them; it only adds lag.
+- **No two-finger right click** (revised 2026-11-25). The original spec asked for a two-finger tap to send a right click, reusing the chord state machine from the paused #7 work-in-progress (`main/touch_gesture.c`, commit `9590bc2`), which held every single-finger press up to `TOUCH_CHORD_MS` waiting for a second finger. The audit in §2.1 shows every right-click action already has a tap or long-press equivalent in touch mode, so Greg removed the fallback.
+  - The first finger is authoritative. It sends a left press immediately on contact, moves with that finger, and releases when it lifts.
+  - Extra contacts are ignored. If the first finger lifts while others remain, nothing new starts until every finger is up, so a leftover finger can't trigger a stray click.
+  - Right click still works from a real mouse (desktop) and from `0x23 MOUSE` injection.
 - Treat touches that land in the side borders as being on the game's nearest edge column; see §4.3.
 
 ## 2. Character hands and portraits
@@ -149,7 +150,7 @@ From `gui/gui_eob.cpp`:
     - menus, dialogue buttons and "more" prompts;
     - most character-generation screens.
   - Two places accept only the left button: the character-generation portrait picker and the save/load slot list. A right click there does nothing.
-  - So the two-finger right click is harmless everywhere, but it does something different from a tap only on the hands and the name strips.
+  - So only the hands and the name strips need touch equivalents for the right click, and §2.2 provides them. No two-finger right click is needed.
 
 ### 2.2 Touch rules (touch mode on)
 
@@ -164,7 +165,8 @@ From `gui/gui_eob.cpp`:
 | Another character's box, while a swap is in progress | Any | Tap or long-press | **Complete the swap.** Stock swap mode cancels on any left click, so this needs a small touch-mode change in `clickedAbortCharSwitch`. |
 | The same character or an empty part of the panel, while a swap is in progress | Any | Tap | Cancel the swap (unchanged) |
 | Hand slots on the inventory screen | Any | Tap | Unchanged. On that screen they're ordinary inventory slots that pick up and place, as on desktop. No long-press. |
-| Anywhere | Right button (two-finger fallback or USB mouse) | Any | Keeps its desktop meaning. The touch mapping applies only to left presses. |
+| Anywhere | Second or later finger while one is down | Any | Ignored. The first finger stays in control; there is no two-finger right click. |
+| Anywhere | Right button (real mouse on desktop, or `0x23 MOUSE` injection) | Any | Keeps its desktop meaning. The touch mapping applies only to left presses. |
 
 **No drag gesture.** After a long-press picks an item up, lifting the finger does **not** drop it. The item stays on the cursor, as with a normal click in EOB, and the **next tap** places it wherever it should go (another hand, the floor, thrown into the 3D view, or an inventory slot or the eat slot after tapping a face to open that inventory). EOB's existing tap-to-pick-up and tap-to-drop handling everywhere else stays exactly as it is.
 
@@ -324,7 +326,7 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 - [ ] A face tap opens the inventory, including with an item on the cursor. Feeding by placing food on the inventory's eat slot still works.
 - [ ] Long-press on a name strip or face starts a swap; tapping another character completes it; tapping the same character or an empty part of the panel cancels it. This works for all six positions.
 - [ ] Tapping a face still opens the inventory. On the inventory screen, the hand slots still pick up and place on a tap.
-- [ ] A two-finger right click does what a desktop right click does: on a hand it uses the item (or picks it up if `mousebtswap` is on), and on a name strip it starts or completes a swap.
+- [ ] Putting a second finger down while one is touching does nothing: no attack, no swap and no extra click. Lifting the first finger releases the press, and the leftover finger does not start a new one.
 - [ ] A quick tap never picks up; a long-press never attacks.
 
 **Arrows** (EOB1 on device and desktop; EOB2 on desktop)
@@ -340,7 +342,7 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 - [ ] With touch mode off, the normal pointer appears as usual.
 
 **Backend**
-- [ ] `kFeatureTouchscreen` is reported; the measured two-finger chord window and tap latency are recorded.
+- [ ] `kFeatureTouchscreen` is reported; the physical tap latency is recorded.
 - [ ] Side-border touches map to the edge column; the overlay is unaffected.
 
 **Regression**
@@ -356,7 +358,7 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 - Commit this spec as `docs/touch-controls.md` and keep it current. Add the player-facing gesture guide to README or `docs/build.md`, following the existing documentation entry point.
 - Update `docs/decisions.md`:
   - **Resolve D-004 (movement-pad handedness):** there is no separate movement pad. The game's own arrows, on the left, are used with enlarged hit areas.
-  - **Add a decision for the touch mapping:** tap to use, long-press to pick up, hold to repeat. Record the polling or state-machine choice and the chord window.
+  - **Add a decision for the touch mapping:** tap to use, long-press to pick up, hold to repeat. Record the polling or state-machine choice and the removal of the two-finger right click.
 - Document the device test loop (timed presses, debug log assertions, screenshots) and the desktop SBX harness, with inputs and outputs, limits, and troubleshooting.
 
 ## 9. Out of scope for v1

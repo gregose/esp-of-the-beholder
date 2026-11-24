@@ -69,25 +69,17 @@ python -m tools.host_device tap --port "$PORT" --baud 115200 \
 sends two MOUSE frames. ACKs and `input source=injected ... button=right` logs prove
 queueing/consumption, not a successful attack or physical touch recognition.
 
-The GT911 physical path reads all contacts with tracking IDs. Place one finger on
-the target, then add a second anywhere on the panel **within 50 ms**
-(`TOUCH_CHORD_MS`; a starting value, not yet measured on the GT911), before moving the first more than 12 panel pixels: this emits one right down/up pair at
-the first finger's initial point immediately when the second arrives. Lift
-**all** fingers before the next click. There is no long-press attack, right-button
-hold/drag, persistent click mode, or coordinate-specific inversion. Each
-one-to-two-finger transition logs `sunton-touch: touch chord gap_ms=N` so the
-window can be tuned from real contacts.
+The GT911 physical path reads all contacts with tracking IDs. The first finger
+down is authoritative: it emits left down immediately at its position (within the
+20 ms polling cadence), left moves while it moves, and left up at its last position
+when it lifts. Extra fingers are ignored and never produce a right click. If the
+first finger lifts while others remain, the press is released and nothing new
+starts until all fingers are up. There is no two-finger right click, long-press
+attack, persistent click mode or coordinate-specific inversion; on the device,
+right-button input comes only from `0x23 MOUSE`. Events are retried, rather
+than dropped, under input-queue pressure, so a release cannot be silently lost
+there.
 
-A one-finger tap emits left down/up on release. Holding one finger starts left
-down after 50 ms (plus the 20 ms polling cadence); moving more than 12 pixels
-starts a left drag immediately, from the original point. Later extra fingers
-cannot turn a committed left press/drag into a right-click. Contact reordering
-does not move the pointer to another finger; loss of the tracked finger releases
-left and waits for all fingers up. Events are retried, rather than dropped,
-under input-queue pressure, so a release cannot be silently lost there.
-
-These are functional left-click semantics with a deliberate, bounded initial
-hold delay; they are not zero-latency physical mouse emulation. The thresholds
-live in `main/touch_gesture.h`; `tests/test_touch_gesture.py` exercises the production
-C state machine without hardware. Game-level touch rules (tap, long-press, held
+The recogniser lives in `main/touch_gesture.c`; `tests/test_touch_gesture.py`
+exercises the production C state machine without hardware. Game-level touch rules (tap, long-press, held
 arrows) live in the engine; see [touch controls](touch-controls.md).

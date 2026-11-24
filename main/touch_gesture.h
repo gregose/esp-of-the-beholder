@@ -4,9 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { TOUCH_CHORD_MS = 50, TOUCH_DRAG_SLOP = 12 };
 enum { TOUCH_MOUSE_DOWN = 0, TOUCH_MOUSE_MOVE = 1, TOUCH_MOUSE_UP = 2 };
-enum { TOUCH_MOUSE_LEFT = 0, TOUCH_MOUSE_RIGHT = 1 };
+enum { TOUCH_MOUSE_LEFT = 0 };
 
 typedef struct {
     uint8_t id;
@@ -20,18 +19,19 @@ typedef struct {
 
 typedef struct {
     uint8_t phase, primary_id;
-    uint16_t start_x, start_y, last_x, last_y;
-    uint32_t started;
+    uint16_t last_x, last_y;
 } touch_gesture_t;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Call with the latest complete contact snapshot, including idle timer ticks.
- * Zero-initialize state; output needs room for at least two events. */
+/* Call with each complete contact snapshot; zero-initialize state.
+ * The first contact is a left button press, released when that finger lifts.
+ * Additional contacts are ignored. After a release, every finger must lift
+ * before another press can start. Returns the number of events (0 or 1). */
 size_t touch_gesture_update(touch_gesture_t *state, const touch_contact_t *contacts,
-                           size_t count, uint32_t now, touch_mouse_event_t output[2]);
+                           size_t count, touch_mouse_event_t *output);
 
 #ifdef __cplusplus
 }

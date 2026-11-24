@@ -290,7 +290,7 @@ The full spec, choices and verification status are in [touch-controls.md](touch-
 | Face | Tap | Open the inventory |
 | Face or name strip | Long-press | Start a place swap; tap another character to complete it, or the same one or empty panel to cancel |
 | Movement arrow | Tap / hold | Move once; holding repeats after 350 ms, every 250 ms (steps) or 400 ms (turns) |
-| Anywhere | Two fingers within 50 ms | Right click at the first finger |
+| Anywhere | Extra fingers | Ignored; only the first finger counts, and there is no two-finger right click |
 
 The arrows answer in invisible areas covering the whole compass block (game x 0–67, y 121–175), including the panel's left border. In touch mode there is no pointer unless an item is held. Movement beyond 8 game pixels cancels a tap or long-press.
 
@@ -334,12 +334,12 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   - A 200 ms press logs `tap -> use`; a 700 ms press logs `long-press -> pickup`.
   - A 1600 ms press on forward logs `arrow forward press`, then `repeat n=1` and later repeats while the party can walk, and finally `stop ... released` or `blocked`.
 - **Limits:**
-  - Injected `TOUCH` frames bypass the GT911 gesture recogniser and its chord delay, so they test engine timing, not the physical tap path.
+  - Injected `TOUCH` frames bypass the GT911 gesture recogniser, so they test engine timing, not the physical tap path.
   - The host bounds each blocking log read by the time remaining before release. Serial-injected holds still include UART, scheduling and queue latency; they are not precise physical contact measurements.
   - The one-second tail can miss late lines.
   - The game must already be in the dungeon with a party.
   - Long screenshots lock the framebuffer and delay queued input; don't capture during a timed press.
-- **Human step:** Greg's §7.2 playtest is about feel only. Measuring the physical chord window needs a bounded `monitor` while someone makes two-finger taps; read `sunton-touch: touch chord gap_ms=N` in SBX.
+- **Human step:** Greg's §7.2 playtest is about feel only, including that a second finger on the panel does nothing.
 
 **Device evidence (2026-11-24):** The flashed app came from source revision
 `c117a087cf116b662e5dd1486e80e833aa3d765a`, app SHA-256
