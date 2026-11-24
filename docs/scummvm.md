@@ -83,13 +83,17 @@ then use `brew --prefix git` to find its Git installation and substitute its
 subtree help before use. If Homebrew Git or subtree is missing, stop and
 report the dependency; do not silently install or substitute another Git.
 
-The ESP32 component is configured to compile out of source under
-`build/scummvm-build/`; verify this with the pinned SBX using clean and repeated
-builds, unchanged vendor source, and rebuilds after a vendor edit. The firmware
-manifest hashes the actual source tree and records dirty vendor paths supplied
-from the host because SBX has no worktree Git metadata. Normal builds must not
-fetch upstream. Build and provenance integration still require full SBX
-verification; see [the build guide](build.md).
+The ESP32 component configures and compiles ScummVM out of source under
+`build/scummvm-build/build`. The firmware manifest hashes the actual source
+tree and records dirty vendor paths supplied from the host because SBX has no
+worktree Git metadata. Normal builds do not fetch upstream ScummVM. Verified
+in the pinned SBX on 2026-11-24 at `01a00e2`: clean subtree builds in the
+worktree and in a fresh `--no-local` project clone (no separate ScummVM
+checkout) left `third_party/scummvm` with no modified, untracked, or ignored
+files and recorded the same clean vendor hash; a temporary vendor-source edit
+was compiled and recorded as dirty by path. The ScummVM ExternalProject does not
+rebuild on an incremental `idf.py build` after vendor edits; use
+`tools/build.sh`, which rebuilds from clean. See [the build guide](build.md).
 
 On-device EOB1 boot and playable gameplay remain pending hardware for the
 migration; earlier hardware evidence belongs to earlier images and is not
