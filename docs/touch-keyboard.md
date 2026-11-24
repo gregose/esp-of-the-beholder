@@ -125,20 +125,20 @@ To compile-check the EOB renderer on the host, configure a second directory (for
 ### Firmware build
 
 Commit first, then run `tools/build.sh` as described in [build.md](build.md) §2.
-Evidence from 2026-11-24 for code revision `9a7b73429056f72ea5fbf2421094b6bc177b5858`
+Evidence from 2026-11-24 for revision `96be69264cff3973c928b748e4c7879a42f67ebc`
 on the #7 dependency:
 
-- The build succeeded with `scummvm.dirty: false` and an empty dirty-path list. The image SHA-256 is `72d337d8fe9b97190c95e187ac11659951bc445eedc3526c66e6bffe22ca6b0a` (15,794,176 bytes), and the ScummVM `source_tree_sha256` is `67a79f5d27eb8d6bdc94cb3a9fb149230853ee56a35a43afc7d36e077ebc9f1c`. Image and source hashes were checked against the manifest.
-- The app is `0x43b7d0` bytes with 62% of the partition free. It is 12,192 bytes more than the #26 baseline `0x438830`; that increase includes both #7 and #9, not the keyboard alone. `idf.py size` reports 173,918 bytes of DIRAM used.
+- The build succeeded with `scummvm.dirty: false` and an empty dirty-path list. The image SHA-256 is `9de20a2cdd9a203d9f957e370b2e093781d5c2e70564b1bf6da414735e76f6bb` (15,794,176 bytes), and the ScummVM `source_tree_sha256` is `abaa7e61fb0c46220cc51b38ee9be1ce64bbe7c77d5240e02b294926ec93e13a`. Image and source hashes were checked against the manifest.
+- The app is `0x43b7f0` bytes with 62% of the partition free. It is 12,224 bytes more than the #26 baseline `0x438830`; that increase includes both #7 and #9, not the keyboard alone. `idf.py size` reports 173,918 bytes of DIRAM used.
 - The keyboard-related objects contain 12 bytes of `.bss` for the signal, 32 bytes of `.data` for the layout's `Rect` initialisers, and 4 bytes of `.bss` for the backend mode. These object sizes are not an isolated whole-image RAM delta.
-- While a prompt is open, the 44,800-byte underlay is above `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` (16,384), so it is expected to prefer PSRAM. The core state is about 600 bytes of transient heap. Actual allocation locations and runtime heap deltas need device verification; both allocations are freed on exit.
+- While a prompt is open, the 44,800-byte underlay is expected to prefer PSRAM: the backend enables PSRAM-first allocations with `heap_caps_malloc_extmem_enable(0)`. The core state is about 600 bytes of transient heap. Actual allocation locations and runtime heap deltas need device verification; both allocations are freed on exit.
 
 ### Device verification (pending)
 
 Device steps need the board, which one session owns at a time. Discover and
 confirm the CH340 port, use app-only flashing so LittleFS saves are kept, and
 treat the microSD as read-only. The app-only binary built above has SHA-256
-`0b705625f6f5f896d79bbcb38d879f13c87a37cc1a46516ce8dfbb9b1c7923bc`
+`f85e23b7766e40d3e4ea97f539fa1d4b40df3f51e2cbf47641113f2a05b64653`
 and was checked against the merged image at offset `0x10000`. With the existing
 matching partition table and a verified `$PORT`, the planned host command is:
 
@@ -157,14 +157,15 @@ Plan:
 1. Enable `eob_touch_keyboard=true` (see [Activation](#activation)).
 2. Start a new party and open character naming. Capture a framebuffer screenshot. Check that the panel, echo field and keys look native and that CANCEL is hidden.
 3. Drive input with serial injection:
-   - `text` / `key` for physical-key coexistence.
+   - Interleave `text` / `key` with touch and confirm no characters are lost or duplicated, including a field tap followed by typing.
    - `tap` / `drag` for touch, in Sunton screen coordinates. #7 maps the 320×200 game to 768×480 with 16 px side borders; the mapping code is host-tested but this keyboard is **unverified** on the device.
    - Check DEL repeat with `python -m tools.host_device press --port "$PORT" --baud 115200 --hold-ms 1000 717 372` (Sunton panel coordinates).
-4. Confirm the native field shows the final name after DONE, and that the screen under the panel is restored.
-5. Copy protection: confirm the item picture (around game x 116, y 29) is fully visible above the panel. CANCEL should behave like stock Escape.
-6. Save menu: name a lower slot, cancel, and enter an empty name to check that the keyboard reappears cleanly.
-7. Glyph check: page through the symbols and confirm every label renders well in `_menuFont` for EOB1 (and EOB2 when available). Replace or drop bad glyphs in the layout table and record the result here.
-8. Physical feel (needs a person): typing speed, mis-hits, whether the 31×28 cells are large enough, and overlapping contacts producing no extra key or right-click. Keep this separate from framebuffer evidence.
+4. Confirm the native field shows the final name after DONE. Compare the restored screen with the corresponding stock result, allowing for cursor blink phase.
+5. Copy protection: confirm the item picture (around game x 116, y 29) is fully visible above the panel, and a correct answer is accepted. CANCEL should behave like stock Escape. If this prompt cannot be reached, mark it unverified.
+6. Save menu: save a full 19-character name, confirm CANCEL leaves the slot unchanged, and enter an empty name to check that the keyboard reappears cleanly.
+7. Glyph check: on both pages, verify every label is legible in `_menuFont` with at least 2 px margin, and every symbol is legible in the caller's character-name, copy-protection and save-name fonts. Check EOB1 and EOB2 when available; replace or drop bad glyphs and record the result here.
+8. Physical feel (needs a person): type a 10-letter name at a normal pace without mistakes, assess the 31×28 cells, and check overlapping contacts produce no extra key or right-click. Keep this separate from framebuffer evidence.
+9. Compare internal and PSRAM `memory:` logs before and during a prompt. Those totals alone do not prove the underlay's location; use allocation-aware diagnostics to establish placement, and report unverified values if unavailable.
 
 Use the shared capture and decoder rather than a separate converter:
 
@@ -172,13 +173,12 @@ Use the shared capture and decoder rather than a separate converter:
 python -m tools.host_device screenshot --port "$PORT" --baud 115200 \
   --output captures/keyboard.frames
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/keyboard.frames captures/keyboard.bmp'
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.decode_screenshot captures/keyboard.frames captures/keyboard.png'
 ```
 
-The shared decoder in this revision writes BMP; when the shared PNG extension
-is available, use it directly with a `.png` output path. Captures contain game
-screen content and must not be published without checking it. Do not capture
-during a timed press: screenshot transfer can delay input.
+Captures contain game screen content and must not be published without
+checking it. Do not capture during a timed press: screenshot transfer can delay
+input.
 
 ## Troubleshooting
 
