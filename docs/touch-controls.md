@@ -19,13 +19,13 @@ The first set of touch-control improvements for Eye of the Beholder 1 and 2 (DOS
 > - **The yellow cursor is a deliberate backend override**: `drawCursorInto` in `main/esp-graphics.cpp` paints every opaque cursor pixel bright yellow. It is a confirmed bug to fix; Greg checked that stock desktop ScummVM doesn't do this (§5.3).
 > - **Sunton scaling is 2.4×, not 2×.** 320×200 maps to 768×480, centred with 16-pixel black borders left and right. Sizes in §4.2 are recalculated.
 > - **Touches in the left and right borders are currently dropped.** The left border sits right next to the arrows, so it should count as the game's edge column (§4.3).
-> - **Reuse the paused #7 work-in-progress**: the `0x23 MOUSE` serial opcode and the gesture state machine (§1). *Revised 2026-11-25:* the two-finger right click was later removed (§1).
+> - **Reuse the paused #7 work-in-progress**: the `0x23 MOUSE` serial opcode and the gesture state machine (§1). *Revised 2026-11-24:* the two-finger right click was later removed (§1).
 > - **Device tests are automated and log-based**, with timed presses. They must not depend on Greg watching the panel (§7).
 > - **EOB2 runs only on desktop for now.** Device support for EOB2 is #12, so EOB2 checks here are desktop-only.
 > - **Right-click audit (pinned source).**
 >   - Only the hands and the name strips do something different on a right click. Every other button, menu and dialogue treats a right click like a left one. The save/load slots and the character-generation portrait picker accept only the left button.
 >   - So long-press is limited to the hands, the faces and the name strips. Adding it anywhere else would only delay the tap.
-  - Re-checked 2026-11-25: in touch mode every right-click action has a single-finger equivalent (tap a hand to use, long-press a hand to pick up, long-press a name strip or face to start a swap, tap another character to complete it). The two-finger right-click fallback was therefore unnecessary and Greg had it removed.
+  - Re-checked 2026-11-24: in touch mode every right-click action has a single-finger equivalent (tap a hand to use, long-press a hand to pick up, long-press a name strip or face to start a swap, tap another character to complete it). The two-finger right-click fallback was therefore unnecessary and Greg had it removed.
 >   - Every EOB button fires on the **press**, so long-press needs the action held back until the finger lifts or the threshold passes (§2.1).
 > - **`mousebtswap` affects only the hands**, contrary to the first draft of this review. It still isn't used, because a tap can't be told from a long-press at the moment of the press.
 > - **Party swap:**
@@ -66,7 +66,7 @@ where it lives:
   - A repeat fires only after the previous move has been drawn (`!_sceneUpdateRequired`), so nothing queues.
   - A press made into a wall bumps once more at the first repeat, then stops.
 - **Hidden pointer:** a 1×1 cursor whose only pixel is the key colour. The backend stores nothing for a fully transparent cursor.
-- **No two-finger right click** (Greg, 2026-11-25). The right-click audit found no touch-mode action that needs it, so the chord recogniser and its `TOUCH_CHORD_MS` wait are gone. The first finger sends left down on contact, with no wait. It is authoritative: extra contacts are ignored, and after it lifts nothing new starts until every finger is up. Right click remains available from a real mouse on desktop and from `0x23 MOUSE` injection.
+- **No two-finger right click** (Greg, 2026-11-24). The right-click audit found no touch-mode action that needs it, so the chord recogniser and its `TOUCH_CHORD_MS` wait are gone. The first finger sends left down on contact, with no wait. It is authoritative: extra contacts are ignored, and after it lifts nothing new starts until every finger is up. Right click remains available from a real mouse on desktop and from `0x23 MOUSE` injection.
 - **Hardware-agnostic:** engine touch logic uses 320×200 game pixels. The backend derives scale, letterbox and clamping from the panel and game sizes (`panel_fit_rect`, `panel_map_point`). The 2.4× and millimetre figures in §4.2 describe the Sunton only.
 - **Not in v1:** the text-entry mode for the on-screen keyboard (#9). Its session adds that mode to `touch_gesture.c` later.
 
@@ -113,7 +113,7 @@ Implement the hand, arrow and cursor features **in the EOB engine code**, behind
 - Tap: a left-button press and release at the finger position, with accurate timing. The engine measures long-presses itself.
 - Drag: a left-button press, mouse moves, release.
 - **No** long-press-to-right-click conversion and **no** drag-to-two-clicks conversion. The current backend already does neither; keep it that way. Doing it in both places would fire actions twice.
-- **No two-finger right click** (revised 2026-11-25). The original spec asked for a two-finger tap to send a right click, reusing the chord state machine from the paused #7 work-in-progress (`main/touch_gesture.c`, commit `9590bc2`), which held every single-finger press up to `TOUCH_CHORD_MS` waiting for a second finger. The audit in §2.1 shows every right-click action already has a tap or long-press equivalent in touch mode, so Greg removed the fallback.
+- **No two-finger right click** (revised 2026-11-24). The original spec asked for a two-finger tap to send a right click, reusing the chord state machine from the paused #7 work-in-progress (`main/touch_gesture.c`, commit `9590bc2`), which held every single-finger press up to `TOUCH_CHORD_MS` waiting for a second finger. The audit in §2.1 shows every right-click action already has a tap or long-press equivalent in touch mode, so Greg removed the fallback.
   - The first finger is authoritative. It sends a left press immediately on contact, moves with that finger, and releases when it lifts.
   - Extra contacts are ignored. If the first finger lifts while others remain, nothing new starts until every finger is up, so a leftover finger can't trigger a stray click.
   - Right click still works from a real mouse (desktop) and from `0x23 MOUSE` injection.
