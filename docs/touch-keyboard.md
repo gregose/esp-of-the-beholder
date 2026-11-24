@@ -161,13 +161,25 @@ image at offset `0x10000`. Esptool verified the `b3ee13c` app-only write at
 identified the revision but failed read-only SD initialization with
 `ESP_ERR_INVALID_RESPONSE`, `ESP_ERR_NOT_SUPPORTED`, and
 `ESP_ERR_INVALID_CRC`. The game did not start, so this is not keyboard or
-save-restoration verification. A USB power cycle is pending; leave the card
-untouched and see [SD initialization after reset](build.md#troubleshooting).
-Local logs are under `captures/keyboard-device-b3ee-20261124/`.
+save-restoration verification. Local logs are under
+`captures/keyboard-device-b3ee-20261124/`.
+
+After #7 merged, revision `1b049d809fa9abd1388499a68073b3013fc4bc14`
+was built on `main` and app-only flashed at 460800 baud. The installed
+partition table matched, the manifest matched the clean source, and esptool
+verified the app-only write. The app's SHA-256 is
+`a6db90fc4610cc65244471eb3dd54914bcdb39f807d7f9de08a8685a7e345877`;
+the erase range again ended at `0x451fff`. Two bounded reset boots reported
+`ESP_ERR_INVALID_STATE` and `ESP_ERR_INVALID_ARG` while mounting the SD
+read-only, and ScummVM did not start. No saves were written. A USB power cycle
+and renewed device handoff are pending; leave the card untouched and see
+[SD initialization after reset](build.md#troubleshooting). The app, ELF,
+manifest, partition read and logs are under
+`captures/keyboard-main-1b049d8-20261124/`.
 
 The app-only command bypasses the merged-image flash tool's manifest checks.
 Do not flash a merged image when preserving saves: it includes LittleFS.
-The `b3ee13c` candidate's runtime UART is 230400 baud; flashing baud is separate.
+The `1b049d8` candidate's runtime UART is 230400 baud; flashing baud is separate.
 
 Plan:
 
@@ -179,7 +191,10 @@ Plan:
    - Check DEL repeat with `python -m tools.host_device press --port "$PORT" --baud 230400 --hold-ms 1000 717 372` (Sunton panel coordinates).
 4. Confirm the native field shows the final name after DONE. Compare the restored screen with the corresponding stock result, allowing for cursor blink phase.
 5. Copy protection: confirm the item picture (around game x 116, y 29) is fully visible above the panel, and a correct answer is accepted. CANCEL should behave like stock Escape. If this prompt cannot be reached, mark it unverified.
-6. Save menu: use an empty slot to save a full 19-character name without overwriting existing saves, confirm CANCEL leaves a slot unchanged, and enter an empty name to check that the keyboard reappears cleanly.
+6. Save menu: open an empty slot, type a name and use CANCEL without saving.
+   Do not write any save during this device session. Successful save
+   persistence and empty-name handling remain unverified without a separate
+   authorization to write a save.
 7. Glyph check: on both pages, verify every label is legible in `_menuFont` with at least 2 px margin, and every symbol is legible in the caller's character-name, copy-protection and save-name fonts. Check EOB1 and EOB2 when available; replace or drop bad glyphs and record the result here.
 8. Physical feel (needs a person): type a 10-letter name at a normal pace without mistakes, assess the 31×28 cells, and check overlapping contacts produce no extra key or right-click. Keep this separate from framebuffer evidence.
 9. Keep a prompt open for at least 10 seconds, check for watchdog warnings, and compare the internal and PSRAM `memory:` logs before and during it. Those totals alone do not prove the underlay's location; use allocation-aware diagnostics to establish placement, and report unverified values if unavailable.
