@@ -2,7 +2,7 @@
 
 An on-screen keyboard for DOS Eye of the Beholder text prompts: character names, the copy-protection word, and save names. It is drawn with EOB's own GUI routines, fonts and palette, so it looks native to the game. The design spec (v2) and mockups are on [#9](https://github.com/gregose/esp-of-the-beholder/issues/9#issuecomment-7136927533).
 
-Status: the engine core, EOB renderer, caller handling and backend text-entry touch mode are implemented and host-tested on top of #7. Character naming was verified on the Sunton over serial on `1b049d8`; an input-ordering fix found there (`8065bd0`) is host-tested only. See [Device results](#device-results-1b049d8) and [Unverified](#unverified).
+Status: the engine core, EOB renderer, caller handling and backend text-entry touch mode are implemented and host-tested on top of #7. Greg reported that all on-device keyboard testing passed on 2026-11-24; he did not identify the tested firmware. See [Greg's acceptance](#gregs-acceptance) and the earlier [Device results](#device-results-1b049d8).
 
 ## Architecture
 
@@ -226,8 +226,8 @@ touch actions. Host tests cover the reported sequence; the fixed build
 `8065bd039e75dfa6be392f2a566742ff9c8c98b2` (merged image SHA-256
 `da7c832d8d39d57eedb938b3d87a0067823503c22323739c590a33a4692be705`, app
 `daaa22e1b24dee790d912848404668aba51a5b999900bd8d0ed51c22d443a148`) is
-preserved under `captures/keyboard-main-8065bd0-20261124/` but has not been
-flashed.
+preserved under `captures/keyboard-main-8065bd0-20261124/`. It had not been
+flashed during this serial-driven run.
 
 `W EspGraphics: updateScreen took ~91 ms` appears on every caret blink. It is
 not keyboard-specific: the same warning appears outside text entry, because
@@ -257,9 +257,22 @@ input.
 - **Garbage under the panel after closing:** the underlay restore uses page 0, with 8-bit DOS pages. Other platforms are gated off.
 - **Unexpected right-click or key while typing:** check whether the input was physical or serial. Only serial MOUSE can inject a right click; inspect the `TextEntryScope` callback and physical contact log, and reproduce contact sequences in `tests/test_touch_gesture.py`.
 
-## Unverified
+## Greg's acceptance
 
-- The `8065bd0` ordering fix on hardware (host-tested only).
-- Save-name prompt and its CANCEL (blocked by the autosave risk above), copy protection and the item-picture visibility.
-- EOB2: the layout is shared, but has only been reasoned about, not run.
-- Physical feel, overlapping-contact ownership and physical-panel stability: these need a person.
+On 2026-11-24, Greg reported: "All on device testing of the on screen
+keyboard has passed, lets get this merged".
+
+Greg did not identify the firmware he tested or provide individual test
+results. This records his overall on-device acceptance, not a claim that a
+particular build or every previously listed check was independently verified.
+
+Separately, the Project coordinator reported observing Greg's video: the
+save-name keyboard showed CANCEL, typed `SAVE 2/3`, and the save completed
+with "Game saved." This establishes that observed save-name flow; it does
+not establish that CANCEL was exercised. No device access was performed to
+record this report.
+
+The earlier serial-run evidence and its limitations remain above. There is
+no build-specific hardware result for `8065bd0`, nor a separate detailed
+record for CANCEL, copy protection, EOB2 or physical contact checks. Greg's
+overall acceptance does not supply those missing details.
