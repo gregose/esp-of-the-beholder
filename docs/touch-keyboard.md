@@ -239,7 +239,12 @@ experiment `5072b6db…ecbb`. The bootloader was entered by esptool's default
 reset, as in the audio sweep, with `--after no-reset`; no BOOT press and no
 manual DTR toggling. The write verified its hash, and the app booted with the
 SD mounted read-only, EOB1 DOS/English detected and `allocation_failures=0`.
-There was no erase, merged image or LittleFS change, and no save was written.
+There was no erase or merged image, and the test steps wrote no save. The
+serial log (`boot.raw`) covers only boot, so it does not show whether
+ScummVM's autosave (default `autosave_period` 300 s) wrote to LittleFS during
+or after the check; that is unverified. The flash and reset ran before the
+Project coordinator had confirmed that Greg's play session could be
+interrupted, so any unsaved progress in that session was lost.
 Evidence (`k00`–`k20` frames and PNGs, `pre-verify.txt`,
 `candidate-flash.txt`, `boot.raw`) is under
 `captures/keyboard-hide-59-307ff1a34d2/`. Input was serial-injected taps,
