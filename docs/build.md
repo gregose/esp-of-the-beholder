@@ -333,8 +333,9 @@ duration of Greg's play test was not recorded. Full-frame fades took roughly
 110 ms in the debug profile; performance-profile timing and any PPA speed-up
 remain unverified. Sustained physical stability has not been documented.
 Greg's overall testing confirmation does not supply details for those
-individual checks. Audio (ES8311), camera, Wi-Fi/C6, microphone and PPA
-acceleration are out of scope for this initial port.
+individual checks. Camera, Wi-Fi/C6, microphone and PPA acceleration are out
+of scope for this initial port; audio is covered in
+[Waveshare P4 audio](#waveshare-p4-audio-63).
 
 Troubleshooting:
 
@@ -362,6 +363,95 @@ Troubleshooting:
 - A blank panel with a successful boot log: check the backlight (GPIO26) and
   the DSI PHY LDO line; on panel/rotation doubts, compare a screenshot (logical
   shadow) with what a human sees on the panel.
+
+### Waveshare P4 audio (#63)
+
+Game audio plays through the onboard ES8311 codec and NS4150B mono amplifier
+to the 2-pin GH1.25 `SPK` header (8 Ω, 2 W). Only the P4 enables it
+(`CONFIG_BEHOLDER_AUDIO=y` in its defaults). The option defaults to off, and
+`main/CMakeLists.txt` rejects it for Sunton, which keeps `NullMixerManager`
+(Sunton audio is parked, see [Sunton audio findings](#sunton-audio-findings-8)).
+
+Signal path: ScummVM `Audio::MixerImpl` (`main/esp-mixer.cpp`,
+`EspMixerManager`) runs on an `audio` task and mixes one block of signed 16-bit
+stereo at a time. The pure-C helpers in `main/audio_pcm.c` (host-tested in
+`tests/test_audio_pcm.py`) downmix it to L=R mono for the single speaker,
+apply gain, collect stats and pace late blocks. The result goes to the board
+sink returned by `board_audio_open()` (`main/board.h`, `main/audio_output.h`).
+The P4 sink (`main/board_waveshare_esp32_p4_wifi6_touch_lcd_5_audio.c`) is
+the only board-specific part:
+
+| Item | Value (vendor BSP 1.0.4 / schematic) |
+| --- | --- |
+| I2S | MCLK GPIO13, BCLK GPIO12, WS GPIO10, DOUT GPIO9; standard Philips, 16-bit stereo, APLL clock, MCLK 256×fs |
+| Codec control | ES8311 at 7-bit 0x18 (0x19 probed as fallback) on the I2C bus shared with GT911 touch (SDA GPIO7, SCL GPIO8), created once by `waveshare_p4_i2c_bus()` |
+| Amplifier | NS4150B enable on GPIO53 (active high, pulled down), switched by `esp_codec_dev` |
+| Codec driver | `espressif/esp_codec_dev` 1.6.2 (P4 only), ES8311 support only; other codecs disabled in the P4 defaults |
+| Cache safety | `CONFIG_I2S_ISR_IRAM_SAFE=y`: the I2S/GDMA ISR stays in IRAM during flash writes; the `on_send_q_ovf` underrun counter is `IRAM_ATTR` with an internal-RAM context |
+
+Settings live in `main/Kconfig.projbuild` (menu "ESP of the Beholder audio").
+Change them in the board's `sdkconfig.defaults`, never in `build/sdkconfig`:
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `BEHOLDER_AUDIO_SAMPLE_RATE` | 44100 | Mixer and I2S rate; 22050 if the mixer CPU cost becomes a problem |
+| `BEHOLDER_AUDIO_BLOCK_FRAMES` | 512 | 11.6 ms per block at 44.1 kHz |
+| `BEHOLDER_AUDIO_DMA_BLOCKS` | 6 | I2S DMA descriptors of one block each (about 70 ms queued) |
+| `BEHOLDER_AUDIO_VOLUME_PERCENT` | 100 | Digital gain before the codec |
+| `BEHOLDER_AUDIO_CODEC_VOLUME_DB` | −12 | ES8311 output level (−60..0) |
+| `BEHOLDER_AUDIO_TEST_TONE_MS` | 0 | A non-zero value plays a quiet triangle tone for this long at start, for wiring checks |
+| `BEHOLDER_AUDIO_TASK_CORE` / `_PRIORITY` | 0 / 6 | ScummVM runs on core 1 at priority 4; touch uses priority 5 |
+
+Every 10 s the log prints
+`audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=...`.
+`underruns` counts I2S DMA send-queue overflows, meaning the codec replayed
+silence. `late` and `dropped` count blocks the pacer discarded to recover.
+`cpu` is the mixer's share of the block budget. Boot shows
+`waveshare-p4-audio: ES8311 at 0x18, 44100 Hz ...` and `audio: mixer ...`.
+If the codec setup fails, the backend logs a warning and continues silent on
+`NullMixerManager`.
+
+Device loop: build P4 in SBX and flash app-only as described above (the
+partition table is unchanged), then capture
+`python -m tools.host_device monitor --port "$PORT" --seconds 45 --reset ...`.
+Host USB commands for the P4 need esptool 5 (`~/.venvs/esp-beholder-host`);
+host esptool 4.7.0 failed to connect to it with `Serial data stream stopped`.
+A human must judge the sound itself, because the serial stats cannot show
+crackle, volume or speaker wiring.
+
+Device evidence (2026-11-28, MAC e8:f6:0a:e9:7e:ce, source `de76b22221b`,
+debug profile, app SHA-256 `be187a156623e2dc37798c0dec5cf881c3975aa74117f4bb1722408609bad3d1`,
+4,333,216 bytes): the installed partition table matched the build, and the app
+was written app-only at 921600 with the hash verified, so the saves were kept.
+Boot found the ES8311 at 0x18 and enabled the amplifier. During the EOB1 intro
+music (`captures/p4-audio-1/boot.raw`) the stats showed peak about 5000,
+`underruns=0 late=0 dropped=0 short=0 clipped=0`, `mix_avg_us` 1.8–2.5 ms,
+`mix_max_us` at most 4.9 ms against the 11.6 ms budget (15–21% of a block),
+and 7 KB of task stack free. One later boot logged a single 11.3 ms
+`mix_max_us` at music start, still with no late block. Display A/B on the same
+source with `CONFIG_BEHOLDER_AUDIO` off (`boot-noaudio.raw`): intro frames per
+10 s window were unchanged (34), and `compose_avg_us` was about 95 ms off
+versus 100 ms on (shared PSRAM bandwidth), with `timeouts=0` in both.
+
+**Not yet verified:** that a speaker is fitted and audible, sound quality
+(crackle, dropouts) and volume, in-game effects, audio continuity and picture
+stability while saving (expected from the IRAM-safe I2S ISR, but untested), the
+performance profile, and long sessions. These need Greg's listening and play
+test.
+
+Troubleshooting:
+
+- No `waveshare-p4-audio` line and `ES8311 not found`: check the I2C bus (touch
+  shares it). A touch failure at boot also points to the bus.
+- Stats look normal but there is no sound: check the speaker on the `SPK`
+  header and the amplifier line. Set `BEHOLDER_AUDIO_TEST_TONE_MS` to rule
+  out game state, and raise `BEHOLDER_AUDIO_CODEC_VOLUME_DB` towards 0.
+- `underruns`/`late` rising: the mixer is missing its budget. Check
+  `mix_max_us` and `cpu`, then consider 22050 Hz or more DMA blocks (this adds
+  latency).
+- Clicks only while saving: confirm the resolved config has
+  `CONFIG_I2S_ISR_IRAM_SAFE=y`. The mixer task itself still runs from flash
+  and stalls during writes, so a longer DMA queue is the next lever.
 
 ### Opt-in performance profile (#40)
 
@@ -920,7 +1010,7 @@ Evidence (2026-11-28, pinned SBX): revision `f3ba41d299644ef99e03f15088185dc52dc
 
 **Sunton wiring:** The provisionally accepted ESP3D v1.1 map uses GPIO0 BCLK, GPIO18 LRCLK and GPIO17 DIN; board continuity is unverified. GPIO0 is also the BOOT/auto-reset net: never press BOOT or toggle DTR/RTS while BCLK is driven. R17 is unpopulated, but GPIO18 isolation from the touch interrupt is inferred, not measured.
 
-**P4 boundary:** The portable concept is ScummVM/OPL -> mixer -> interleaved signed 16-bit stereo PCM -> board-specific output. Start P4 audio only after silent EOB1 bring-up, and verify the codec path for the actual Waveshare SKU. Core affinity, DMA sizing, OPL table placement, MAX98357 rate doubling, pins and gain are Sunton-specific experiments, not P4 defaults.
+**P4 boundary:** The portable concept is ScummVM/OPL -> mixer -> interleaved signed 16-bit stereo PCM -> board-specific output. The Waveshare P4 implements it ([Waveshare P4 audio](#waveshare-p4-audio-63), #63) with the board-neutral mixer and PCM helpers from the parked branch. It carries over none of the Sunton core affinity, DMA sizing, OPL table placement, MAX98357 rate doubling, pins or gain.
 
 **Rollback identification:** The accepted pre-audio app SHA-256 is `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`; the earlier #52 rollback app is `a393a80ec4fc52a767236b5a8e5b3b51041af82212c623328e7502b9449f2236`. These identify app-only images, not tracked firmware artifacts. After the final 44.1 kHz listen, the experimental candidate was left installed and rollback was not performed. Verify the installed app, partition table and image hash before any future authorized flash.
 
