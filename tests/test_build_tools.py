@@ -130,9 +130,12 @@ class BuildToolTests(unittest.TestCase):
                 driver = root / "component.cmake"
                 driver.write_text(
                     f'set(BOARD "{board}")\n'
-                    f'set(CONFIG_IDF_TARGET_ESP32S3 {"TRUE" if s3 else "FALSE"})\n'
+                    f'set(IDF_TARGET {"esp32s3" if s3 else "esp32p4"})\n'
                     f'set(PROJECT_SOURCE_REV {"a" * 40})\n'
                     'set(COMPONENT_LIB stub)\n'
+                    'function(idf_build_get_property output property)\n'
+                    '  set(${output} "${${property}}" PARENT_SCOPE)\n'
+                    'endfunction()\n'
                     'function(idf_component_register)\n'
                     '  cmake_parse_arguments(C "" "" "SRCS;INCLUDE_DIRS;REQUIRES" ${ARGV})\n'
                     f'  file(WRITE "{root}/sources.txt" "${{C_SRCS}}")\n'

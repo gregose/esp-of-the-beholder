@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-if(BOARD STREQUAL "sunton")
-    if(NOT CONFIG_IDF_TARGET_ESP32S3)
+idf_build_get_property(board BOARD)
+idf_build_get_property(board_target IDF_TARGET)
+if(board STREQUAL "sunton")
+    if(NOT board_target STREQUAL "esp32s3")
         message(FATAL_ERROR "BOARD=sunton requires the esp32s3 target")
     endif()
     set(board_sources "board_sunton.c" "board_touch.c" "board_sd.c")
     set(board_name "Sunton")
 else()
-    message(FATAL_ERROR "Unsupported BOARD='${BOARD}'; only sunton is implemented")
+    message(FATAL_ERROR "Unsupported BOARD='${board}'; only sunton is implemented")
 endif()
 
 idf_component_register(

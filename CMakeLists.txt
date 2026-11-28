@@ -15,6 +15,7 @@ endif()
 list(APPEND EXTRA_COMPONENT_DIRS "${SCUMMVM_DIR}/backends/platform/esp32/components")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(BOARD "${BOARD}")
 project(esp_of_the_beholder)
 
 set(SCUMMVM_DATA_DIR "${CMAKE_BINARY_DIR}/scummvm-data")
