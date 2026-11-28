@@ -18,6 +18,7 @@ from tools.serial_protocol import (
     OP_ACK,
     OP_ERROR,
     OP_MOUSE,
+    OP_MEMORY,
     OP_SCREENSHOT_BEGIN,
     OP_SCREENSHOT_CHUNK,
     OP_SCREENSHOT_COMPRESSED_REQUEST,
@@ -94,6 +95,68 @@ def flash_args(directory, target="esp32s3", digest=None):
 
 
 class HostFlashTests(unittest.TestCase):
+    def test_memory_cli_requires_log_and_uses_runtime_baud(self):
+        argv = ["host_device", "memory", "--port", "/dev/ttyTEST",
+                "--log-output", "captures/memory.raw"]
+        with patch("sys.argv", argv), patch.dict("os.environ", {"ESP_SERIAL_BAUD": "230400"}), \
+                patch("tools.host_device.command_protocol") as handler:
+            main()
+        args = handler.call_args.args[0]
+        self.assertEqual((args.command, args.baud, args.log_output),
+                         ("memory", 230400, Path("captures/memory.raw")))
+        with patch("sys.argv", argv[:4]), self.assertRaises(SystemExit), \
+                patch("sys.stderr", new_callable=io.StringIO):
+            main()
+
+    def test_memory_command_captures_diagnostics_before_ack_and_reports_rejection(self):
+        class MemoryPort(FakeSerialPort):
+            def __init__(self, reply_opcode):
+                super().__init__()
+                self.clock = 0.0
+                self.pending = bytearray()
+                self.requests = []
+                self.reply_opcode = reply_opcode
+
+            def write(self, data):
+                request = decode_frame(data)
+                self.requests.append(request)
+                self.pending.extend(b"I memory: requested internal free=123 largest=100 min=90\n")
+                payload = b"\0" if self.reply_opcode == OP_ACK else b"\x03"
+                self.pending.extend(encode_frame(self.reply_opcode, request.sequence, payload))
+                return len(data)
+
+            def flush(self):
+                pass
+
+            def read(self, size):
+                self.clock += 0.01 if self.pending else 0.25
+                data = bytes(self.pending[:size])
+                del self.pending[:size]
+                return data
+
+        with tempfile.TemporaryDirectory() as temporary:
+            for opcode in (OP_ACK, OP_ERROR):
+                with self.subTest(opcode=opcode):
+                    port = MemoryPort(opcode)
+                    serial_module = SimpleNamespace(Serial=Mock(return_value=port))
+                    log = Path(temporary) / "memory.raw"
+                    args = Namespace(command="memory", port="/dev/ttyTEST",
+                                     baud=230400, log_output=log)
+                    with patch("tools.host_device.import_serial", return_value=serial_module), \
+                            patch("tools.host_device.time.monotonic", side_effect=lambda: port.clock), \
+                            redirect_stdout(io.StringIO()) as output:
+                        if opcode == OP_ERROR:
+                            with self.assertRaisesRegex(ProtocolError, "device rejected command"):
+                                command_protocol(args)
+                            self.assertNotIn("acknowledged", output.getvalue())
+                        else:
+                            command_protocol(args)
+                            self.assertIn("memory command acknowledged", output.getvalue())
+                    self.assertEqual([(r.opcode, r.payload) for r in port.requests], [(OP_MEMORY, b"")])
+                    self.assertIn(b"memory: requested internal free=123", log.read_bytes())
+                    self.assertEqual(port.rts_states, [])
+                    self.assertEqual(port.dtr_states, [])
+
     def test_press_cli_uses_runtime_baud(self):
         argv = ["host_device", "press", "--port", "/dev/ttyTEST", "--hold-ms", "200", "12", "34"]
         with patch("sys.argv", argv), patch.dict("os.environ", {"ESP_SERIAL_BAUD": "230400"}), \

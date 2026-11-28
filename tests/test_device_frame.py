@@ -12,7 +12,7 @@ from pathlib import Path
 from tools.serial_protocol import (
     MAX_PAYLOAD, ScreenshotAssembler, decode_frame, encode_frame,
     touch_payload, mouse_payload, OP_ACK, OP_ERROR, OP_TOUCH, OP_MOUSE, OP_KEY, OP_TEXT,
-    OP_SCREENSHOT_REQUEST,
+    OP_SCREENSHOT_REQUEST, OP_MEMORY,
     OP_SCREENSHOT_BEGIN, OP_SCREENSHOT_COMPRESSED_REQUEST,
     PIXEL_RGB565_LE, PIXEL_ZLIB_RGB565_LE,
 )
@@ -57,6 +57,7 @@ INPUT = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint8,
                          ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t)
 ACQUIRE = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.POINTER(Screen))
 RELEASE = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+DIAGNOSTICS = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
 COMPRESS = ctypes.CFUNCTYPE(
     ctypes.c_bool,
     ctypes.c_void_p,
@@ -72,6 +73,7 @@ class Endpoint(ctypes.Structure):
         ("context", ctypes.c_void_p), ("send", SEND), ("input", INPUT),
         ("acquire_screen", ACQUIRE), ("compress_screen", COMPRESS),
         ("release_screen", RELEASE),
+        ("memory_diagnostics", DIAGNOSTICS),
         ("output", ctypes.c_uint8 * (MAX_PAYLOAD + 12)),
         ("payload", ctypes.c_uint8 * MAX_PAYLOAD),
     ]
@@ -150,6 +152,30 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertEqual(decode_frame(bytes(output[:size])).payload, payload)
         self.assertEqual(self.receive(Receiver(), bytes(output[:size])), [(1, 0x91, 65535, payload)])
         self.assertEqual(self.lib.protocol_encode(output, len(output) - 1, 0x91, 1, source, len(payload)), 0)
+
+    def test_memory_request_runs_once_before_ack_without_input_or_screen(self):
+        actions, replies = [], []
+        send = SEND(lambda _c, p, n: actions.append("reply") or
+                    replies.append(decode_frame(bytes(p[:n]))) or True)
+        diagnose = DIAGNOSTICS(lambda _c: actions.append("diagnostics"))
+        endpoint = Endpoint(send=send, memory_diagnostics=diagnose)
+        frame = Frame(opcode=OP_MEMORY, sequence=41, length=0)
+        self.assertTrue(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(frame)))
+        self.assertEqual(actions, ["diagnostics", "reply"])
+        self.assertEqual([(r.opcode, r.sequence, r.payload) for r in replies],
+                         [(OP_ACK, 41, b"\0")])
+
+        actions.clear()
+        payload = (ctypes.c_uint8 * 1)(1)
+        frame.length, frame.payload = 1, payload
+        self.assertTrue(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(frame)))
+        self.assertEqual(actions, ["reply"])
+        self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x01"))
+
+        frame.length = 0
+        endpoint.memory_diagnostics = DIAGNOSTICS()
+        self.assertTrue(self.lib.protocol_handle(ctypes.byref(endpoint), ctypes.byref(frame)))
+        self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x02"))
 
     def test_endpoint_validates_and_delivers_before_acknowledging(self):
         events, replies = [], []

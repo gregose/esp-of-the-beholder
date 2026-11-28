@@ -21,9 +21,11 @@ typedef struct {
     bool (*compress_screen)(void *context, const uint8_t *pixels, size_t length,
                             const uint8_t **compressed, size_t *compressed_length);
     void (*release_screen)(void *context);
+    /* Runs synchronously before ACK, outside the gameplay input queue. */
+    void (*memory_diagnostics)(void *context);
     uint8_t output[PROTOCOL_MAX_PAYLOAD + PROTOCOL_FRAME_OVERHEAD];
     uint8_t payload[PROTOCOL_MAX_PAYLOAD];
 } protocol_endpoint_t;
 
-/* Returns false if the transport fails; input/screen rejection sends an ERROR. */
+/* Returns false if the transport fails; rejected requests send an ERROR. */
 bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *frame);

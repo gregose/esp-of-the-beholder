@@ -85,12 +85,6 @@ public:
 	}
 
 	bool pollEvent(Common::Event &event) override {
-		static uint32 lastMemoryLog = 0;
-		uint32 now = getMillis();
-		if (now - lastMemoryLog >= 10000) {
-			lastMemoryLog = now;
-			memory_checkpoint("runtime");
-		}
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
 		event.type = Common::EVENT_INVALID;
 		if (nextTextEvent(event)) return true;

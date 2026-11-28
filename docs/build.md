@@ -197,7 +197,7 @@ python3 -m esptool --chip esp32s3 --port "$PORT" --baud "${ESPTOOL_BAUD:-460800}
 
 Esptool verifies the write; record its result and baud. If connection or verification fails, retry at 115200. Do not fall back to the merged image or rewrite the partition table when preserving saves. App-only flashing avoids LittleFS writes during the flash, but the running firmware can write its configuration and saves: do not import or overwrite a save without appropriate permission. The SD remains read-only.
 
-All host commands require `--port`. Runtime serial commands (`monitor`, `screenshot`, `tap`, `press`, `drag`, `key`, `text`) use `--baud`, defaulting to `ESP_SERIAL_BAUD` or 230400. Flash uses a separate `--baud`, defaulting to `ESPTOOL_BAUD` or 115200. These rates are independent: match runtime commands to the installed firmware, and do not infer runtime reliability from a successful flash. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest`, `--raw`, and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
+All host commands require `--port`. Runtime serial commands (`monitor`, `screenshot`, `tap`, `press`, `drag`, `key`, `text`, `memory`) use `--baud`, defaulting to `ESP_SERIAL_BAUD` or 230400. Flash uses a separate `--baud`, defaulting to `ESPTOOL_BAUD` or 115200. These rates are independent: match runtime commands to the installed firmware, and do not infer runtime reliability from a successful flash. `flash` accepts `--image` and `--manifest` overrides; `screenshot` accepts `--manifest`, `--raw`, and requires `--output`. Output paths are overwritten. Use each subcommand's `--help` for its complete interface.
 
 Capture a bounded boot/runtime log. The optional manifest must identify firmware independently known to be installed, not merely the latest build. The output is raw UART plus a `.json` timestamp, count and SHA-256 sidecar; no manifest is recorded if omitted.
 
@@ -212,6 +212,28 @@ The optional `--reset` holds DTR at the run-mode level and pulses RTS using espt
 sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -aE "source=|psram|touch|SD|ready" captures/boot.raw'
 ```
+
+### On-demand memory diagnostics (#41)
+
+Gameplay event polling no longer runs a heap checkpoint every ten seconds. Startup and lifecycle checkpoints (`before-scummvm-task`, `backend-ready`, `engine-start`, GUI and engine-data opens) and the first-eight `ALLOC_FAIL` backtraces remain available. No periodic replacement task or timer is installed.
+
+With device access authorized, identify the correct serial port and ensure exclusive ownership, then request **one** checkpoint on the host:
+
+```sh
+python -m tools.host_device memory --port "$PORT" \
+  --log-output captures/memory-01.raw
+```
+
+`--port` and `--log-output` are required; `--baud` defaults to `ESP_SERIAL_BAUD` or 230400 and must match the installed firmware. The command sends an empty-payload `MEMORY` frame (opcode `0x12`). The serial task runs `memory_checkpoint("requested")` directly, not through the gameplay input queue, and sends ACK only after logging completes. The raw output file is overwritten and includes UART logs and the framed reply; it has no manifest or validation sidecar. Inspect it in SBX:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && grep -a "memory: requested" captures/memory-01.raw'
+```
+
+Logs report free bytes, largest free block and summed per-heap minimum-free bytes for internal, DMA, PSRAM and RTC RAM, plus allocation failures and **the serial task's** stack high-water bytes (startup checkpoints describe their calling task). Capability groups overlap; totals are not additive and low-water sums are not an exact simultaneous global minimum. Explicit heap walks still take locks and UART time and may perturb gameplay; request them sparingly, never in an automatic monitoring loop. The command does not reset, flash, inject input, or write game data. Older firmware rejects opcode `0x12`; the host reports that error without retrying or enabling periodic diagnostics. A missing endpoint callback or a nonempty request also returns an explicit error.
+
+Off-device checks cover one-shot execution before ACK, malformed/unavailable requests, log capture and older-firmware rejection using the portable endpoint and mocked serial transport. Physical timing and gameplay impact remain unverified; Greg will check a short play session later. No device access, soak test or strict multi-phase scenario is required for this change.
 
 Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics:
 
@@ -394,7 +416,7 @@ comparison, not proof of sustained stability.
 - **Touch missing:** verify the controller ID and both candidate I²C addresses. This board's R17 is unpopulated; do not assume GPIO18 controls INT or enable audio before the touch reset/address behavior is understood.
 - **SD mount failure:** preserve the card and report the error; never retry with formatting or a writable mount. An early crash resulted from an uninitialized FatFS object; zero-initialize it before mount.
 - **`KYRA.DAT` missing/corrupted:** the engine-data LittleFS image contains only ScummVM's `kyra.dat`; an earlier build logged `esp_littlefs: failed to read ... err=257` (`ESP_ERR_NO_MEM`) and internal-memory allocation failures. After a USB power cycle the PSRAM-first candidate mounted SD, detected EOB1 and reported `kyra.dat checksum PASS` without allocation failures. Repeating the diagnostic checksum on every archive-member open caused multi-minute startup and idle-task watchdog warnings. The verified game-start candidate checks only the first open and yields during long reads; it still logged one nonfatal idle-task watchdog warning during rapid small archive-member opens. Do not alter or copy Greg's game files.
-- **Memory diagnostics:** after board initialization and before the ScummVM task, `heap_caps_malloc_extmem_enable(0)` makes normal allocations try PSRAM first. FreeRTOS task stacks and objects still use internal RAM; the shared 4 KiB read buffer and its mutex use static internal storage. `memory:` logs report free, largest block, and summed per-heap minimum-free values for internal, DMA, PSRAM, and RTC RAM, plus stack high-water bytes. These overlapping capability totals and summed low-water values are not additive or an exact simultaneous global minimum. Check `backend-ready`, `engine-start`, GUI, EOB PAK, `kyra-before-open`, `kyra-after-open`, `kyra-after-checksum`, and periodic `runtime` logs; `kyra.dat checksum PASS` is the app-side footer/MD5 check, not by itself proof that the engine loaded the archive. `ALLOC_FAIL` logs the first eight failed allocations with capability bits and up to six backtrace frames; `allocation_failures` retains the total. The diagnostic checksum reads only ScummVM engine data and adds startup I/O.
+- **Memory diagnostics:** after board initialization and before the ScummVM task, `heap_caps_malloc_extmem_enable(0)` makes normal allocations try PSRAM first. FreeRTOS task stacks and objects still use internal RAM; the shared 4 KiB read buffer and its mutex use static internal storage. Check startup/lifecycle `memory:` logs or request a one-shot `requested` checkpoint using the [on-demand workflow](#on-demand-memory-diagnostics-41); periodic `runtime` heap walks are disabled. `kyra.dat checksum PASS` is the app-side footer/MD5 check, not by itself proof that the engine loaded the archive. `ALLOC_FAIL` logs the first eight failed allocations with capability bits and up to six backtrace frames; `allocation_failures` retains the total. The diagnostic checksum reads only ScummVM engine data and adds startup I/O.
 - **SD initialization after reset:** the PSRAM-first candidate (image SHA-256 `d7d0235d5769d76a247e698c5a0daee3add02cecc2d57e0315838e66a91f1da1`) failed read-only SD initialization on three reset attempts (`ESP_ERR_INVALID_SIZE`, `ESP_ERR_NOT_SUPPORTED`, `ESP_ERR_INVALID_ARG`); a USB power cycle restored mounting. Leave the SD card untouched, and capture a new bounded boot. Never format or write the SD card.
 - **Display frame-sync timeout:** do not make a missed completion fatal or overwrite a buffer with uncertain ownership. The driver logs and skips the update, retains both buffers, and resumes only after a later frame-buffer-complete callback. The final boot had two recovered timeouts and no reboot; physical stability still needs a fresh check.
 - **Physical stability:** successful IDF initialization or a framebuffer BMP is not a panel test. Record a human observation and its duration; a short smoke check does not prove long-term stability.
