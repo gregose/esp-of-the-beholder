@@ -60,6 +60,8 @@ static uint64_t rotate_us_total;
 static uint32_t rotate_us_max;
 static uint64_t rotated_pixels_total;
 
+/* Runs with cache disabled (CONFIG_LCD_DSI_ISR_CACHE_SAFE): keep it in IRAM and
+ * touch only internal RAM. */
 static bool IRAM_ATTR on_frame_buf_complete(esp_lcd_panel_handle_t handle,
                                             esp_lcd_dpi_panel_event_data_t *event_data,
                                             void *user_ctx)

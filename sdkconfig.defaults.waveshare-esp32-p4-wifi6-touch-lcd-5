@@ -15,5 +15,11 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 CONFIG_LITTLEFS_MALLOC_STRATEGY_INTERNAL=y
+# The DPI driver re-arms the frame DMA from the DW-GDMA transfer-done ISR. A
+# non-cache-safe ISR is deferred while LittleFS flash writes disable cache, so
+# the panel receives no pixels and flashes. Our on_frame_buf_complete callback
+# is IRAM_ATTR with no user context, as this option requires.
+CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
+CONFIG_DW_GDMA_ISR_IRAM_SAFE=y
 # The vendor BSP owns board I2C; this port never runs the driver's 0x45 sequence.
 CONFIG_ESP_LCD_HX8394_SKIP_I2C_INIT=y
