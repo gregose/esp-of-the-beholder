@@ -103,3 +103,10 @@ Each group is a separate `scummvm:` commit.
   external archives, rather than leaving their optimization unspecified.
   Pass the pinned C compiler and C flags to `make` as well: configure
   persists C++ flags in `config.mk`, but does not persist `CFLAGS`.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/engines/kyra/engine/eob_touch.h` (#34): in touch mode,
+  a tap on the memorize/pray spell list acts on the tapped spell. Stock code
+  applies the click to the highlighted row, which follows the pointer only on
+  the frame after a hover; a tap warps and clicks in one frame, so it counted
+  the previously tapped spell. Taps off a listed spell do nothing. Touch mode
+  off, keyboard controls and SegaCD are unchanged.
