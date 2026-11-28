@@ -776,10 +776,10 @@ void CharacterGenerator::createPartyMember() {
 					} else {
 						_screen->printShadedText(_chargenStrings2[11], 149, 100, _vm->guiSettings()->colors.guiColorLightBlue, 0, _vm->guiSettings()->colors.guiColorBlack);
 						Screen::FontId of = _screen->setFont(_vm->_invFont3);
-						_vm->_gui->_textInputContext = GUI_EoB::kTextInputCharacterName;
+						_vm->_gui->_textInputContext = EoBTouchKeyboard::kTextInputCharacterName;
 						_vm->_gui->getTextInput(_characters[_activeBox].name, 24, 100, 10,
 									_vm->guiSettings()->colors.guiColorWhite, 0, _vm->guiSettings()->colors.guiColorDarkRed);
-						_vm->_gui->_textInputContext = GUI_EoB::kTextInputGeneric;
+						_vm->_gui->_textInputContext = EoBTouchKeyboard::kTextInputGeneric;
 						_screen->setFont(of);
 					}
 					processNameInput(_activeBox, _vm->guiSettings()->colors.guiColorBlue);

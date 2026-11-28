@@ -2203,7 +2203,11 @@ bool EoBCoreEngine::checkPassword() {
 		memset(answ, 0, 20);
 		gui_drawBox(76, 100, 133, 14, guiSettings()->colors.frame2, guiSettings()->colors.frame1, -1);
 		gui_drawBox(77, 101, 131, 12, guiSettings()->colors.frame2, guiSettings()->colors.frame1, -1);
-		if (_gui->getTextInput(answ, 10, 103, 15, guiSettings()->colors.guiColorWhite, guiSettings()->colors.fill, guiSettings()->colors.guiColorDarkRed) < 0)
+		// Downstream (#59): each attempt's clue is shown before the touch keyboard.
+		_gui->_textInputContext = EoBTouchKeyboard::kTextInputManualCheck;
+		const int answLen = _gui->getTextInput(answ, 10, 103, 15, guiSettings()->colors.guiColorWhite, guiSettings()->colors.fill, guiSettings()->colors.guiColorDarkRed);
+		_gui->_textInputContext = EoBTouchKeyboard::kTextInputGeneric;
+		if (answLen < 0)
 			i = 3;
 		if (!scumm_stricmp(_mnWord[c], answ))
 			break;

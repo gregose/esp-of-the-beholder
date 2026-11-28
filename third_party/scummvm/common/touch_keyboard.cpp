@@ -52,6 +52,7 @@ void Core::begin(const LayoutDef *layout, uint32 nowMs) {
 		assert(layout->numPages > 0 && layout->numPages <= kMaxPages);
 		for (uint8 i = 0; i < layout->numPages; ++i)
 			assert(layout->pages[i].numKeys <= kMaxKeys);
+		assert(!layout->collapsed || (layout->numPages < kMaxPages && layout->collapsed->numKeys <= kMaxKeys));
 	}
 
 	_layout = layout;
@@ -60,6 +61,9 @@ void Core::begin(const LayoutDef *layout, uint32 nowMs) {
 		_disabled[i] = 0;
 	_keyDirty = 0;
 	_pageDirty = layout != nullptr;
+	_hidden = false;
+	_downInReopen = false;
+	_reopenArea = Rect();
 	_captured = false;
 	_pressedKey = -1;
 	_nextRepeatMs = nowMs;
@@ -77,14 +81,18 @@ void Core::end() {
 	begin(nullptr, 0);
 }
 
+bool Core::hasPage(uint8 page) const {
+	return _layout && (page < _layout->numPages || (page == kCollapsedPage && _layout->collapsed));
+}
+
 void Core::setKeyEnabled(uint8 page, uint16 key, bool enabled) {
-	if (!_layout || page >= _layout->numPages || key >= _layout->pages[page].numKeys)
+	if (!hasPage(page) || key >= pageDef(page).numKeys)
 		return;
 
 	const uint64 bit = (uint64)1 << key;
 	const uint64 old = _disabled[page];
 	_disabled[page] = enabled ? (old & ~bit) : (old | bit);
-	if (old == _disabled[page] || page != _page)
+	if (old == _disabled[page] || page != activePage())
 		return;
 
 	if (!enabled && _pressedKey == key)
@@ -93,13 +101,25 @@ void Core::setKeyEnabled(uint8 page, uint16 key, bool enabled) {
 }
 
 bool Core::isKeyEnabled(uint8 page, uint16 key) const {
-	if (!_layout || page >= _layout->numPages || key >= _layout->pages[page].numKeys)
+	if (!hasPage(page) || key >= pageDef(page).numKeys)
 		return false;
 	return !(_disabled[page] & ((uint64)1 << key));
 }
 
 int Core::hitTest(const Point &p) const {
-	if (!_layout || !_layout->panel.contains(p))
+	if (!_layout)
+		return kHitNone;
+	if (_hidden) {
+		if (_layout->collapsed) {
+			for (uint16 i = 0; i < _layout->collapsed->numKeys; ++i) {
+				const KeyDef &k = _layout->collapsed->keys[i];
+				if (Rect(k.x, k.y, k.x + k.w, k.y + k.h).contains(p))
+					return isKeyEnabled(kCollapsedPage, i) ? (int)i : (int)kHitNone;
+			}
+		}
+		return _reopenArea.contains(p) ? (int)kHitReopen : (int)kHitNone;
+	}
+	if (!_layout->panel.contains(p))
 		return kHitNone;
 	if (p.y < _layout->field.bottom)
 		return kHitField;
@@ -154,15 +174,16 @@ int Core::hitTest(const Point &p) const {
 		}
 	}
 
-	if (best >= 0 && !isKeyEnabled(_page, best))
+	if (best >= 0 && !isKeyEnabled(activePage(), best))
 		return kHitNone;
 	return best;
 }
 
 void Core::pointerDown(const Point &p, uint32 nowMs) {
-	if (!_layout || _captured || !_layout->panel.contains(p))
+	if (!_layout || _captured || (!_hidden && !_layout->panel.contains(p)))
 		return;
 	_captured = true;
+	_downInReopen = _hidden && _reopenArea.contains(p);
 	const int hit = hitTest(p);
 	setPressed(hit >= 0 ? hit : -1, nowMs);
 }
@@ -186,6 +207,9 @@ void Core::pointerUp(const Point &p, uint32 nowMs) {
 	if (hit >= 0) {
 		if (!repeatedHere)
 			commitKey(hit);
+	} else if (hit == kHitReopen) {
+		if (_downInReopen)
+			setHidden(false);
 	} else if (hit == kHitField) {
 		requestCursorPosition(fieldTapTarget(p.x));
 	}
@@ -203,6 +227,18 @@ void Core::update(uint32 nowMs) {
 	// Schedule from now rather than the previous deadline, so a slow engine
 	// loop never produces a burst of catch-up repeats.
 	_nextRepeatMs = nowMs + _layout->repeatIntervalMs;
+}
+
+void Core::setHidden(bool hidden) {
+	if (!_layout || hidden == _hidden)
+		return;
+	_hidden = hidden;
+	_captured = false;
+	_downInReopen = false;
+	_pressedKey = -1;
+	_repeatFired = false;
+	_keyDirty = 0;
+	_pageDirty = true;
 }
 
 void Core::setCursor(int pos, int len, int maxLen) {
@@ -318,6 +354,12 @@ void Core::commitKey(int key) {
 	case kActBackspace:
 		cancelCursorRequest();
 		pushAction(k.action, k.ch);
+		break;
+	case kActHide:
+		setHidden(true);
+		break;
+	case kActShow:
+		setHidden(false);
 		break;
 	case kActNone:
 		break;

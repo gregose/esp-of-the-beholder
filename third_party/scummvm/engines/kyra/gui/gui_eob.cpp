@@ -1867,7 +1867,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 	_charSelectRedraw = false;
 	_clickableCharactersPage = 0;
 	_touchKb = nullptr;
-	_textInputContext = kTextInputGeneric;
+	_textInputContext = EoBTouchKeyboard::kTextInputGeneric;
 
 	if (_vm->gameFlags().platform == Common::kPlatformAmiga)
 		_highLightColorTable = _highlightColorTableAmiga;
@@ -3198,8 +3198,9 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 	if (len >= destMaxLen)
 		pos--;
 
-	// Downstream (#9): with the touch keyboard up, x/y now address its echo field.
-	touchKeyboardBegin(x, y);
+	// Downstream (#9, #59): x/y address the field being shown: the keyboard's
+	// echo field while it is open, the caller's own field while collapsed.
+	touchKeyboardBegin(x, y, destMaxLen);
 
 	_screen->copyRegion((x - 1) << 3, y, 0, 200 - _textInputHeight, (destMaxLen + 2) << 3, _textInputHeight, 0, 2, Screen::CR_NO_P_CHECK);
 	if (_vm->gameFlags().platform == Common::kPlatformFMTowns)
@@ -3247,6 +3248,7 @@ int GUI_EoB::getTextInput(char *dest, int x, int y, int destMaxLen, int textColo
 			in = checkClickableCharactersSelection();
 
 			if (_touchKb) {
+				touchKeyboardSyncVisibility(x, y, dest, destMaxLen, pos, textColor1, textColor2, cursorColor, cursorState, sufx);
 				if (!_vm->_eventList.empty())
 					EoBTouchKeyboard::consumeFrontKeyDown(_vm->_eventList.front().event, _keyPressed, in);
 			} else {

@@ -74,7 +74,8 @@ static const KeyDef kLetters[] = {
 	K("DEL", 270, 142, 44, kActBackspace, 0, kKeyRepeats, 0),
 
 	K("CANCEL",   6, 170,  60, kActCancel, 0,   0, 0),
-	K("SPACE",   68, 170, 184, kActChar,   ' ', 0, 0),
+	K("HIDE",    68, 170,  44, kActHide,   0,   0, 0),
+	K("SPACE",  114, 170, 138, kActChar,   ' ', 0, 0),
 	K("DONE",   254, 170,  60, kActDone,   0,   0, 0),
 };
 
@@ -93,27 +94,43 @@ static const KeyDef kSymbols[] = {
 	K("DEL", 270, 142, 44, kActBackspace, 0, kKeyRepeats, 0),
 
 	K("CANCEL",   6, 170,  60, kActCancel, 0,   0, 0),
-	K("SPACE",   68, 170, 184, kActChar,   ' ', 0, 0),
+	K("HIDE",    68, 170,  44, kActHide,   0,   0, 0),
+	K("SPACE",  114, 170, 138, kActChar,   ' ', 0, 0),
 	K("DONE",   254, 170,  60, kActDone,   0,   0, 0),
+};
+
+// Shown while the keyboard is collapsed, in the same row as the open
+// keyboard's bottom keys: CANCEL where it was, KEYBOARD towards DONE. The
+// dialog stays modal; these and a tap on the caller's field are the only
+// touch actions while collapsed.
+static const KeyDef kCollapsedKeys[] = {
+	K("CANCEL",     6, 170, 60, kActCancel, 0, 0, 0),
+	K("KEYBOARD", 218, 170, 96, kActShow,   0, 0, 0),
 };
 
 #undef C
 #undef K
 
 // Index of CANCEL on both pages (same position), for Core::setKeyEnabled.
-enum { kCancelKeyIndex = 28 };
+enum { kCancelKeyIndex = 28, kCollapsedCancelIndex = 0 };
+
+// Extra touch margin around the caller's own field for reopening.
+enum { kReopenMargin = 8 };
 
 static const PageDef kPages[] = {
 	{ kLetters, ARRAYSIZE(kLetters) },
 	{ kSymbols, ARRAYSIZE(kSymbols) },
 };
 
+static const PageDef kCollapsed = { kCollapsedKeys, ARRAYSIZE(kCollapsedKeys) };
+
 static const LayoutDef kLayout = {
 	Common::Rect(kPanelX, kPanelY, kPanelX + kPanelW, kPanelY + kPanelH),
 	Common::Rect(kFieldX, kFieldY, kFieldX + kFieldW, kFieldY + kFieldH),
 	kFieldTextX, 8,
 	kPages, ARRAYSIZE(kPages),
-	400, 100
+	400, 100,
+	&kCollapsed
 };
 
 } // End of namespace EoBTouchKeyboard

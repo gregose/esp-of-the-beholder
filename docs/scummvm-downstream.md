@@ -135,3 +135,25 @@ Each group is a separate `scummvm:` commit.
   `_numSlotsVisible`, stock clamping and counter); holding repeats with the
   touch repeat timings. Row taps, Cancel, keys, the wheel, SegaCD and touch
   mode off are unchanged.
+- `third_party/scummvm/common/touch_keyboard.{h,cpp}` (#59): add a hidden
+  (collapsed) state to the touch keyboard core. HIDE and SHOW actions change
+  visibility without queueing anything for the caller. While hidden, only
+  the layout's collapsed keys and a caller-set reopen area accept presses;
+  every other press is captured and dropped. A reopen needs both press and
+  release inside the area. A press held across a visibility change is
+  released without committing.
+- `third_party/scummvm/engines/kyra/gui/eob_touch_keyboard_{layout,input}.h`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob_touchkb.cpp`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/engine/{chargen,eobcommon}.cpp` (#59):
+  add a HIDE key and a collapsed bar (CANCEL, KEYBOARD) to the EOB keyboard.
+  HIDE restores the caller's screen and stock field with the current draft
+  and caret, without leaving `getTextInput()`. Tapping the field or KEYBOARD
+  reopens it on the same page. The EOB1 manual check (`checkPassword()`)
+  now sets a context that starts each attempt collapsed, so its clue is
+  readable first. CANCEL still sends Escape with stock results, and is still
+  hidden for character naming. Return/Escape semantics, other callers and
+  the keyboard-off path are unchanged.
+- `third_party/scummvm/test/common/touch_keyboard.h` (#59): host tests for
+  hide/reopen, absorbed taps, one press per action, per-context initial
+  state and collapsed CANCEL/keys.
