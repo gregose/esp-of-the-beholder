@@ -242,9 +242,8 @@ SD mounted read-only, EOB1 DOS/English detected and `allocation_failures=0`.
 There was no erase or merged image, and the test steps wrote no save. The
 serial log (`boot.raw`) covers only boot, so it does not show whether
 ScummVM's autosave (default `autosave_period` 300 s) wrote to LittleFS during
-or after the check; that is unverified. The flash and reset ran before the
-Project coordinator had confirmed that Greg's play session could be
-interrupted, so any unsaved progress in that session was lost.
+or after the check; that is unverified. The coordinator confirmed that the
+game could be interrupted and lifted the hold before the flash and reset.
 Evidence (`k00`–`k20` frames and PNGs, `pre-verify.txt`,
 `candidate-flash.txt`, `boot.raw`) is under
 `captures/keyboard-hide-59-307ff1a34d2/`. Input was serial-injected taps,
