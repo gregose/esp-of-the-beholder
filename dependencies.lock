@@ -53,6 +53,6 @@ direct_dependencies:
 - georgik/ogg
 - idf
 - joltwallet/littlefs
-manifest_hash: 784bfcca31d079d851d35d80b9d9edcf7515066f6b06fca09749c11eb15aee5d
+manifest_hash: 6ba4a4adcd9c593bdf8a4c64a1aac8fc6e74a0a36fd0625c02d6ed00c4d27e4f
 target: esp32s3
 version: 3.0.0

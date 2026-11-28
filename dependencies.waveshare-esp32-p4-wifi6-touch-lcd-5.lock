@@ -9,6 +9,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/esp_codec_dev:
+    component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.6.2
   espressif/i2c_bus:
     component_hash: 483112c1619c54c38d0b734fb25f1678733267858a77b7af2f48cc7db6dbbd84
     dependencies:
@@ -92,12 +102,13 @@ dependencies:
     - esp32p4
     version: 2.1.0
 direct_dependencies:
+- espressif/esp_codec_dev
 - espressif/libpng
 - espressif/zlib
 - georgik/ogg
 - idf
 - joltwallet/littlefs
 - waveshare/esp_lcd_hx8394
-manifest_hash: 784bfcca31d079d851d35d80b9d9edcf7515066f6b06fca09749c11eb15aee5d
+manifest_hash: 6ba4a4adcd9c593bdf8a4c64a1aac8fc6e74a0a36fd0625c02d6ed00c4d27e4f
 target: esp32p4
 version: 3.0.0
