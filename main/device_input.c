@@ -16,6 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "protocol_endpoint.h"
+#include "memory_diagnostics.h"
 
 static const char *TAG = "device";
 
@@ -167,6 +168,12 @@ static void release(void *context)
              800u * 480u * 2u, (unsigned)capture.compressed_capacity);
 }
 
+static void diagnose_memory(void *context)
+{
+    (void)context;
+    memory_checkpoint("requested");
+}
+
 static void serial_task(void *arg)
 {
     (void)arg;
@@ -174,6 +181,7 @@ static void serial_task(void *arg)
     static protocol_endpoint_t endpoint = {
         .send = send_bytes, .input = submit, .acquire_screen = acquire,
         .compress_screen = compress_screen, .release_screen = release,
+        .memory_diagnostics = diagnose_memory,
     };
     TickType_t last_byte = xTaskGetTickCount();
     for (;;) {

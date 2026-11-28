@@ -25,6 +25,7 @@ from .serial_protocol import (
     OP_ACK,
     OP_ERROR,
     OP_KEY,
+    OP_MEMORY,
     OP_MOUSE,
     OP_SCREENSHOT_BEGIN,
     OP_SCREENSHOT_CHUNK,
@@ -427,6 +428,8 @@ def command_protocol(args) -> None:
             send_acknowledged(port, OP_KEY, key_payload(args.keycode, False))
         elif args.command == "text":
             send_acknowledged(port, OP_TEXT, text_payload(args.text))
+        elif args.command == "memory":
+            send_acknowledged(port, OP_MEMORY)
         if args.log_output:
             deadline = time.monotonic() + 1.0
             while time.monotonic() < deadline:
@@ -520,6 +523,12 @@ def main() -> None:
     text.add_argument("text")
     text.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     text.set_defaults(handler=command_protocol)
+
+    memory = commands.add_parser("memory", help="request one heap diagnostic checkpoint")
+    add_serial_options(memory, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))
+    memory.add_argument("--log-output", type=Path, required=True,
+                        help="save raw replies and memory diagnostic logs")
+    memory.set_defaults(handler=command_protocol)
 
     args = parser.parse_args()
     try:
