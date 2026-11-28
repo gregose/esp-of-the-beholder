@@ -100,6 +100,7 @@ Record decisions that change implementation scope or constraints here. Recommend
 ### D-016 — Sunton focus and issue roadmap
 
 - **Decision:** Greg confirmed the 5-inch display is a good size and a speaker is attached. The Sunton ESP32-8048S050 is the sole focus until more boards are ordered, with a full, robust port including audio; do not silently waive requirements based on assumed S3 limits.
+- **Update (2026-11-28):** Greg parked Sunton audio after the retry failed its listening checks; #8 is not fixed. See [Sunton audio findings](build.md#sunton-audio-findings-8).
 - **Deferred:** Preserve Waveshare P4 5-inch, 7-inch and EOB3 work, but deprioritize them. Confirm hardware and wiring before enabling a future target or driving its audio pins.
 - **Workflow:** The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) and linked issues hold priorities and acceptance criteria. The [developer guide](build.md) records the issue workflow, hardware evidence and verification limits.
 

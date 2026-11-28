@@ -611,6 +611,20 @@ Evidence (2026-11-28, pinned SBX): revision `f3ba41d299644ef99e03f15088185dc52dc
 
 **Play check (human).** Flash the image, cast Magic Missile at a monster until it hits, and cast one at an empty corridor. Expected: the impact explosion plays in about a second, combat resumes, and damage messages are unchanged; a miss is unchanged. Optionally cast Cone of Cold. With the serial log attached, `updateScreen took ... us` warnings during an explosion indicate slow presents; on the old image a hit should log thousands of them, on this one about a dozen.
 
+## Sunton audio findings (#8)
+
+**Status (2026-11-28):** Greg parked Sunton audio; the crackling in #8 is not fixed. The experimental code is not part of main. Detailed evidence is preserved locally on branch `gregose-sunton-audio-output` at `9f79aaedb47` in `docs/build.md` under "Bounded retry ladder" and "MAX98357 44.1 kHz output experiment".
+
+**Mixer timing:** The original mixer starved against an 11.6 ms block budget at 22.05 kHz while sharing core 0 with the RGB PSRAM bounce-buffer ISR; the cause of the stalls was not isolated. Variant v2 moved the mixer to core 1 at priority 6 and placed smaller MAME OPL tables in internal RAM. During music it measured zero underruns, drops and late blocks and `mix_max_us` at most 6,200 (6.2 ms), but Greg still heard consistent pops and crackles.
+
+**Wire rate and remaining diagnosis:** The U4 marking and placement suggest a MAX98357A, but its identity and straps are unconfirmed. Its [datasheet](https://www.alldatasheet.com/html-pdf/623796/MAXIM/MAX98357A/2996/19/MAX98357A.html) excludes 22.05 kHz and 11.025 kHz LRCLK in standard I2S and supports 44.1 kHz. A v2-derived test duplicated each 22.05 kHz PCM frame for 44.1 kHz I2S, retaining the mixer, OPL tables, core, gain, pins and queued duration. About 110 seconds of music had zero short writes and underruns, although one short write occurred during silent startup; Greg heard the same crackles. Correcting measured starvation and the unsupported wire rate did not fix the sound. PCM/OPL generation, digital-link integrity, amplifier/straps/power and the speaker remain unisolated. If reopened, observing BCLK/LRCLK/DIN at the amplifier during a pop is a possible discriminator; use authorized access and proper probing, and never ground either differential speaker lead.
+
+**Sunton wiring:** The provisionally accepted ESP3D v1.1 map uses GPIO0 BCLK, GPIO18 LRCLK and GPIO17 DIN; board continuity is unverified. GPIO0 is also the BOOT/auto-reset net: never press BOOT or toggle DTR/RTS while BCLK is driven. R17 is unpopulated, but GPIO18 isolation from the touch interrupt is inferred, not measured.
+
+**P4 boundary:** The portable concept is ScummVM/OPL -> mixer -> interleaved signed 16-bit stereo PCM -> board-specific output. Start P4 audio only after silent EOB1 bring-up, and verify the codec path for the actual Waveshare SKU. Core affinity, DMA sizing, OPL table placement, MAX98357 rate doubling, pins and gain are Sunton-specific experiments, not P4 defaults.
+
+**Rollback identification:** The accepted pre-audio app SHA-256 is `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`; the earlier #52 rollback app is `a393a80ec4fc52a767236b5a8e5b3b51041af82212c623328e7502b9449f2236`. These identify app-only images, not tracked firmware artifacts. After the final 44.1 kHz listen, the experimental candidate was left installed and rollback was not performed. Verify the installed app, partition table and image hash before any future authorized flash.
+
 ## Troubleshooting
 
 - **`docker ps` fails:** this does not diagnose SBX. Check `sbx daemon status` and, if stopped, run `sbx daemon start`; then retry the documented `sbx` commands. If SBX itself fails, stop and report. Do not start or switch to Docker, Colima, or another runtime.
