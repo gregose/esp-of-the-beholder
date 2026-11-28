@@ -433,11 +433,14 @@ source with `CONFIG_BEHOLDER_AUDIO` off (`boot-noaudio.raw`): intro frames per
 10 s window were unchanged (34), and `compose_avg_us` was about 95 ms off
 versus 100 ms on (shared PSRAM bandwidth), with `timeouts=0` in both.
 
-**Not yet verified:** that a speaker is fitted and audible, sound quality
-(crackle, dropouts) and volume, in-game effects, audio continuity and picture
-stability while saving (expected from the IRAM-safe I2S ISR, but untested), the
-performance profile, and long sessions. These need Greg's listening and play
-test.
+Greg's listening and play test on that `de76b22221b` install (2026-11-28)
+passed. A speaker is fitted on `SPK`. The intro music was clean, with no
+crackle or dropouts. In-game sound effects played. Saving over a slot
+produced no click or gap, and the picture stayed steady. At −12 dB the output
+was "about as minimal as listenable", which led to the in-game volume control
+below (#64).
+
+**Not yet verified:** the performance profile and long sessions.
 
 Troubleshooting:
 
