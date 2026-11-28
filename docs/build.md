@@ -242,17 +242,39 @@ and a verified full flash, boot reached `HX8394 720x1280 DSI ready; logical
 screenshot decoded with valid CRCs as 1280x720 landscape bars
 (`captures/p4-bars.png`). The SD mount failed with
 `sdmmc_init_ocr: send_op_cond (1) returned 0x107` (ESP_ERR_TIMEOUT), so
-ScummVM did not start. **Not yet verified:** card presence in the P4 slot,
-SD mount, EOB1 boot/gameplay, LittleFS saves, physical panel orientation and
-stability, touch accuracy after rotation, frame timing. Audio (ES8311),
-camera, Wi-Fi/C6, microphone and PPA acceleration are out of scope for this
-initial port.
+ScummVM did not start because no card was in the P4 slot yet.
+
+With the game card inserted (same board, app-only image from source
+`289bcb1077e`, app compile time `Nov 28 2026 22:00:33`, merged-image SHA-256
+`f67b7e6d2d900449310dea081fe40166140e10be0c2ddbead64f5f4c6b9880c1`), a reset
+boot (`captures/p4-sd-boot1.raw`) logged `read-only SD mounted at /sdcard`,
+detected `kyra:eob` (DOS/English), mounted LittleFS (2043904/8388608 bytes
+used), passed `kyra.dat checksum` and ran EOB1 with no allocation failures.
+CRC-validated screenshots show the title (`captures/p4-eob-intro.png`,
+mid-dissolve), character generation (`captures/p4-eob-intro2.png`) and the
+native keyboard with `TEST 1` typed by Greg on the physical panel
+(`captures/p4-eob-intro3.png`). A passive 25 s log during that play
+(`captures/p4-play-stats.raw`, debug profile) reported `full=0`, no
+frame-sync timeouts, compose avg 12–18 ms, rotate avg 8–12 ms, present avg
+22–28 ms, with present max up to ~114 ms for large damage (intro palette fades
+redraw the full 1280x720 frame at ~100–120 ms). **Not yet verified:** LittleFS
+save/load on P4, dungeon movement and combat, Greg's explicit acceptance of
+panel orientation and touch accuracy, physical stability, performance-profile
+timing and any PPA speed-up. Audio (ES8311), camera, Wi-Fi/C6, microphone and
+PPA acceleration are out of scope for this initial port.
 
 Troubleshooting:
 
 - `send_op_cond ... 0x107` at boot: no card is responding in the P4 TF slot
   (the slot has no card-detect line). Insert the read-only game card and
   reset; do not format or write it.
+- A regular one-game-pixel black grid over the title screen is EOB1's own
+  intro dissolve captured mid-transition, not a composition fault; a later
+  screenshot shows the finished frame.
+- `updateScreen took ~100-120 ms` during intro fades: each palette change
+  recomposes and rotates the whole 1280x720 surface in software on the debug
+  profile. Incremental gameplay updates are much cheaper (see the `present`
+  stats line every 10 s).
 - `DPI clock adjusted from 58.00 MHz to 60.00 MHz`: expected; the DSI driver
   rounds the vendor 30 Hz timing to its PLL step.
 - `The 3Ah command has been used and will be overwritten`: expected vendor
