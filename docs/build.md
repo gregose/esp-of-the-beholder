@@ -553,6 +553,25 @@ The partial update writes 99.925% fewer pixels and 97.5% fewer row spans; full g
 
 **Troubleshooting.** A `screen presentation failed: ESP_ERR_INVALID_ARG` from `EspGraphicsManager` means invalid source/pitch/palette/cursor palette, damage pointer/count or buffer ID, or a panel above 1280x1280; the buffer is left untouched. Damage-less in-place surface/shape edits cannot be detected: report those rectangles explicitly. If an external writer touches a framebuffer, invalidate both records before composing again. A missing `present window_ms=` line can mean no frame was presented successfully, including an intentionally unchanged screen.
 
+## EOB particle-effect pacing (#35)
+
+**Symptom.** A Magic Missile that hits a target stalled combat for a minute or more; one that hit nothing did not. Only a hit runs `EoBCoreEngine::explodeObject()` → `Screen_EoB::drawExplosion()` (`magicObjectHit()` explodes only when the spell connected), so the impact explosion is the only code that differs.
+
+**Cause.** The explosion animates 35 particles over about 3,500 steps and paces them against a 500 ms schedule, calling `updateScreen()` when a 60 Hz frame is due. Each particle pixel adds a dirty rectangle, so every update is a full-screen present: the board composes the full 800x480 frame and waits for the next panel refresh (13 MHz pixel clock, 816x496 total = 31.1 ms). Upstream pushes the schedule forward by a slow update's overrun but leaves the next frame due immediately. Once a present lasts longer than the backend's 30 Hz limit (compose above about 31 ms, so it spans two refreshes), each particle step presents. The model reproduces about 3,445 presents and 215 s for one explosion. `drawVortex` (Cone of Cold) has the same loop.
+
+**Fix.** `engines/kyra/graphics/eob_anim_pacing.h` makes the next frame due one frame after a slow update ends; fast updates keep the upstream schedule. The explosion still shows every particle step, with the same colors, motion, sound and damage; only the present rate under slow presents changes. See the downstream record.
+
+**Host check.** `tests/test_eob_anim_pacing.py` compiles the vendored header and replays the `drawExplosion` loop (35 particles, the EOB DOS color table) against a modelled clock: 30 Hz backend limit, compose time plus wait for the 31.1 ms refresh, and 10 ms FreeRTOS ticks (`CONFIG_FREERTOS_HZ=100`). It checks that the upstream schedule stalls (over 60 s) at 35 ms compose but not at 28 ms; that the fixed schedule finishes in under 2 s with 10-19 presents for 2-90 ms compose; that fast presents give identical upstream and fixed results; and the helper's overrun and backwards-clock rules:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest tests.test_eob_anim_pacing -v'
+```
+
+Evidence (2026-11-28, pinned SBX): revision `f3ba41d299644ef99e03f15088185dc52dc8c778` built with `BUILD_PROFILE=performance bash tools/build.sh` (clean vendor tree, merged image SHA-256 `62323843fe596409f8ba52f5511c53086ac1b433d6fdc6a153255f8b8e839796`, 15794176 bytes) and all 89 host tests passed. It was not flashed. **Unverified on hardware:** the device compose time for a full present, the stall itself on this image, and the explosion's appearance. The model shows the stall needs compose above about 31 ms; Greg's observation is consistent with that, but it was not measured.
+
+**Play check (human).** Flash the image, cast Magic Missile at a monster until it hits, and cast one at an empty corridor. Expected: the impact explosion plays in about a second, combat resumes, and damage messages are unchanged; a miss is unchanged. Optionally cast Cone of Cold. With the serial log attached, `updateScreen took ... us` warnings during an explosion indicate slow presents; on the old image a hit should log thousands of them, on this one about a dozen.
+
 ## Troubleshooting
 
 - **`docker ps` fails:** this does not diagnose SBX. Check `sbx daemon status` and, if stopped, run `sbx daemon start`; then retry the documented `sbx` commands. If SBX itself fails, stop and report. Do not start or switch to Docker, Colima, or another runtime.
