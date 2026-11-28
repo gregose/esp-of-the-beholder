@@ -92,3 +92,12 @@ Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
   Found on the Sunton: touch `GREG` + serial `OR` produced `GORREYGP`.
 
 Each group is a separate `scummvm:` commit.
+
+## 2026-11-28
+
+- `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`
+  (#40): pass the IDF-selected optimization level and disabled-assertion
+  `NDEBUG` flag to both external C and C++ compilation. Disable ScummVM
+  configure's independent optimization selection so it cannot override IDF.
+  Debug remains assertion-enabled and now explicitly uses `-Og` for the
+  external archives, rather than leaving their optimization unspecified.
