@@ -64,6 +64,10 @@ bool scanout_prepare(scanout_frame_t *frame, const scanout_source_t *src, panel_
 int scanout_fill(const scanout_frame_t *frame, uint16_t *out, int pos_px, int count_px,
                  int panel_w);
 
+/* Fill a clipped panel rectangle into the full framebuffer, preserving pixels
+ * outside it. Returns converted row spans, like scanout_fill(). */
+int scanout_fill_rect(const scanout_frame_t *frame, uint16_t *fb, panel_rect_t rect);
+
 #ifdef __cplusplus
 }
 #endif

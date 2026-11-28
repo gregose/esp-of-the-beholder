@@ -40,18 +40,35 @@ typedef struct {
     uint32_t max_present_us;
 } display_present_stats_t;
 
+enum { DISPLAY_PRESENT_BUFFERS = 2, DISPLAY_PRESENT_RECTS = 8 };
+
+typedef struct {
+    uint16_t *pixels;
+    bool valid;
+    size_t count;
+    panel_rect_t stale[DISPLAY_PRESENT_RECTS];
+} display_buffer_t;
+
 typedef struct {
     int panel_w, panel_h;
     scanout_frame_t frame;
     display_present_stats_t stats;
+    display_buffer_t buffers[DISPLAY_PRESENT_BUFFERS];
+    bool have_source;
+    scanout_source_t previous;
+    panel_rect_t previous_dst;
+    uint16_t palette[256], cursor_palette[256];
 } display_present_t;
 
 bool display_present_init(display_present_t *dp, int panel_w, int panel_h);
 
 /* Bring panel buffer `buffer` (`fb`, panel_w * panel_h RGB565 pixels, row
  * stride panel_w) up to date with `src` placed at `dst`. `damage` lists the
- * source regions changed since the previous compose. Returns false if the
- * source or placement is invalid; `fb` is then left untouched. */
+ * source regions changed since the previous compose (including in-place cursor
+ * shape edits). Buffer IDs are stable, in [0, DISPLAY_PRESENT_BUFFERS).
+ * Palette contents and cursor placement/visibility are also compared. Stale
+ * damage accumulates for every buffer, even when it is not selected.
+ * Returns false on invalid input; `fb` is then left untouched. */
 bool display_present_compose(display_present_t *dp, unsigned buffer, uint16_t *fb,
                              const scanout_source_t *src, panel_rect_t dst,
                              const display_rect_t *damage, size_t damage_count);

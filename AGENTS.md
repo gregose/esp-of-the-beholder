@@ -56,6 +56,7 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
 ## Display
 
 - Keep panel geometry out of game and backend code. The backend reports a `scanout_source_t` and source-space damage through `board_display_present()` (`main/board_display.h`); the board layer chooses panel size, placement, buffering and push. Compose with the pure-C `display_present`/`scanout_fill` code, and extend `tests/test_scanout_fill.py` so it still matches the reference output pixel for pixel. See `docs/build.md`.
+- Preserve accumulated damage for each destination buffer, including inactive buffers; invalidate both after geometry/source changes or uncertain swaps. Report in-place cursor shape edits as damage, compare palette contents rather than pointer identity, and keep game and generic GUI overlay damage separate (EOB's native keyboard draws into the game). Validate multi-frame pixel equivalence and work counters in SBX; host counts do not establish device speed or physical stability.
 
 ## Change workflow
 

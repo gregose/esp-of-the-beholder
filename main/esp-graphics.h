@@ -71,7 +71,10 @@ public:
 	void clearFocusRectangle() override {}
 
 	void showOverlay(bool inGUI) override;
-	void hideOverlay() override { _overlayVisible = false; }
+	void hideOverlay() override {
+		if (_overlayVisible) _sourceDirty = true;
+		_overlayVisible = false;
+	}
 	bool isOverlayVisible() const override { return _overlayVisible; }
 	// RGB565 as used in display
 	Graphics::PixelFormat getOverlayFormat() const override { return Graphics::PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0); }
@@ -83,13 +86,12 @@ public:
 
 	bool showMouse(bool visible) override {
 		bool prev = _cursorVisible;
-		if (prev && !visible && _cursorData && _width && _height) {
-			_dirty = Common::Rect(0, 0, _width, _height);
-		}
+		if (prev != visible) _cursorDirty = true;
 		_cursorVisible = visible;
 		return prev;
 	}
 	void warpMouse(int x, int y) override {
+		if (_cursorX != x || _cursorY != y) _cursorDirty = true;
 		_cursorX = x;
 		_cursorY = y;
 	}
@@ -110,6 +112,10 @@ private:
 	uint16_t _pal16[256];
 	bool _palDirty = true;
 	Common::Rect _dirty;
+	Common::Rect _overlayDirty;
+	Common::Rect _lastCursorRect;
+	bool _sourceDirty = true;
+	bool _cursorDirty = true;
 	bool _overlayVisible = false;
 	int64_t _last_time_updated = 0;
 

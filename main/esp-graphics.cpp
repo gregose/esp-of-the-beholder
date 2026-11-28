@@ -65,6 +65,7 @@ bool EspGraphicsManager::hasFeature(OSystem::Feature f) const {
 
 void EspGraphicsManager::showOverlay(bool inGUI) {
 	(void)inGUI;
+	if (!_overlayVisible) _sourceDirty = true;
 	_overlayVisible = true;
 	memory_checkpoint("gui-overlay");
 }
@@ -73,6 +74,7 @@ void EspGraphicsManager::setFeatureState(OSystem::Feature f, bool enable) {
 	if (f == OSystem::kFeatureCursorPalette) {
 		_cursorPalEnabled = enable;
 		_cursorPalDirty = true;
+		_cursorDirty = true;
 	}
 }
 
@@ -116,6 +118,7 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	present(nullptr, nullptr, 0);
 
 	_dirty = Common::Rect(0, 0, width, height);
+	_sourceDirty = true;
 	_palDirty = true;
 }
 
@@ -154,6 +157,7 @@ void EspGraphicsManager::setPalette(const byte *colors, uint start, uint num) {
 	}
 	_palDirty = true;
 	_cursorPalDirty = true;
+	_cursorDirty = true;
 	_dirty = Common::Rect(0, 0, _surf.w, _surf.h);
 }
 
@@ -165,6 +169,9 @@ void EspGraphicsManager::grabPalette(byte *colors, uint start, uint num) const {
 
 void EspGraphicsManager::copyRectToOverlay(const void *buf, int pitch, int x, int y, int w, int h) {
 	_overlay.copyRectToSurface(buf, pitch, x, y, w, h);
+	Common::Rect rect(x, y, x + w, y + h);
+	if (_overlayDirty.isEmpty()) _overlayDirty = rect;
+	else _overlayDirty.extend(rect);
 }
 
 void EspGraphicsManager::grabOverlay(Graphics::Surface &surface) const {
@@ -176,6 +183,7 @@ int16 EspGraphicsManager::getOverlayWidth()  const { return _panelW; }
 
 void EspGraphicsManager::clearOverlay() {
 	_overlay.fillRect(Common::Rect(0, 0, _overlay.w, _overlay.h), 0);
+	_overlayDirty = Common::Rect(0, 0, _overlay.w, _overlay.h);
 }
 
 void EspGraphicsManager::setMouseCursor(const void *buf, uint w, uint h, int hotspotX, int hotspotY,
@@ -183,10 +191,7 @@ void EspGraphicsManager::setMouseCursor(const void *buf, uint w, uint h, int hot
                                         const byte *mask, frac_t scaleX, frac_t scaleY) {
 	(void)scaleX;
 	(void)scaleY;
-	if (_cursorData && _width && _height) {
-		// Repaint once so the previous shape is erased.
-		_dirty = Common::Rect(0, 0, _width, _height);
-	}
+	_cursorDirty = true;
 	free(_cursorData);
 	_cursorData = nullptr;
 	_cursorW = w;
@@ -221,6 +226,7 @@ void EspGraphicsManager::setCursorPalette(const byte *colors, uint start, uint n
 	}
 	_cursorPalEnabled = true;
 	_cursorPalDirty = true;
+	_cursorDirty = true;
 }
 
 void EspGraphicsManager::fillCursor(scanout_source_t &src) {
@@ -254,7 +260,11 @@ void EspGraphicsManager::updateScreen() {
 	xSemaphoreTake(_panelLock, portMAX_DELAY);
 
 	scanout_source_t src = {};
-	display_rect_t damage = {0, 0, 0, 0};
+	Common::Rect &dirty = _overlayVisible ? _overlayDirty : _dirty;
+	if (dirty.isEmpty() && !_sourceDirty && !_cursorDirty) {
+		xSemaphoreGive(_panelLock);
+		return;
+	}
 	if (_overlayVisible) {
 		// Overlay is authoritative and sized to the panel.
 		src.format = SCANOUT_RGB565;
@@ -262,47 +272,49 @@ void EspGraphicsManager::updateScreen() {
 		src.pitch = _overlay.pitch;
 		src.width = _overlay.w;
 		src.height = _overlay.h;
-		damage = {0, 0, _overlay.w, _overlay.h};
-		fillCursor(src);
-		present(&src, &damage, 1);
+	} else if (_width == 0 || _height == 0) {
 		xSemaphoreGive(_panelLock);
 		return;
-	}
-
-	if (_width == 0 || _height == 0) {
-		xSemaphoreGive(_panelLock);
-		return;
-	}
-
-	if (_palDirty && _format.bytesPerPixel == 1) {
-		for (int i = 0; i < 256; i++) {
-			_pal16[i] = rgb_to_565(_pal[i * 3 + 0], _pal[i * 3 + 1], _pal[i * 3 + 2]);
+	} else {
+		if (_palDirty && _format.bytesPerPixel == 1) {
+			for (int i = 0; i < 256; i++) {
+				_pal16[i] = rgb_to_565(_pal[i * 3 + 0], _pal[i * 3 + 1], _pal[i * 3 + 2]);
+			}
+			_palDirty = false;
 		}
-		_palDirty = false;
-	}
 
-	if (_dirty.isEmpty() && (!_cursorVisible || !_cursorData)) {
-		xSemaphoreGive(_panelLock);
-		return;
-	}
-
-	if (_format.bytesPerPixel == 1) {
-		src.format = SCANOUT_CLUT8;
-		src.palette = _pal16;
-	} else if (_format.bytesPerPixel == 2) {
-		src.format = SCANOUT_RGB565;
-	}
-	src.pixels = (const uint8_t *)_surf.getPixels();
-	src.pitch = _surf.pitch;
-	src.width = (int)_width;
-	src.height = (int)_height;
-	if (!_dirty.isEmpty()) {
-		damage = {_dirty.left, _dirty.top, _dirty.width(), _dirty.height()};
+		if (_format.bytesPerPixel == 1) {
+			src.format = SCANOUT_CLUT8;
+			src.palette = _pal16;
+		} else if (_format.bytesPerPixel == 2) {
+			src.format = SCANOUT_RGB565;
+		}
+		src.pixels = (const uint8_t *)_surf.getPixels();
+		src.pitch = _surf.pitch;
+		src.width = (int)_width;
+		src.height = (int)_height;
 	}
 	fillCursor(src);
 
-	esp_err_t presentErr = present(&src, &damage, damage.w > 0 ? 1 : 0);
-	_dirty = presentErr == ESP_OK ? Common::Rect() : Common::Rect(0, 0, _width, _height);
+	Common::Rect cursor;
+	if (src.cursor) cursor = Common::Rect(src.cursor_x, src.cursor_y,
+	                                     src.cursor_x + src.cursor_w, src.cursor_y + src.cursor_h);
+	display_rect_t damage[3];
+	size_t count = 0;
+	auto addDamage = [&](const Common::Rect &r) {
+		if (!r.isEmpty()) damage[count++] = {r.left, r.top, r.width(), r.height()};
+	};
+	addDamage(_sourceDirty ? Common::Rect(0, 0, src.width, src.height) : dirty);
+	if (_cursorDirty && !_sourceDirty) {
+		addDamage(_lastCursorRect);
+		addDamage(cursor);
+	}
+	esp_err_t presentErr = present(&src, damage, count);
+	if (presentErr == ESP_OK) {
+		dirty = Common::Rect();
+		_sourceDirty = _cursorDirty = false;
+		_lastCursorRect = cursor;
+	}
 
 	int64_t dt = esp_timer_get_time() - now;
 	if (dt > 33000) {
