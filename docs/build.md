@@ -257,11 +257,38 @@ native keyboard with `TEST 1` typed by Greg on the physical panel
 (`captures/p4-play-stats.raw`, debug profile) reported `full=0`, no
 frame-sync timeouts, compose avg 12–18 ms, rotate avg 8–12 ms, present avg
 22–28 ms, with present max up to ~114 ms for large damage (intro palette fades
-redraw the full 1280x720 frame at ~100–120 ms). **Not yet verified:** LittleFS
-save/load on P4, dungeon movement and combat, Greg's explicit acceptance of
-panel orientation and touch accuracy, physical stability, performance-profile
-timing and any PPA speed-up. Audio (ES8311), camera, Wi-Fi/C6, microphone and
-PPA acceleration are out of scope for this initial port.
+redraw the full 1280x720 frame at ~100–120 ms).
+
+Continuing on the same running image (no reflash or reset): Greg finished a
+four-character party on the physical panel and entered the dungeon
+(`eobpak` opened, `allocation_failures=0`; `captures/p4-play-log1.raw`,
+`captures/p4-play-b.png`), using the on-screen arrow pad and picking up an
+item. Serial-injected forward, turn and blocked-move taps then produced
+distinct CRC-validated dungeon views (`captures/p4-play-fwd1.png`,
+`captures/p4-play-turn1.png`, `captures/p4-play-w3.png`,
+`captures/p4-play-e5.png`); no frame-sync timeouts or errors were logged.
+**Physical check passed (Greg, 2026-11-28):** the landscape picture is upright
+and stable and taps land on the intended controls. That acceptance covers
+orientation and touch mapping only; the slow full-frame fades above are a
+separate, still-open debug-profile performance item.
+
+Save/load on the P4 LittleFS (`scummdata`) was verified through serial input:
+CAMP → Game Options → Save Game listed an existing `FIRST SAVE` slot, which
+was left untouched; the first empty slot was named `P4 TEST` with
+`tools.host_device text` and saved (`captures/p4-save-slots.png`,
+`captures/p4-save-name1.png`). After moving the party to a different square
+and facing (`captures/p4-save-moved.png`), loading `P4 TEST`
+(`captures/p4-load-list.png`) restored the saved view: rows 0-630 of
+`captures/p4-load-done.png` match `captures/p4-save-state.png` byte for byte
+(only the message bar differs). No errors or allocation failures were logged
+(`captures/p4-load-after.raw`). The SD card was only read. Power-cycle
+persistence of the P4 save was not tested.
+
+**Not yet verified:** combat (no monster was reached in the starting
+corridor), save persistence across a power cycle, sustained physical
+stability, performance-profile timing and any PPA speed-up. Audio (ES8311),
+camera, Wi-Fi/C6, microphone and PPA acceleration are out of scope for this
+initial port.
 
 Troubleshooting:
 
