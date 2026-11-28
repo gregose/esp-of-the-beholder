@@ -1,4 +1,4 @@
-// Downstream addition (ESP of the Beholder, issue #9): touch keyboard core,
+// Downstream addition (ESP of the Beholder, issues #9, #59): touch keyboard core,
 // text-entry signal and the EOB hook arbitration against a model of the
 // stock GUI_EoB::getTextInput loop.
 
@@ -17,8 +17,16 @@ namespace EoBKb = Kyra::EoBTouchKeyboard;
 
 enum {
 	kQ = 0, kW = 1, kE = 2, kA = 10, kS = 11, kPage = 19, kZ = 20, kX = 21, kM = 26,
-	kDel = 27, kCancel = 28, kSpace = 29, kDone = 30
+	kDel = 27, kCancel = 28, kHide = 29, kSpace = 30, kDone = 31
 };
+
+enum { kCollapsedCancel = 0, kCollapsedKeyboard = 1 };
+
+// Around the EOB1 manual-check field (getTextInput(answ, 10, 103, 15, ...)),
+// as the renderer computes it. It overlaps keyboard rows on purpose.
+inline Common::Rect manualCheckReopenArea() {
+	return Common::Rect(64, 95, 216, 120);
+}
 
 inline Common::Point centre(const Core &core, int key) {
 	const KeyDef &k = core.currentPage().keys[key];
@@ -248,7 +256,7 @@ public:
 		TS_ASSERT(!_core.isKeyEnabled(0, kCancel));
 		TS_ASSERT_EQUALS(_core.hitTest(P(30, 180)), (int)Core::kHitNone);
 		TS_ASSERT_EQUALS(_core.hitTest(P(66, 180)), (int)Core::kHitNone); // still CANCEL's cell
-		TS_ASSERT_EQUALS(_core.hitTest(P(67, 180)), (int)kSpace);
+		TS_ASSERT_EQUALS(_core.hitTest(P(67, 180)), (int)kHide);
 		tap(_core, P(30, 180), _now);
 		TS_ASSERT(!_core.hasAction());
 	}
@@ -581,6 +589,236 @@ public:
 		tapKey(_core, kZ, _now);
 		loop.run();
 		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("ABZ"));
+	}
+
+	void test_layout_bottom_row_and_collapsed_keys() {
+		using namespace TouchKeyboardTest;
+		const Common::TouchKeyboard::LayoutDef &l = Kyra::EoBTouchKeyboard::kLayout;
+		for (uint8 p = 0; p < l.numPages; ++p) {
+			TS_ASSERT_EQUALS(l.pages[p].keys[Kyra::EoBTouchKeyboard::kCancelKeyIndex].action, Common::TouchKeyboard::kActCancel);
+			TS_ASSERT_EQUALS(l.pages[p].keys[kHide].action, Common::TouchKeyboard::kActHide);
+			TS_ASSERT_EQUALS(l.pages[p].keys[kSpace].ch, ' ');
+			TS_ASSERT_EQUALS(l.pages[p].keys[kDone].action, Common::TouchKeyboard::kActDone);
+		}
+		TS_ASSERT_EQUALS(l.collapsed->keys[Kyra::EoBTouchKeyboard::kCollapsedCancelIndex].action, Common::TouchKeyboard::kActCancel);
+		TS_ASSERT_EQUALS(l.collapsed->keys[kCollapsedKeyboard].action, Common::TouchKeyboard::kActShow);
+		// The collapsed keys stay below every caller's field and inside the underlay.
+		for (uint16 i = 0; i < l.collapsed->numKeys; ++i) {
+			const KeyDef &k = l.collapsed->keys[i];
+			TS_ASSERT(l.panel.contains(Common::Rect(k.x, k.y, k.x + k.w, k.y + k.h)));
+			TS_ASSERT(k.y >= 120);
+		}
+	}
+
+	void test_context_initial_state() {
+		using namespace TouchKeyboardTest;
+		namespace EoBKb = Kyra::EoBTouchKeyboard;
+		static const EoBKb::TextInputContext contexts[] = {
+			EoBKb::kTextInputGeneric, EoBKb::kTextInputCharacterName, EoBKb::kTextInputManualCheck
+		};
+		static const bool collapsed[] = { false, false, true };
+		static const bool cancel[] = { true, false, true };
+		for (uint i = 0; i < ARRAYSIZE(contexts); ++i) {
+			EoBKb::beginSession(_core, &EoBKb::kLayout, _now, contexts[i], EoBKb::kCancelKeyIndex, EoBKb::kCollapsedCancelIndex);
+			TS_ASSERT_EQUALS(_core.isHidden(), collapsed[i]);
+			TS_ASSERT_EQUALS(_core.page(), (uint8)EoBKb::kPageLetters);
+			TS_ASSERT(_core.takePageDirty());
+			for (uint8 p = 0; p < EoBKb::kLayout.numPages; ++p)
+				TS_ASSERT_EQUALS(_core.isKeyEnabled(p, EoBKb::kCancelKeyIndex), cancel[i]);
+			TS_ASSERT_EQUALS(_core.isKeyEnabled(Core::kCollapsedPage, EoBKb::kCollapsedCancelIndex), cancel[i]);
+			TS_ASSERT(_core.isKeyEnabled(Core::kCollapsedPage, kCollapsedKeyboard));
+			TS_ASSERT(!_core.hasAction());
+		}
+	}
+
+	// HIDE and reopen never reach the caller: the draft, caret and page
+	// survive repeated cycles, and only DONE ends the prompt, once.
+	void test_hide_and_reopen_keep_the_session() {
+		using namespace TouchKeyboardTest;
+		StockLoopModel loop(_core, "AB", 15);
+		_core.setReopenArea(manualCheckReopenArea());
+		tapKey(_core, kPage, _now);
+		tapKey(_core, kQ, _now);  // '1'
+		loop.run();
+		tap(_core, fieldPoint(1), _now);
+		loop.run();
+		TS_ASSERT_EQUALS(loop._pos, 1);
+
+		for (int cycle = 0; cycle < 3; ++cycle) {
+			_core.takePageDirty();
+			tapKey(_core, kHide, _now);
+			TS_ASSERT(_core.isHidden());
+			TS_ASSERT(_core.takePageDirty());
+			TS_ASSERT(!_core.hasAction());
+			TS_ASSERT_EQUALS(loop.run(), 0);
+
+			tap(_core, P(140, 107), _now);  // the caller's field
+			TS_ASSERT(!_core.isHidden());
+			TS_ASSERT(_core.takePageDirty());
+			TS_ASSERT_EQUALS(_core.page(), (uint8)Kyra::EoBTouchKeyboard::kPageSymbols);
+			TS_ASSERT_EQUALS(loop.run(), 0);
+			TS_ASSERT(!loop._done && !loop._cancelled);
+			TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("AB1"));
+			TS_ASSERT_EQUALS(loop._pos, 1);
+		}
+
+		tapKey(_core, kW, _now);  // '2' at the caret
+		tapKey(_core, kDone, _now);
+		loop.run();
+		TS_ASSERT(loop._done);
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("A2B1"));
+		TS_ASSERT(!_core.hasAction());
+	}
+
+	void test_collapsed_keyboard_key_reopens() {
+		using namespace TouchKeyboardTest;
+		_core.setHidden(true);
+		tapKey(_core, kCollapsedKeyboard, _now);
+		TS_ASSERT(!_core.isHidden());
+		TS_ASSERT(!_core.hasAction());
+	}
+
+	// While collapsed the prompt stays modal: every other press is absorbed,
+	// and a reopen needs both down and up on the caller's field.
+	void test_collapsed_absorbs_other_taps() {
+		using namespace TouchKeyboardTest;
+		_core.setReopenArea(manualCheckReopenArea());
+		_core.setHidden(true);
+		static const P absorbed[] = { P(150, 40), P(20, 99), P(300, 130), P(150, 185), P(0, 0), P(319, 199) };
+		for (uint i = 0; i < ARRAYSIZE(absorbed); ++i) {
+			_core.pointerDown(absorbed[i], _now);
+			TS_ASSERT(_core.isCaptured());
+			_core.pointerUp(absorbed[i], _now + 10);
+			TS_ASSERT(_core.isHidden());
+			TS_ASSERT(!_core.hasAction());
+		}
+		// Started outside the field, released on it: absorbed.
+		_core.pointerDown(P(150, 40), _now);
+		_core.pointerUp(P(140, 107), _now + 10);
+		TS_ASSERT(_core.isHidden());
+		// Started on the field, released off it: absorbed.
+		_core.pointerDown(P(140, 107), _now);
+		_core.pointerMove(P(150, 40), _now + 5);
+		_core.pointerUp(P(150, 40), _now + 10);
+		TS_ASSERT(_core.isHidden());
+		// Slid off a collapsed key: nothing commits.
+		_core.pointerDown(centre(_core, kCollapsedCancel), _now);
+		TS_ASSERT_EQUALS(_core.pressedKey(), (int)kCollapsedCancel);
+		_core.pointerMove(P(150, 40), _now + 5);
+		TS_ASSERT_EQUALS(_core.pressedKey(), -1);
+		_core.pointerUp(P(150, 40), _now + 10);
+		TS_ASSERT(!_core.hasAction());
+		TS_ASSERT(_core.isHidden());
+	}
+
+	// The reopening tap lands where the open keyboard has keys; it must not
+	// also type one, and HIDE must not leave a key or repeat behind.
+	void test_one_press_one_action() {
+		using namespace TouchKeyboardTest;
+		_core.setReopenArea(manualCheckReopenArea());
+		const P overE = centre(_core, kE);
+		TS_ASSERT(manualCheckReopenArea().contains(overE));
+
+		tapKey(_core, kHide, _now);
+		TS_ASSERT(!_core.isCaptured());
+		TS_ASSERT_EQUALS(_core.pressedKey(), -1);
+		tap(_core, overE, _now);
+		TS_ASSERT(!_core.isHidden());
+		TS_ASSERT(!_core.hasAction());
+		TS_ASSERT(!_core.isCaptured());
+
+		// A held DEL that repeated stops when released; HIDE leaves nothing to repeat.
+		const P del = centre(_core, kDel);
+		_core.pointerDown(del, _now);
+		_core.update(_now + 400);
+		TS_ASSERT_EQUALS(pop().type, Common::TouchKeyboard::kActBackspace);
+		_now += 450;
+		_core.pointerUp(del, _now);
+		tapKey(_core, kHide, _now);
+		_core.update(_now + 4000);
+		TS_ASSERT(!_core.hasAction());
+
+		// A press held across a visibility change is released without committing.
+		_core.setHidden(false);
+		_core.pointerDown(centre(_core, kQ), _now);
+		_core.setHidden(true);
+		TS_ASSERT(!_core.isCaptured());
+		TS_ASSERT_EQUALS(_core.pressedKey(), -1);
+		_core.pointerUp(centre(_core, kQ), _now + 10);
+		_core.update(_now + 1000);
+		TS_ASSERT(!_core.hasAction());
+		TS_ASSERT(_core.isHidden());
+	}
+
+	void test_cancel_sends_escape_once_shown_and_collapsed() {
+		using namespace TouchKeyboardTest;
+		{
+			StockLoopModel loop(_core, "AB", 15);
+			tapKey(_core, kCancel, _now);
+			TS_ASSERT_EQUALS(loop.run(), 1);
+			TS_ASSERT(loop._cancelled);
+			TS_ASSERT_EQUALS(loop._keyPressed.keycode, Common::KEYCODE_ESCAPE);
+			TS_ASSERT(!_core.hasAction());
+		}
+		{
+			_core.begin(&Kyra::EoBTouchKeyboard::kLayout, _now);
+			_core.setHidden(true);
+			StockLoopModel loop(_core, "AB", 15);
+			tapKey(_core, kCollapsedCancel, _now);
+			TS_ASSERT_EQUALS(loop.run(), 1);
+			TS_ASSERT(loop._cancelled);
+			TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("AB"));
+			TS_ASSERT(!_core.hasAction());
+		}
+		{
+			namespace EoBKb = Kyra::EoBTouchKeyboard;
+			EoBKb::beginSession(_core, &EoBKb::kLayout, _now, EoBKb::kTextInputCharacterName, EoBKb::kCancelKeyIndex, EoBKb::kCollapsedCancelIndex);
+			tapKey(_core, kCancel, _now);
+			tapKey(_core, kHide, _now);
+			tap(_core, centre(_core, kCollapsedCancel), _now);
+			TS_ASSERT(!_core.hasAction());
+		}
+	}
+
+	// Physical and serial keys edit the same draft while collapsed, including
+	// Return and Escape with stock meaning.
+	void test_physical_and_serial_keys_while_collapsed() {
+		using namespace TouchKeyboardTest;
+		_core.setHidden(true);
+		StockLoopModel loop(_core, "AB", 15);
+		loop.pushKey(key(Common::KEYCODE_x, 'X'));
+		loop.pushKey(key(Common::KEYCODE_LEFT, 0));
+		loop.pushKey(key(Common::KEYCODE_BACKSPACE, 8));
+		loop.pushKey(key(Common::KEYCODE_y, 'Y'));
+		loop.run();
+		TS_ASSERT_EQUALS(Common::String(loop._dest), Common::String("AYX"));
+		TS_ASSERT(_core.isHidden());
+		loop.pushKey(key(Common::KEYCODE_RETURN, 13));
+		loop.run();
+		TS_ASSERT(loop._done);
+
+		StockLoopModel esc(_core, "AB", 15);
+		esc.pushKey(key(Common::KEYCODE_ESCAPE, 27));
+		esc.run();
+		TS_ASSERT(esc._cancelled);
+	}
+
+	void test_end_clears_held_and_collapsed_state() {
+		using namespace TouchKeyboardTest;
+		_core.pointerDown(centre(_core, kDel), _now);
+		_core.update(_now + 400);
+		_core.end();
+		TS_ASSERT(!_core.isActive());
+		TS_ASSERT(!_core.isCaptured());
+		TS_ASSERT(!_core.hasAction());
+		_core.update(_now + 2000);
+		TS_ASSERT(!_core.hasAction());
+
+		_core.begin(&Kyra::EoBTouchKeyboard::kLayout, _now);
+		_core.setHidden(true);
+		_core.end();
+		_core.begin(&Kyra::EoBTouchKeyboard::kLayout, _now);
+		TS_ASSERT(!_core.isHidden());
 	}
 
 	void test_text_entry_scope_signal() {
