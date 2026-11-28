@@ -30,6 +30,7 @@
 #include "kyra/resource/resource.h"
 #include "kyra/engine/util.h"
 #include "kyra/graphics/screen_eob_segacd.h"
+#include "kyra/graphics/eob_anim_pacing.h"
 
 #include "common/system.h"
 #include "common/memstream.h"
@@ -1372,12 +1373,9 @@ void Screen_EoB::drawExplosion(int scale, int radius, int numElements, int stepS
 
 				playSpeedTimer += playSpeedDelay;
 				uint32 ct = _system->getMillis();
-				if (ct >= (start + (frameTimer >> 8))) {
+				if (EoBAnimPacing::frameDue<uint32>(ct, start, frameTimer)) {
 					updateScreen();
-					uint32 diff = (_system->getMillis() - ct) << 8;
-					if ((int32)diff > 0 && diff > frameDelay)
-						start += ((diff - frameDelay) >> 8);
-					frameTimer += frameDelay;
+					EoBAnimPacing::framePresented<uint32>(ct, _system->getMillis(), frameDelay, start, frameTimer);
 				}
 				if (_system->getMillis() < (start + (playSpeedTimer >> 15)))
 					_vm->delayUntil(start + (playSpeedTimer >> 15));
@@ -1424,12 +1422,9 @@ void Screen_EoB::drawExplosion(int scale, int radius, int numElements, int stepS
 
 			playSpeedTimer += playSpeedDelay;
 			uint32 ct = _system->getMillis();
-			if (ct >= (start + (frameTimer >> 8))) {
+			if (EoBAnimPacing::frameDue<uint32>(ct, start, frameTimer)) {
 				updateScreen();
-				uint32 diff = (_system->getMillis() - ct) << 8;
-				if ((int32)diff > 0 && diff > frameDelay)
-					start += ((diff - frameDelay) >> 8);
-				frameTimer += frameDelay;
+				EoBAnimPacing::framePresented<uint32>(ct, _system->getMillis(), frameDelay, start, frameTimer);
 			}
 			if (_system->getMillis() < (start + (playSpeedTimer >> 15)))
 				_vm->delayUntil(start + (playSpeedTimer >> 15));
@@ -1528,12 +1523,9 @@ void Screen_EoB::drawVortex(int numElements, int radius, int stepSize, int, int 
 
 				playSpeedTimer += playSpeedDelay;
 				uint32 ct = _system->getMillis();
-				if (ct >= (start + (frameTimer >> 8))) {
+				if (EoBAnimPacing::frameDue<uint32>(ct, start, frameTimer)) {
 					updateScreen();
-					uint32 diff = (_system->getMillis() - ct) << 8;
-					if ((int32)diff > 0 && diff > frameDelay)
-						start += ((diff - frameDelay) >> 8);
-					frameTimer += frameDelay;
+					EoBAnimPacing::framePresented<uint32>(ct, _system->getMillis(), frameDelay, start, frameTimer);
 				}
 				if (_system->getMillis() < (start + (playSpeedTimer >> 16)))
 					_vm->delayUntil(start + (playSpeedTimer >> 16));
@@ -1583,12 +1575,9 @@ void Screen_EoB::drawVortex(int numElements, int radius, int stepSize, int, int 
 
 			playSpeedTimer += playSpeedDelay;
 			uint32 ct = _system->getMillis();
-			if (ct >= (start + (frameTimer >> 8))) {
+			if (EoBAnimPacing::frameDue<uint32>(ct, start, frameTimer)) {
 				updateScreen();
-				uint32 diff = (_system->getMillis() - ct) << 8;
-				if ((int32)diff > 0 && diff > frameDelay)
-					start += ((diff - frameDelay) >> 8);
-				frameTimer += frameDelay;
+				EoBAnimPacing::framePresented<uint32>(ct, _system->getMillis(), frameDelay, start, frameTimer);
 			}
 			if (_system->getMillis() < (start + (playSpeedTimer >> 16)))
 				_vm->delayUntil(start + (playSpeedTimer >> 16));
