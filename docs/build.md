@@ -518,9 +518,23 @@ never lands on the prompt. With `--debugflags=Touch` the serial log shows
 `eob-touch: confirm tap x=N y=M` for each click. Saving over a slot writes
 LittleFS `/scummvm-data`; use a throwaway slot.
 
+### Save/load slot page buttons check (#53)
+
+**Status: play check passed (Greg, 2026-11-28).** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
+
+1. Open Load and Save. Note how many slot rows are visible (the DOS code shows 6; Greg previously reported 5) and that both buttons look like the game's own buttons.
+2. Tap ▼ a few times: the list moves one page per tap and the counter follows. Hold ▼: it repeats after a short delay and stops when you lift or slide off. Tap ▲ back to the top; at the top it does nothing.
+3. After paging, tap a row: it must save to or load that slot (the counter shows its number). Tap Cancel: the dialog closes.
+
+With `--debugflags=Touch`, each press logs `eob-touch: saveslot page …` lines (press, repeat, stop) with the list offset. If a button does not respond, check that touch mode is on and that the press landed below the last row and left of Cancel.
+
+Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7ab106e2be1fc93` (clean vendor tree) built with `BUILD_PROFILE=performance bash tools/build.sh`, `CONFIG_LCD_RGB_RESTART_IN_VSYNC` unset: app SHA-256 `7471a84f86fee53ea43a32fb55d7a0f9bf40d609d8ffecd3174b3997da79c9e8` (4,032,192 bytes), merged image SHA-256 `f605b19185a053cd6a221bf616bc1e725724e64abd811f6b7f3122f8c36cf7af` (15,794,176 bytes). All 109 host tests passed. Not flashed.
+
+**Device evidence (2026-11-28).** Greg play-checked a local, unpushed combined integration of this feature (functional commits through `5d984cfb4b8`) and the #52 Yes/No fix: source `7a55b71b999fcc0964d72def4cbbaf663045daad`, app SHA-256 `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`. He reported that both "look great". Which steps above he exercised individually, and the visible row count, were not reported. No serial log was captured.
+
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt. Neither covers drawing or the backend event path.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, and `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons. These do not cover drawing or the backend event path.
 
 ### Troubleshooting
 

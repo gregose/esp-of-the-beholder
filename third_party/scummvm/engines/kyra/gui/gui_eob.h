@@ -40,6 +40,9 @@ struct EoBRect16 {
 class DarkMoonEngine;
 class Screen_EoB;
 struct EoBTouchKeyboardState;
+namespace EoBTouch {
+struct SaveSlotLayout;
+}
 
 class GUI_EoB : public GUI {
 	friend class EoBCoreEngine;
@@ -106,6 +109,8 @@ private:
 
 	bool runSaveMenu(int x, int y);
 	int selectSaveSlotDialog(int x, int y, int id);
+	EoBTouch::SaveSlotLayout saveSlotTouchLayout();
+	void drawSaveSlotPageButton(const EoBTouch::SaveSlotLayout &layout, int dir, bool pressed);
 	virtual void drawSaveSlotDialog(int x, int y, int id);
 	void runMemorizePrayMenu(int charIndex, int spellType);
 	void scribeScrollDialogue();
