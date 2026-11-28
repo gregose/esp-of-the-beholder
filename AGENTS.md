@@ -28,6 +28,12 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
 
 - Replace the example sandbox name with one unique to this worktree. Confirm the SBX mount is this worktree and IDF reports v6.1.1 before continuing. Source `$IDF_PATH/export.sh` inside every SBX execution. Remove only the sandbox you created with `sbx rm "$SBX"` when finished.
 - Keep ESP-IDF at v6.1.1 using the pinned image digest and bundled compiler. Keep ScummVM at `v2026.4.0`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`; its full source is vendored at `third_party/scummvm`. Normal builds must not fetch upstream or regenerate/apply patches. Do not write custom string-replacement patchers.
+- Debug is the default build profile (`-Og`, assertions enabled). Only use
+  `BUILD_PROFILE=performance bash tools/build.sh` when explicitly selecting
+  the opt-in `-O2`/disabled-assertion candidate; never adopt it by default.
+  Both profiles use a fresh `build/sdkconfig` and align ScummVM's external
+  compiler flags. See `docs/build.md` for selection, output preservation,
+  size/headroom reporting and unverified hardware behavior.
 
 ## Changing vendored ScummVM
 
