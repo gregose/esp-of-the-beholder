@@ -520,7 +520,7 @@ LittleFS `/scummvm-data`; use a throwaway slot.
 
 ### Save/load slot page buttons check (#53)
 
-**Status: not yet run on hardware.** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
+**Status: play check passed (Greg, 2026-11-28).** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
 
 1. Open Load and Save. Note how many slot rows are visible (the DOS code shows 6; Greg previously reported 5) and that both buttons look like the game's own buttons.
 2. Tap ▼ a few times: the list moves one page per tap and the counter follows. Hold ▼: it repeats after a short delay and stops when you lift or slide off. Tap ▲ back to the top; at the top it does nothing.
@@ -529,6 +529,8 @@ LittleFS `/scummvm-data`; use a throwaway slot.
 With `--debugflags=Touch`, each press logs `eob-touch: saveslot page …` lines (press, repeat, stop) with the list offset. If a button does not respond, check that touch mode is on and that the press landed below the last row and left of Cancel.
 
 Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7ab106e2be1fc93` (clean vendor tree) built with `BUILD_PROFILE=performance bash tools/build.sh`, `CONFIG_LCD_RGB_RESTART_IN_VSYNC` unset: app SHA-256 `7471a84f86fee53ea43a32fb55d7a0f9bf40d609d8ffecd3174b3997da79c9e8` (4,032,192 bytes), merged image SHA-256 `f605b19185a053cd6a221bf616bc1e725724e64abd811f6b7f3122f8c36cf7af` (15,794,176 bytes). All 109 host tests passed. Not flashed.
+
+**Device evidence (2026-11-28).** Greg play-checked a local, unpushed combined integration of this feature (functional commits through `5d984cfb4b8`) and the #52 Yes/No fix: source `7a55b71b999fcc0964d72def4cbbaf663045daad`, app SHA-256 `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`. He reported that both "look great". Which steps above he exercised individually, and the visible row count, were not reported. No serial log was captured.
 
 ### Desktop SBX harness
 
