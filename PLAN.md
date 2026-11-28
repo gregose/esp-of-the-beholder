@@ -4,7 +4,7 @@ This file preserves product and engineering context; it is **not** a roadmap or 
 
 ## Product and hardware context
 
-The current goal is a robust, fully playable Eye of the Beholder 1 and 2 port on Greg's Sunton ESP32-8048S050 (ESP32-S3, 5-inch 800×480 RGB touchscreen). Greg confirmed the 5-inch size is good, and a speaker is attached. Keep the Sunton as the sole hardware focus until more boards are ordered; preserve its drivers, build coverage, and tests. The Waveshare ESP32-P4 5-inch and 7-inch remain optional and deprioritized, not prerequisites or replacements.
+The current goal is a robust, fully playable Eye of the Beholder 1 and 2 port on Greg's Sunton ESP32-8048S050 (ESP32-S3, 5-inch 800×480 RGB touchscreen). Greg confirmed the 5-inch size is good, and a speaker is attached. The Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (5-inch 720×1280 MIPI-DSI, used in landscape) arrived on 2026-11-28 and is now the primary hardware platform; its initial port (#18) is an explicit `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` build. The Sunton remains the default build and a maintained product; preserve its drivers, build coverage, and tests. P4 order: boot, display, touch, read-only SD, saves and silent EOB1 play first, then ES8311 audio; the 7-inch and other P4 boards are not targets.
 
 Full playability includes comfortable touch, text entry, save/load, and sound including OPL. Measure actual limits on the Sunton and bring unmet requirements to Greg rather than waiving them or assuming another board solves them. Other Kyra games and EOB3/AESOP are separate future scope; their priority is maintained in issue #22, not here.
 

@@ -34,14 +34,27 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
   Both profiles use a fresh `build/sdkconfig` and align ScummVM's external
   compiler flags. See `docs/build.md` for selection, output preservation,
   size/headroom reporting and unverified hardware behavior.
-- `BOARD=sunton` is the default and only implemented board: ESP32-8048S050,
-  ESP32-S3, existing `sdkconfig.defaults` and Sunton artifact names. Pass
-  `BOARD` into SBX explicitly when selecting it; unknown boards fail before
-  output cleanup. Keep board initialization and screenshots behind
-  `main/board.h`, and presentation/geometry behind `main/board_display.h`.
-  A future P4 addition must supply its own target, defaults and drivers,
-  preserve default Sunton coverage, and review the remaining tool/protocol
-  limits in `docs/build.md`; do not enable a placeholder P4 selection.
+- Two boards are implemented. `BOARD=sunton` remains the default: ESP32-8048S050,
+  `esp32s3`, `sdkconfig.defaults`, `dependencies.lock`,
+  `partitions.csv` and `dist/esp-of-the-beholder-sunton.*`; keep its accepted
+  configuration (including VSYNC restart off) unchanged.
+  `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` (display name "Waveshare
+  ESP32-P4-WIFI6-Touch-LCD-5", source files `main/board_waveshare_esp32_p4_wifi6_touch_lcd_5*`)
+  is the primary platform but must always be selected explicitly: `esp32p4`,
+  its own `sdkconfig.defaults.<board>`, `partitions.<board>.csv`,
+  `dependencies.<board>.lock` and `dist/esp-of-the-beholder-<board>.*`. Do not
+  make it the default or call it a generic P4. Pass `BOARD` into SBX
+  explicitly; unknown boards fail before output cleanup. Both boards share
+  `build/`, so build them sequentially and flash only the matching artifact.
+- Keep board initialization and screenshots behind `main/board.h`, and
+  presentation/geometry behind `main/board_display.h`. Pins, panel/touch/SD
+  drivers and board components stay in the board's CMake source group; do not
+  add board conditionals to game, input, native UI, filesystem policy,
+  composition or protocol code. The P4 presents a 1280x720 logical landscape
+  surface rotated into its 720x1280 portrait panel with pure-C
+  `main/panel_rotate.c` (extend `tests/test_panel_rotate.py`); touch uses the
+  matching inverse mapping. Do not copy Sunton bounce-buffer/cache/restart
+  tuning or MAX98357 audio assumptions onto the P4. See `docs/build.md`.
 
 ## Changing vendored ScummVM
 
@@ -57,8 +70,20 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
 
 ## Hardware and data
 
-- The USB-connected Sunton ESP32-8048S050 is the dedicated development device; flashing, resetting, and erasing it are approved, with no backup required. One agent/session owns the device at a time; if another session is using it, do not touch it.
-- Discover and confirm the CH340 serial port each time; never assume a previous port. Full merged-image flashing can overwrite LittleFS `/scummvm-data`, including saves. RFC2217 exposure requires Greg's approval. Framebuffer screenshots do not prove physical-panel stability; that needs a human observation.
+- The USB-connected Sunton ESP32-8048S050 and Waveshare
+  ESP32-P4-WIFI6-Touch-LCD-5 are dedicated development devices; flashing,
+  resetting, erasing and repartitioning either are approved, with no backup
+  required. One agent/session owns a device at a time; if another session is
+  using it, do not touch it.
+- Discover and confirm the port and chip each time; never assume a previous
+  port. The Sunton is a CH340 UART (`esptool` reports ESP32-S3). The P4 uses
+  its USB-to-UART port (macOS `/dev/cu.usbmodem*`; `esptool` reports ESP32-P4)
+  and pass `--board waveshare-esp32-p4-wifi6-touch-lcd-5` to `tools.host_device`.
+  Never flash a Sunton image to the P4 or vice versa, and never flash the P4's
+  onboard ESP32-C6. Full merged-image flashing can overwrite LittleFS
+  `/scummvm-data`, including saves; use the documented app-only flash to keep
+  them. RFC2217 exposure requires Greg's approval. Framebuffer screenshots do
+  not prove physical-panel stability; that needs a human observation.
 - Treat the microSD `games/` directory as Greg's read-only data: never write, format, or copy game files into source, firmware, CI, or published artifacts. Never put game data in the repository or contribute to ScummVM/upstream projects.
 
 ## Display

@@ -62,14 +62,16 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -v'
 ```
 
-`tools/build.sh` deletes and rebuilds the project `build/` directory and the two selected board outputs in `dist/`, selects the board's chip target, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py` to record revision, source-tree hashes, the ScummVM pin and dirty paths, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+`tools/build.sh` deletes and rebuilds the project `build/` directory and the two selected board outputs in `dist/`, selects the board's chip target, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py` to record revision, source-tree hashes, the ScummVM pin and dirty paths, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records the board's flash offsets: Sunton bootloader at `0x0`, partition table at `0x8000`, app at `0x10000`; the Waveshare P4 bootloader at `0x2000` (ESP32-P4 ROM requirement), partition table at `0x8000`, app at `0x10000` and LittleFS at `0xc10000`.
 
 ### Explicit board selection (#56)
 
 Omitting `BOARD` (or passing `BOARD=sunton`) selects the maintained Sunton
-ESP32-8048S050. It is the **only implemented board**, using `esp32s3`,
-`sdkconfig.defaults`, and the unchanged
-`dist/esp-of-the-beholder-sunton.bin`/`.json` output names. Select it explicitly
+ESP32-8048S050: `esp32s3`, `sdkconfig.defaults`, `partitions.csv`,
+`dependencies.lock` and the unchanged `dist/esp-of-the-beholder-sunton.bin`/`.json`
+output names. `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` selects the
+Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (see the next section); it is the primary
+hardware platform but is never selected implicitly. Select a board explicitly
 with the same host revision and dirty-path variables as above:
 
 ```sh
@@ -79,33 +81,44 @@ sbx exec -e PROJECT_SOURCE_REV="$REV" \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
 ```
 
-`BOARD` selects the target, base defaults and artifact stem before the
-independent `BUILD_PROFILE` overlay is applied. Unknown identifiers, including
-P4 names, fail with an explicit error before deleting `build/` or existing
-artifacts. A host environment variable is not automatically forwarded to SBX;
-use `sbx exec -e BOARD=...`. For direct IDF configuration, use
-`idf.py -B build -D BOARD=sunton set-target esp32s3` with the usual
+| `BOARD` | Target | Defaults | Partitions | Component lock | Artifacts |
+| --- | --- | --- | --- | --- | --- |
+| `sunton` (default) | `esp32s3` | `sdkconfig.defaults` | `partitions.csv` | `dependencies.lock` | `dist/esp-of-the-beholder-sunton.*` |
+| `waveshare-esp32-p4-wifi6-touch-lcd-5` | `esp32p4` | `sdkconfig.defaults.waveshare-esp32-p4-wifi6-touch-lcd-5` | `partitions.waveshare-esp32-p4-wifi6-touch-lcd-5.csv` | `dependencies.waveshare-esp32-p4-wifi6-touch-lcd-5.lock` | `dist/esp-of-the-beholder-waveshare-esp32-p4-wifi6-touch-lcd-5.*` |
+
+`BOARD` selects the target, base defaults, component lock and artifact stem
+before the independent `BUILD_PROFILE` overlay is applied. Unknown
+identifiers (including generic names such as `waveshare-p4`) fail with an
+explicit error before deleting `build/` or existing artifacts. A host
+environment variable is not automatically forwarded to SBX; use
+`sbx exec -e BOARD=...`. For direct IDF configuration, use
+`idf.py -B build -D BOARD=<board> set-target <target>` with the usual
 `PROJECT_SOURCE_REV`; CMake defaults to Sunton and rejects an unsupported
-board or a non-S3 target. The clean build helper, not incremental IDF, remains
-the verified config/profile-reset path. If configuration fails, check the
-board spelling and target; do not bypass the guard or flash a stale output.
+board or a mismatched target. The clean build helper, not incremental IDF,
+remains the verified config/profile-reset path. Both boards share `build/`,
+so build them sequentially; `dist/` keeps each board's outputs. If
+configuration fails, check the board spelling and target; do not bypass the
+guard or flash a stale output. Board-specific managed components are declared
+with `rules: - if: "target == esp32p4"` in `main/idf_component.yml`; editing
+that manifest changes `manifest_hash` in both locks without changing the
+Sunton dependency set.
 
 `main/board.h` is the board-independent initialization and screenshot
 contract; `main/board_display.h` remains the presentation and geometry
-contract. CMake selects the existing Sunton display, touch and SD sources as
-one group and supplies the board's startup name. Startup order, errors,
-read-only SD policy, pins, timings and display composition are unchanged.
-Screenshot accounting uses the dimensions returned by the board rather than
-a panel constant in the serial endpoint. Game rules remain in game
+contract. CMake selects each board's display, touch and SD sources as one
+group and supplies the board's startup name. Screenshot accounting and touch
+injection bounds use the dimensions returned by `board_display_size()` rather
+than a panel constant in the serial endpoint. Game rules remain in game
 coordinates; panel geometry stays in the board implementation.
 
-This prepares the boundary, **not a P4 port**. A future board must add its own
-target/defaults/artifact mapping and CMake source group, implement these
-contracts, and retain default Sunton builds/tests. It must also review the
-currently Sunton-specific manifest lock fields/compiler, partition/flash
-assumptions, serial protocol and screenshot-tool 800x480 limits. Those limits
-are deliberately not relaxed here. No audio or vendored ScummVM changes,
-hardware access, flash, or physical-panel acceptance are part of this work.
+The manifest records the board, target, compiler (`xtensa-esp-elf-gcc` or
+`riscv32-esp-elf-gcc` from the pinned image) and the board's flash offsets
+from `config/toolchain.lock.json`'s `boards` map. The vendored ScummVM
+external build derives its `--host` alias and compiler flags from the
+IDF-selected compiler instead of hardcoding `xtensa-esp32s3-elf`. The serial
+protocol and screenshot decoder accept panels up to 1280 pixels in each
+dimension. `tools/decode_backtrace.py` accepts both Xtensa and RISC-V
+backtraces.
 
 Focused host checks (run in the pinned SBX) cover default/explicit selection,
 artifact names, unknown-board output preservation and CMake board/target
@@ -144,15 +157,121 @@ small capture-accounting change as well as changed provenance and linked
 addresses. The vendored ScummVM hash remains identical and clean. No device
 was accessed; runtime/hardware equivalence is not newly verified.
 
+### Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (#18)
+
+Board identifier and artifact stem: `waveshare-esp32-p4-wifi6-touch-lcd-5`
+(source files `main/board_waveshare_esp32_p4_wifi6_touch_lcd_5*.{c,h}`);
+display name "Waveshare ESP32-P4-WIFI6-Touch-LCD-5". This is the exact 5-inch
+product at <https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-5>, not a
+generic P4 devkit or the 7-inch board. Pinned vendor references: board
+examples `waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5` commit
+`8f7f3fc60c31701c4382f3adf60da64c1ed06dd1` (BSP
+`waveshare/esp32_p4_wifi6_touch_lcd_5` 1.0.4 and its schematic) and managed
+component `espressif/esp_lcd_hx8394` 2.1.0. Vendor IDF guidance (>=5.3.1) is
+satisfied by the pinned v6.1.1 and its bundled `riscv32-esp-elf-gcc`.
+
+Build with the usual variables and `-e BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5`:
+
+```sh
+sbx exec -e PROJECT_SOURCE_REV="$REV" \
+  -e PROJECT_VENDOR_DIRTY_PATHS_JSON="$PROJECT_VENDOR_DIRTY_PATHS_JSON" \
+  -e BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5 -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
+```
+
+Hardware mapping implemented (from the pinned BSP/schematic, verified only as
+far as the device evidence below):
+
+| Function | Implementation |
+| --- | --- |
+| Chip / memory | ESP32-P4 rev >= v3.0 (`CONFIG_ESP32P4_REV_MIN_300`; device reports v3.2), 32 MB QIO flash, 32 MB hex PSRAM at 200 MHz |
+| Display | HX8394 720x1280 MIPI-DSI, 2 lanes at 700 Mbps, RGB565 DPI with two PSRAM frame buffers; MIPI PHY powered from on-chip LDO channel 3 at 2500 mV; reset GPIO27; backlight GPIO26 (on/off only) |
+| Touch | GT911 on I2C SDA GPIO7 / SCL GPIO8 at 400 kHz, address 0x5D or 0x14, polled; raw coordinates are portrait 720x1280 |
+| microSD | SDMMC slot 0, 4-bit, CLK43 CMD44 D0-D3 GPIO39-42, internal pull-ups, card power from on-chip LDO channel 4, high speed; mounted read-only by the shared FAT policy |
+| Console | USB-to-UART port (`/dev/cu.usbmodem*` on macOS), ROM at 115200, app at 230400 |
+| Flash layout | bootloader `0x2000`, partition table `0x8000`, NVS `0x9000` (24K), factory app `0x10000` (12 MB), LittleFS `scummdata` `0xc10000` (8 MB) |
+
+Presentation: the board reports a 1280x720 logical landscape surface. The
+shared `display_present` code composes into one of two 64-byte-aligned
+landscape PSRAM shadows (one per DPI frame buffer, so per-buffer damage stays
+valid) and returns the rectangles it wrote. `panel_rotate_rect()` rotates only
+those rectangles 90 degrees into the portrait DPI buffer, then `draw_bitmap`
+writes back cache for the dirtied rows and selects that buffer; presentation
+waits for `on_frame_buf_complete` before reusing a buffer. Logical (x,y) maps
+to panel (719-y, x); touch applies the inverse `panel_unrotate_point()`.
+Screenshots copy the displayed landscape shadow, so captures are 1280x720.
+Every 10 s the display logs `rotate_avg/max_us`, rotated pixels and
+completion/timeouts for measurement. PPA rotation, L2/XIP tuning, higher
+PSRAM clocks and Sunton bounce-buffer/restart tuning are **not** adopted;
+evaluate them only with measured correctness and benefit. The bootloader is
+0x5e10 bytes with only 0x1f0 free before `0x8000`; enabling bootloader
+features needs a partition-table offset review.
+
+Host flow (identify first: `python -m esptool --port "$PORT" chip-id` must
+report ESP32-P4; never write the Sunton CH340 or the onboard ESP32-C6):
+
+```sh
+# Full layout write; overwrites NVS and LittleFS saves. Greg authorized
+# erase/repartition/flash of this development board with no backup.
+python -m tools.host_device flash --port "$PORT" \
+  --board waveshare-esp32-p4-wifi6-touch-lcd-5 --confirm-layout-write
+# Faster app-only iteration when the partition table is unchanged (keeps saves):
+python -m esptool --chip esp32p4 --port "$PORT" -b 921600 \
+  write-flash 0x10000 build/esp_of_the_beholder.bin
+python -m tools.host_device monitor --port "$PORT" --seconds 30 --reset \
+  --output captures/p4-boot.raw \
+  --manifest dist/esp-of-the-beholder-waveshare-esp32-p4-wifi6-touch-lcd-5.json
+python -m tools.host_device screenshot --port "$PORT" \
+  --board waveshare-esp32-p4-wifi6-touch-lcd-5 --output captures/p4.frames
+```
+
+The full merged flash took about 330 s at the default 115200 flash baud;
+pass `--baud 921600` (or set `ESPTOOL_BAUD`) to shorten it, falling back to
+115200 if verification fails. For app-only flashing, apply the save-preserving
+partition comparison above using the P4 layout (factory `0x10000`/`0xc00000`,
+scummdata `0xc10000`/`0x800000`) and P4 artifacts. Decode screenshots in SBX
+with `python -m tools.decode_screenshot captures/p4.frames captures/p4.png`.
+Runtime `tap`/`drag`/`press` use logical landscape coordinates (0-1279,
+0-719); the firmware rejects points outside the board size.
+
+Device evidence (2026-11-28, board MAC e8:f6:0a:e9:7e:ce, chip v3.2, source
+`28403ffb006` plus uncommitted port changes): after `esptool erase-flash`
+and a verified full flash, boot reached `HX8394 720x1280 DSI ready; logical
+1280x720 rotation=90` and `GT911 found at 0x5d; configured 720x1280`
+(`captures/p4-boot1.raw`, `captures/p4-boot2.raw`). The startup colour-bar
+screenshot decoded with valid CRCs as 1280x720 landscape bars
+(`captures/p4-bars.png`). The SD mount failed with
+`sdmmc_init_ocr: send_op_cond (1) returned 0x107` (ESP_ERR_TIMEOUT), so
+ScummVM did not start. **Not yet verified:** card presence in the P4 slot,
+SD mount, EOB1 boot/gameplay, LittleFS saves, physical panel orientation and
+stability, touch accuracy after rotation, frame timing. Audio (ES8311),
+camera, Wi-Fi/C6, microphone and PPA acceleration are out of scope for this
+initial port.
+
+Troubleshooting:
+
+- `send_op_cond ... 0x107` at boot: no card is responding in the P4 TF slot
+  (the slot has no card-detect line). Insert the read-only game card and
+  reset; do not format or write it.
+- `DPI clock adjusted from 58.00 MHz to 60.00 MHz`: expected; the DSI driver
+  rounds the vendor 30 Hz timing to its PLL step.
+- `The 3Ah command has been used and will be overwritten`: expected vendor
+  HX8394 init warning.
+- `input queue full; retrying touch event` while ScummVM is not running is
+  shared, pre-existing behaviour: nothing consumes touch input.
+- A blank panel with a successful boot log: check the backlight (GPIO26) and
+  the DSI PHY LDO line; on panel/rotation doubts, compare a screenshot (logical
+  shadow) with what a human sees on the panel.
+
 ### Opt-in performance profile (#40)
 
 `bash tools/build.sh` (or `BUILD_PROFILE=debug`) remains the default:
 `-Og` with assertions enabled. Explicitly select `BUILD_PROFILE=performance`
 for `-O2` with assertions disabled (`NDEBUG`). The board-independent
 `sdkconfig.performance` overlay contains only these two IDF compiler choices;
-it can be applied after a future board's defaults without selecting any chip,
-display, partition or PSRAM settings. The current build helper still targets
-the Sunton ESP32-S3; this profile does not implement a P4 port.
+it is applied after either board's defaults without selecting any chip,
+display, partition or PSRAM settings. Combine it with `BOARD` as needed; it is
+not verified on P4 hardware.
 
 Using the same SBX, host revision and dirty-path variables from above:
 
@@ -256,7 +375,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m tools.bmp_to_png captures/screen.bmp captures/screen.png'
 ```
 
-`tools.bmp_to_png` uses only the standard library and reuses `tools.serial_protocol.screenshot_png`, not a second PNG encoder. It accepts only the project screenshot BMP format: a 54-byte header with a 40-byte BITMAPINFOHEADER, bottom-up uncompressed 24-bit BGR rows with four-byte padding, dimensions up to 800x480, no palette, and exact file/image sizes. It losslessly recovers RGB565 from the project's rounded RGB888 channels; any color outside those exact quantization levels is rejected rather than changed. This is not a general BMP converter: top-down, compressed, paletted, truncated, inconsistent-size, and non-project-color BMPs fail with a nonzero exit and an explicit error. The source is unchanged; input and output must be different paths, and successful conversion overwrites the destination. Validation failures create no new output and leave an old destination untouched, so use fresh names.
+`tools.bmp_to_png` uses only the standard library and reuses `tools.serial_protocol.screenshot_png`, not a second PNG encoder. It accepts only the project screenshot BMP format: a 54-byte header with a 40-byte BITMAPINFOHEADER, bottom-up uncompressed 24-bit BGR rows with four-byte padding, dimensions up to 1280 in each dimension, no palette, and exact file/image sizes. It losslessly recovers RGB565 from the project's rounded RGB888 channels; any color outside those exact quantization levels is rejected rather than changed. This is not a general BMP converter: top-down, compressed, paletted, truncated, inconsistent-size, and non-project-color BMPs fail with a nonzero exit and an explicit error. The source is unchanged; input and output must be different paths, and successful conversion overwrites the destination. Validation failures create no new output and leave an old destination untouched, so use fresh names.
 
 Conversion verifies BMP structure and pixel compatibility only, **not capture CRCs, firmware provenance, or physical-panel stability**. It writes no validation sidecar and does not copy BMP metadata. Prefer the original `.frames` and the validated decoder when available. For a rejected BMP, use its original `.frames` or recapture; do not edit headers or pixels to bypass validation. No device access or package installation is needed for offline conversion. Keep captures local unless approved for publication, and never copy game files into the repository.
 

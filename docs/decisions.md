@@ -125,3 +125,11 @@ Record decisions that change implementation scope or constraints here. Recommend
 - **Long-press:** polled inside the hand, face and name-strip handler (`updateInput()` every 5 ms, at most `eob_touch_longpress_ms`) rather than through a main-loop state machine. This blocks only during a deliberate press on those targets and keeps the change local. Queued events stay in place. The decision is the pure helper `EoBTouch::classifyPress`, which is unit-tested.
 - **Arrow repeat:** runs from the main loop without blocking. It stops on release, on leaving the area, under a modal button list, or when a step leaves the party on the same block. It never queues moves ahead of drawing.
 - **Hardware-agnostic:** engine touch logic is in 320×200 game pixels. The backend derives scale, letterbox and border clamping from panel and game sizes (`main/panel_map.c`), so a different panel, such as the Waveshare ESP32-P4, needs no change to the game rules.
+
+## 2026-11-28 — Waveshare ESP32-P4 port
+
+### D-019 — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 as an explicit second board
+
+- **Status:** Initial port (#18) implemented. Both boards build in the pinned SBX; on the device the P4 boots and initializes display and touch, and a 1280×720 screenshot validates. SD/EOB1 play, physical orientation, touch accuracy and timing are unverified; see [build.md](build.md#waveshare-esp32-p4-wifi6-touch-lcd-5-18).
+- **Decision:** Add `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` (`esp32p4`) with its own defaults, partitions, component lock and artifacts behind the existing `board.h`/`board_display.h` contracts; Sunton stays the default and unchanged. The board presents a 1280×720 logical landscape surface and rotates damaged rectangles into the portrait 720×1280 DSI panel in pure C (`panel_rotate`), with the inverse mapping for GT911 touch. Shared code gains only board-reported bounds (protocol input/screenshot limits) and compiler-derived ScummVM host flags, not pin or board conditionals.
+- **Not adopted yet:** PPA rotation, cache/PSRAM tuning and Sunton bounce-buffer/restart settings, until measured correctness and benefit justify them. ES8311 audio follows a stable playable baseline.
