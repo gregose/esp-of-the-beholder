@@ -30,6 +30,21 @@ int arrow_at(int x, int y) {
 	}
 	return hit;
 }
+// Dialog-relative save-slot layout: rows from numRows, counter right edge, Cancel.
+static SaveSlotLayout slot_layout(int rows, int counterRight, bool zh) {
+	SaveSlotLayout l = { 20, 17, 14, rows, counterRight, 118, zh ? 125 : 126, zh ? 18 : 14, 144 };
+	return l;
+}
+int page_at(int rows, int counterRight, int x, int y) {
+	return saveSlotPageAt(slot_layout(rows, counterRight, false), x, y);
+}
+bool page_button(int rows, int counterRight, int zh, int dir, int *out) {
+	Area b;
+	if (!saveSlotPageButton(slot_layout(rows, counterRight, zh), dir, b))
+		return false;
+	out[0] = b.x; out[1] = b.y; out[2] = b.w; out[3] = b.h;
+	return true;
+}
 }
 """
 
@@ -104,6 +119,45 @@ class EoBTouchTests(unittest.TestCase):
         self.assertTrue(self.lib.reached(100, 100))
         self.assertTrue(self.lib.reached(5, 0xFFFFFFF0))
         self.assertFalse(self.lib.reached(0xFFFFFFF0, 5))
+
+    def in_slot_row(self, rows, x, y):
+        # getHighlightSlot's inclusive row rectangles and Cancel.
+        row = any(4 <= x <= 167 and 20 + i * 17 <= y <= 34 + i * 17 for i in range(rows))
+        return row or (118 <= x <= 171 and 126 <= y <= 140)
+
+    def test_page_areas_fill_gap_without_touching_rows_or_cancel(self):
+        for rows in (5, 6):
+            last_row_bottom = 20 + (rows - 1) * 17 + 14
+            hits = {-1: set(), 1: set()}
+            for y in range(0, 150):
+                for x in range(0, 180):
+                    dir_ = self.lib.page_at(rows, 47, x, y)
+                    if dir_:
+                        self.assertFalse(self.in_slot_row(rows, x, y), (rows, x, y))
+                        hits[dir_].add((x, y))
+            for dir_, pts in hits.items():
+                xs, ys = {p[0] for p in pts}, {p[1] for p in pts}
+                self.assertEqual((min(ys), max(ys)), (last_row_bottom + 1, 143), (rows, dir_))
+                self.assertGreaterEqual(max(xs) - min(xs) + 1, 30, (rows, dir_))
+            self.assertLess(max(x for x, _ in hits[-1]), min(x for x, _ in hits[1]))
+            self.assertEqual(min(x for x, _ in hits[-1]), 49)
+            self.assertEqual(max(x for x, _ in hits[1]), 117)
+
+    def test_page_buttons_sit_inside_their_areas_on_cancel_row(self):
+        out = (ctypes.c_int * 4)()
+        for zh, (cy, ch) in ((0, (126, 14)), (1, (125, 18))):
+            for dir_ in (-1, 1):
+                self.assertTrue(self.lib.page_button(6, 47, zh, dir_, out))
+                x, y, w, h = out
+                self.assertEqual((y, h), (cy, ch))
+                self.assertEqual(self.lib.page_at(6, 47, x, y), dir_)
+                self.assertEqual(self.lib.page_at(6, 47, x + w - 1, y + h - 1), dir_)
+
+    def test_page_buttons_disabled_when_gap_too_narrow(self):
+        out = (ctypes.c_int * 4)()
+        self.assertFalse(self.lib.page_button(6, 70, 0, 1, out))
+        self.assertEqual(self.lib.page_at(6, 70, 100, 130), 0)
+        self.assertFalse(self.lib.page_button(6, 47, 0, 0, out))
 
 
 if __name__ == "__main__":
