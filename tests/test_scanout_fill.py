@@ -85,7 +85,7 @@ HARNESS = textwrap.dedent(r"""
     }
 
     /* Copy of the pre-contract updateScreen drawing (overlay and game). */
-    static void legacy_frame(const state_t *s, uint16_t *fb)
+    static void legacy_frame_at(const state_t *s, uint16_t *fb, panel_rect_t d)
     {
         const int W = s->panelW, H = s->panelH;
         if (s->overlayVisible) {
@@ -93,16 +93,10 @@ HARNESS = textwrap.dedent(r"""
             legacy_cursor(s, fb, W, H, 0, 0, W, H);
             return;
         }
-        panel_rect_t d = panel_fit_rect(W, H, s->width, s->height);
+        memset(fb, 0, (size_t)W * H * 2);
         uint16_t pal16[256];
         for (int i = 0; i < 256; i++)
             pal16[i] = rgb_to_565(s->pal[i * 3], s->pal[i * 3 + 1], s->pal[i * 3 + 2]);
-        if (d.y > 0) memset(fb, 0, (size_t)d.y * W * 2);
-        if (d.y + d.h < H) memset(&fb[(d.y + d.h) * W], 0, (size_t)(H - d.y - d.h) * W * 2);
-        for (int y = d.y; y < d.y + d.h; ++y) {
-            if (d.x > 0) memset(&fb[y * W], 0, (size_t)d.x * 2);
-            if (d.x + d.w < W) memset(&fb[y * W + d.x + d.w], 0, (size_t)(W - d.x - d.w) * 2);
-        }
         for (int sy = 0; sy < s->height; sy++) {
             int py0 = d.y + (sy * d.h) / s->height, py1 = d.y + ((sy + 1) * d.h) / s->height;
             if (py1 <= py0) py1 = py0 + 1;
@@ -120,6 +114,11 @@ HARNESS = textwrap.dedent(r"""
             }
         }
         legacy_cursor(s, fb, W, H, d.x, d.y, d.w, d.h);
+    }
+
+    static void legacy_frame(const state_t *s, uint16_t *fb)
+    {
+        legacy_frame_at(s, fb, panel_fit_rect(s->panelW, s->panelH, s->width, s->height));
     }
 
     /* What EspGraphicsManager::updateScreen now reports to the board. */
@@ -205,10 +204,185 @@ HARNESS = textwrap.dedent(r"""
 
     static void free_state(state_t *s) { free(s->surf); free(s->overlay); free(s->cursorData); }
 
+    static int step(const char *label, const state_t *s, display_present_t *dp,
+                    uint16_t **buffers, unsigned buffer, panel_rect_t dst,
+                    const display_rect_t *damage, size_t count, int work)
+    {
+        static uint16_t pal[256], cp[256];
+        scanout_source_t src;
+        contract_source(s, &src, pal, cp);
+        uint16_t *want = malloc((size_t)s->panelW * s->panelH * 2);
+        legacy_frame_at(s, want, dst);
+        int bad = !display_present_compose(dp, buffer, buffers[buffer], &src, dst, damage, count);
+        if (bad || memcmp(want, buffers[buffer], (size_t)s->panelW * s->panelH * 2)) {
+            printf("%s: sequence mismatch buffer=%u\n", label, buffer);
+            bad = 1;
+        }
+        display_present_stats_t st = display_present_take_stats(dp);
+        const uint64_t full = (uint64_t)s->panelW * s->panelH;
+        if ((work == 0 && (st.pixels_written || st.rows_written || st.rows_converted)) ||
+            (work == 1 && (!st.pixels_written || st.pixels_written >= full)) ||
+            (work == 2 && (st.pixels_written != full || st.full_redraws != 1))) {
+            printf("%s: unexpected work px=%llu full=%llu\n", label,
+                   (unsigned long long)st.pixels_written, (unsigned long long)full);
+            bad = 1;
+        }
+        if (!strcmp(label, "eob-unchanged") || !strcmp(label, "eob-partial") ||
+            !strcmp(label, "eob-full") || !strcmp(label, "eob-cursor")) {
+            printf("work %s: px=%llu rows=%llu conv_rows=%llu baseline_px=%llu baseline_rows=%d\n",
+                   label, (unsigned long long)st.pixels_written,
+                   (unsigned long long)st.rows_written, (unsigned long long)st.rows_converted,
+                   (unsigned long long)full, s->panelH);
+            if (!strcmp(label, "eob-partial") &&
+                (st.pixels_written != 288 || st.rows_written != 12 || st.rows_converted != 5)) {
+                printf("EOB partial work threshold failed\n"); bad = 1;
+            }
+        }
+        free(want);
+        return bad;
+    }
+
+    static void change_game(state_t *s, display_rect_t r)
+    {
+        for (int y = r.y; y < r.y + r.h && y < s->height; ++y)
+            for (int x = r.x; x < r.x + r.w && x < s->width; ++x)
+                if (x >= 0 && y >= 0)
+                    for (int b = 0; b < s->bpp; ++b) s->surf[y * s->pitch + x * s->bpp + b] ^= 0x5a;
+    }
+
+    static int sequence(int pw, int ph, int w, int h, int bpp, int clipped)
+    {
+        state_t s;
+        make_state(&s, pw, ph, 0, w, h, bpp, 4, 16, 16, 100, 50, 0, 0, 0, 1);
+        static display_present_t dp;
+        display_present_init(&dp, pw, ph);
+        uint16_t *buffers[2];
+        for (int b = 0; b < 2; ++b) {
+            buffers[b] = malloc((size_t)pw * ph * 2);
+            fill((uint8_t *)buffers[b], (size_t)pw * ph * 2);
+        }
+        panel_rect_t dst = panel_fit_rect(pw, ph, w, h);
+        if (clipped) dst = (panel_rect_t){-17, -13, pw + 35, ph + 27};
+        const int eob = pw == 800 && ph == 480 && w == 320 && bpp == 1 && !clipped;
+        int bad = 0;
+        #define STEP(label, b, d, n, work) bad |= step(label, &s, &dp, buffers, b, dst, d, n, work)
+        STEP("warm-0", 0, NULL, 0, 2);
+        STEP("warm-1", 1, NULL, 0, 2);
+        STEP(eob ? "eob-unchanged" : "unchanged", 0, NULL, 0, 0);
+        STEP("unchanged-other", 1, NULL, 0, 0);
+        display_rect_t r = {40, 50, 10, 5};
+        change_game(&s, r);
+        STEP(eob ? "eob-partial" : "partial", 0, &r, 1, 1);
+        display_rect_t r2 = {200, 130, 7, 3};
+        change_game(&s, r2);
+        STEP("same-buffer-second-edit", 0, &r2, 1, 1);
+        STEP("inactive-catches-both-edits", 1, NULL, 0, 1);
+        STEP("caught-up", 0, NULL, 0, 0);
+
+        s.cursorX = 200; s.cursorY = 120;
+        STEP(eob ? "eob-cursor" : "cursor-move", 0, NULL, 0, 1);
+        s.cursorX = -8; s.cursorY = h - 4;
+        STEP("cursor-clip", 0, NULL, 0, 1);
+        STEP("cursor-history", 1, NULL, 0, 1);
+        s.cursorVisible = 0;
+        STEP("cursor-hide", 1, NULL, 0, -1);
+        STEP("cursor-hide-other", 0, NULL, 0, -1);
+        s.cursorVisible = 1;
+        STEP("cursor-show", 0, NULL, 0, -1);
+        s.cursorX = 75; s.cursorY = 35;
+        STEP("cursor-return", 1, NULL, 0, -1);
+        fill(s.cursorData, (size_t)s.cursorW * s.cursorH);
+        display_rect_t cr = {s.cursorX, s.cursorY, (int)s.cursorW, (int)s.cursorH};
+        STEP("in-place-shape", 0, &cr, 1, 1);
+        STEP("shape-other", 1, NULL, 0, 1);
+        uint8_t *new_cursor = malloc(9 * 7);
+        fill(new_cursor, 9 * 7);
+        free(s.cursorData); s.cursorData = new_cursor;
+        s.cursorW = 9; s.cursorH = 7; s.cursorHotX = 3; s.cursorHotY = 2;
+        STEP("replacement-shape-hotspot", 0, NULL, 0, 1);
+        STEP("replacement-shape-other", 1, NULL, 0, 1);
+        display_rect_t under_cursor = {s.cursorX - 3, s.cursorY - 2, 9, 7};
+        change_game(&s, under_cursor);
+        STEP("source-under-cursor", 0, &under_cursor, 1, 1);
+        STEP("source-under-cursor-other", 1, NULL, 0, 1);
+        s.cursorKey = 0x1ff;
+        STEP("cursor-key", 0, NULL, 0, 1);
+        s.cursorPal[3] ^= 0xf8;
+        STEP("same-pointer-cursor-palette", 1, NULL, 0, 1);
+        s.cursorPalEnabled = 0;
+        STEP("cursor-palette-selection", 0, NULL, 0, 1);
+        s.pal[6] ^= 0xf8;
+        STEP("same-pointer-game-palette", 1, NULL, 0, bpp == 1 ? -1 : 1);
+        STEP("palette-other", 0, NULL, 0, -1);
+        display_rect_t full = {0, 0, w, h};
+        change_game(&s, full);
+        STEP(eob ? "eob-full" : "full-source", 0, &full, 1, -1);
+        STEP("full-source-other", 1, NULL, 0, -1);
+        /* Overflow the bounded set while the other buffer is inactive. */
+        for (int i = 0; i < 12; ++i) {
+            display_rect_t small = {i * 20, 10, 2, 2};
+            change_game(&s, small);
+            STEP("bounded-history", 0, &small, 1, -1);
+        }
+        STEP("bounded-history-other", 1, NULL, 0, -1);
+        display_rect_t edge = {-3, -2, 8, 7};
+        change_game(&s, edge);
+        STEP("negative-damage", 1, &edge, 1, -1);
+        display_rect_t empty[] = {{w + 5, h + 5, 10, 10}, {0, 0, -1, -1}};
+        STEP("off-source-damage", 1, empty, 2, 0);
+
+        s.overlayVisible = 1;
+        dst = (panel_rect_t){0, 0, pw, ph};
+        STEP("overlay-switch", 0, NULL, 0, 2);
+        STEP("overlay-switch-other", 1, NULL, 0, 2);
+        display_rect_t gui = {15, 20, 9, 6};
+        for (int y = gui.y; y < gui.y + gui.h; ++y)
+            for (int x = gui.x; x < gui.x + gui.w; ++x) s.overlay[y * pw + x] ^= 0xffff;
+        STEP("overlay-partial", 0, &gui, 1, 1);
+        STEP("overlay-partial-other", 1, NULL, 0, 1);
+        STEP("overlay-unchanged", 0, NULL, 0, 0);
+        memset(s.overlay, 0, (size_t)pw * ph * 2);
+        display_rect_t overlay_full = {0, 0, pw, ph};
+        STEP("overlay-clear", 1, &overlay_full, 1, 2);
+        s.overlayVisible = 0;
+        dst = panel_fit_rect(pw, ph, w, h);
+        STEP("return-to-game", 0, NULL, 0, 2);
+        STEP("return-to-game-other", 1, NULL, 0, 2);
+        dst.x += 5; dst.w -= 10;
+        STEP("geometry-change", 0, NULL, 0, 2);
+        STEP("geometry-change-other", 1, NULL, 0, 2);
+        display_present_invalidate(&dp);
+        memset(buffers[0], 0xaa, (size_t)pw * ph * 2);
+        STEP("uncertain-swap-recovery", 0, NULL, 0, 2);
+        STEP("uncertain-swap-other", 1, NULL, 0, 2);
+        STEP("recovered-unchanged", 0, NULL, 0, 0);
+        uint16_t *replacement = malloc((size_t)pw * ph * 2);
+        free(buffers[0]); buffers[0] = replacement;
+        STEP("replacement-buffer", 0, NULL, 0, 2);
+        /* Reinitialization changes both dimensions and pitch. */
+        state_t resized;
+        make_state(&resized, pw, ph, 0, 251, 173, bpp, 6, 9, 7, 5, 5, 0, 0, 0, 0);
+        free_state(&s); s = resized;
+        dst = panel_fit_rect(pw, ph, s.width, s.height);
+        STEP("source-reinit", 0, NULL, 0, 2);
+        STEP("source-reinit-other", 1, NULL, 0, 2);
+        STEP("source-reinit-unchanged", 0, NULL, 0, 0);
+        #undef STEP
+        free(buffers[0]); free(buffers[1]); free_state(&s);
+        return bad;
+    }
+
     int main(void)
     {
         static display_present_t dp;
         int bad = 0;
+        bad |= sequence(800, 480, 320, 200, 1, 0);
+        bad |= sequence(800, 480, 333, 211, 1, 0);
+        bad |= sequence(800, 480, 1024, 768, 1, 0);
+        bad |= sequence(800, 480, 320, 200, 2, 0);
+        bad |= sequence(1024, 600, 320, 200, 1, 0);
+        bad |= sequence(720, 1280, 333, 211, 1, 0);
+        bad |= sequence(800, 480, 1024, 768, 1, 1);
         struct { const char *name; int pw, ph, overlay, w, h, bpp, pad, cw, ch, cx, cy, hx, hy;
                  uint32_t key; int cpe; } cases[] = {
             {"eob-clut8", 800, 480, 0, 320, 200, 1, 0, 16, 16, 100, 50, 0, 0, 0, 0},
@@ -302,6 +476,7 @@ class PresentContractTests(unittest.TestCase):
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("PASS", result.stdout)
+            print("\n".join(line for line in result.stdout.splitlines() if line.startswith("work ")))
 
 
 if __name__ == "__main__":

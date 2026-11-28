@@ -90,7 +90,7 @@ static void cursor_rows(const scanout_frame_t *f, int y, int *c0, int *c1)
     }
 }
 
-static void apply_cursor(const scanout_frame_t *f, uint16_t *line, int c0, int c1, int panel_w)
+static void apply_cursor(const scanout_frame_t *f, uint16_t *line, int c0, int c1, int left, int right)
 {
     const scanout_source_t *s = &f->src;
     for (int cy = c0; cy < c1; ++cy) {
@@ -107,10 +107,10 @@ static void apply_cursor(const scanout_frame_t *f, uint16_t *line, int c0, int c
             if (x1 <= x0) {
                 x1 = x0 + 1;
             }
-            if (x0 < 0) {
-                x0 = 0;
+            if (x0 < left) {
+                x0 = left;
             }
-            for (int px = x0; px < x1 && px < panel_w; ++px) {
+            for (int px = x0; px < x1 && px < right; ++px) {
                 line[px] = col;
             }
         }
@@ -178,12 +178,49 @@ int scanout_fill(const scanout_frame_t *f, uint16_t *out, int pos_px, int count_
                 ++converted;
             }
             if (cursor) {
-                apply_cursor(f, line, c0, c1, panel_w);
+                apply_cursor(f, line, c0, c1, 0, panel_w);
             }
         }
         last_sy = sy;
         last_c0 = c0;
         last_c1 = c1;
+    }
+    return converted;
+}
+
+int scanout_fill_rect(const scanout_frame_t *f, uint16_t *fb, panel_rect_t rect)
+{
+    int left = rect.x < 0 ? 0 : rect.x;
+    int top = rect.y < 0 ? 0 : rect.y;
+    int right = rect.x + rect.w, bottom = rect.y + rect.h;
+    if (right > f->panel_w) right = f->panel_w;
+    if (bottom > f->panel_h) bottom = f->panel_h;
+    if (right <= left || bottom <= top) return 0;
+    const int pw = f->panel_w;
+    if (left == 0 && right == pw) {
+        return scanout_fill(f, fb + (size_t)top * pw, top * pw, (bottom - top) * pw, pw);
+    }
+    const scanout_source_t *s = &f->src;
+    const bool blank = s->format == SCANOUT_BLANK || !s->pixels;
+    const size_t bytes = (size_t)(right - left) * sizeof(uint16_t);
+    int last_sy = -2, last_c0 = 0, last_c1 = 0, converted = 0;
+    for (int y = top; y < bottom; ++y) {
+        uint16_t *line = fb + (size_t)y * pw;
+        int sy = blank ? -1 : f->row_src[y], c0 = 0, c1 = 0;
+        if (!blank && s->cursor) cursor_rows(f, y, &c0, &c1);
+        if (y > top && sy == last_sy && c0 == last_c0 && c1 == last_c1) {
+            memcpy(line + left, line - pw + left, bytes);
+        } else {
+            const uint8_t *row = sy < 0 ? NULL : s->pixels + (size_t)sy * s->pitch;
+            for (int x = left; x < right; ++x) {
+                const int sx = sy < 0 ? -1 : f->col_src[x];
+                line[x] = sx < 0 ? 0 : s->format == SCANOUT_CLUT8 ?
+                    s->palette[row[sx]] : ((const uint16_t *)row)[sx];
+            }
+            if (sy >= 0) ++converted;
+            if (!blank && s->cursor) apply_cursor(f, line, c0, c1, left, right);
+        }
+        last_sy = sy; last_c0 = c0; last_c1 = c1;
     }
     return converted;
 }
