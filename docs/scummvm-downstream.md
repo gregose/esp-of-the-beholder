@@ -126,3 +126,12 @@ Each group is a separate `scummvm:` commit.
   frame's events, so a tap, which warps and clicks in one frame, was ignored
   or registered the button pointed at before. Touch mode off, keyboard
   controls and the button-style `confirmDialogue` are unchanged.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/engine/eob_touch.h`: in touch mode
+  (not SegaCD), the save/load slot dialog draws up/down page buttons in its
+  bottom bar between the slot counter and Cancel. Stock code reaches its 990
+  slots only with keys or the mouse wheel, which a touchscreen cannot send.
+  A press is fed to the stock PageUp/PageDown branch (step
+  `_numSlotsVisible`, stock clamping and counter); holding repeats with the
+  touch repeat timings. Row taps, Cancel, keys, the wheel, SegaCD and touch
+  mode off are unchanged.

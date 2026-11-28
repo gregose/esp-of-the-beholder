@@ -518,9 +518,19 @@ never lands on the prompt. With `--debugflags=Touch` the serial log shows
 `eob-touch: confirm tap x=N y=M` for each click. Saving over a slot writes
 LittleFS `/scummvm-data`; use a throwaway slot.
 
+### Save/load slot page buttons check
+
+**Status: not yet run on hardware.** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
+
+1. Open Load and Save. Note how many slot rows are visible (the DOS code shows 6; Greg previously reported 5) and that both buttons look like the game's own buttons.
+2. Tap ▼ a few times: the list moves one page per tap and the counter follows. Hold ▼: it repeats after a short delay and stops when you lift or slide off. Tap ▲ back to the top; at the top it does nothing.
+3. After paging, tap a row: it must save to or load that slot (the counter shows its number). Tap Cancel: the dialog closes.
+
+With `--debugflags=Touch`, each press logs `eob-touch: saveslot page …` lines (press, repeat, stop) with the list offset. If a button does not respond, check that touch mode is on and that the press landed below the last row and left of Cancel.
+
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt. Neither covers drawing or the backend event path.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, and `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons. These do not cover drawing or the backend event path.
 
 ### Troubleshooting
 
