@@ -24,7 +24,8 @@
  *
  * Engine-independent on-screen keyboard core: layout description, full-pitch
  * hit-testing, commit-on-release with slide tracking, key repeat, paging and
- * a queue of committed actions. It has no drawing, engine types or OSystem
+ * a queue of committed actions, and an optional collapsed (hidden) state in
+ * which a small set of keys and a reopen area stay touchable. It has no drawing, engine types or OSystem
  * calls: callers pass pointer positions and the current time, so the whole
  * core is host-unit-testable. Each engine supplies its own native renderer.
  */
@@ -46,7 +47,9 @@ enum ActionType {
 	kActRight,
 	kActDone,       // engine maps to its "accept" key
 	kActCancel,     // engine maps to its "cancel" key
-	kActPage        // handled inside the core: switch to KeyDef::targetPage
+	kActPage,       // handled inside the core: switch to KeyDef::targetPage
+	kActHide,       // handled inside the core: collapse the keyboard
+	kActShow        // handled inside the core: reopen the keyboard
 };
 
 enum KeyFlags {
@@ -76,6 +79,9 @@ struct LayoutDef {
 	uint8 numPages;
 	uint16 repeatDelayMs;
 	uint16 repeatIntervalMs;
+	// Keys shown while collapsed (none if nullptr). They are hit only inside
+	// their own boxes; a collapsed keyboard has no full-pitch cells.
+	const PageDef *collapsed;
 };
 
 struct Action {
@@ -92,7 +98,10 @@ public:
 		kQueueSize = 64
 	};
 
-	enum { kHitNone = -1, kHitField = -2 };
+	enum { kHitNone = -1, kHitField = -2, kHitReopen = -3 };
+
+	// Page index of LayoutDef::collapsed, for setKeyEnabled()/isKeyEnabled().
+	enum { kCollapsedPage = kMaxPages - 1 };
 
 	Core();
 
@@ -106,8 +115,21 @@ public:
 	void setKeyEnabled(uint8 page, uint16 key, bool enabled);
 	bool isKeyEnabled(uint8 page, uint16 key) const;
 
+	// Collapsing keeps the text-entry session: page, enable masks, queued
+	// actions and caret target are kept. Changing state releases any held
+	// key without committing it and requests a full redraw (takePageDirty).
+	// Only kActHide/kActShow commits and setHidden() change it, so a single
+	// press never spans a change.
+	void setHidden(bool hidden);
+	bool isHidden() const { return _hidden; }
+	// Area (normally around the caller's own field) whose tap reopens a
+	// collapsed keyboard. A reopen needs both down and up inside it.
+	void setReopenArea(const Rect &area) { _reopenArea = area; }
+
 	// Pointer input, in layout coordinates. Down inside the panel captures the
 	// pointer until up; down outside the panel is ignored, and so is its up.
+	// While collapsed every down is captured, so the whole press is absorbed;
+	// only collapsed keys and the reopen area act on release.
 	void pointerDown(const Point &p, uint32 nowMs);
 	void pointerMove(const Point &p, uint32 nowMs);
 	void pointerUp(const Point &p, uint32 nowMs);
@@ -136,18 +158,25 @@ public:
 	// kHitNone. Rows own the bands between the midpoints of neighbouring row
 	// gaps (the first starts at field.bottom, the last ends at panel.bottom);
 	// within a row the horizontally nearest key wins. Disabled keys keep
-	// their cell but resolve to kHitNone.
+	// their cell but resolve to kHitNone. While collapsed: an enabled
+	// collapsed key containing p, else kHitReopen inside the reopen area,
+	// else kHitNone.
 	int hitTest(const Point &p) const;
 
 	// Renderer state.
 	const LayoutDef *layout() const { return _layout; }
+	// The shown page, kept while collapsed.
 	uint8 page() const { return _page; }
-	const PageDef &currentPage() const { return _layout->pages[_page]; }
+	// The page being drawn and hit: kCollapsedPage while collapsed.
+	uint8 activePage() const { return _hidden ? (uint8)kCollapsedPage : _page; }
+	const PageDef &currentPage() const { return pageDef(activePage()); }
 	int pressedKey() const { return _pressedKey; }
 	bool takePageDirty();
 	bool takeKeyDirty(int &key);
 
 private:
+	const PageDef &pageDef(uint8 page) const { return page == kCollapsedPage ? *_layout->collapsed : _layout->pages[page]; }
+	bool hasPage(uint8 page) const;
 	void setPressed(int key, uint32 nowMs);
 	void commitKey(int key);
 	bool pushAction(ActionType type, char ch);
@@ -160,6 +189,10 @@ private:
 	uint64 _disabled[kMaxPages];
 	uint64 _keyDirty;
 	bool _pageDirty;
+
+	bool _hidden;
+	bool _downInReopen;
+	Rect _reopenArea;
 
 	bool _captured;
 	int _pressedKey;
