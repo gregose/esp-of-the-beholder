@@ -32,6 +32,7 @@
 #include "kyra/graphics/screen_eob_segacd.h"
 
 #include "backends/keymapper/keymapper.h"
+#include "common/config-manager.h"
 #include "common/system.h"
 #include "common/savefile.h"
 #include "graphics/scaler.h"
@@ -2867,6 +2868,15 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x800E:
+				if (_vm->_prefMenuDeviceVolume) {
+					// Cycle the backend-owned speaker volume; it persists with the other settings
+					const int levels = ConfMan.getInt("device_volume_levels");
+					ConfMan.setInt("device_volume", CLIP<int>(ConfMan.getInt("device_volume"), 1, levels) % levels + 1, Common::ConfigManager::kApplicationDomain);
+					_vm->_system->applyBackendSettings();
+					newMenu = 2;
+					keepButtons = true;
+					break;
+				}
 				if (_vm->gameFlags().platform == Common::kPlatformPC98 || _vm->gameFlags().platform == Common::kPlatformSegaCD)
 					_vm->_configSounds ^= true;
 				else
@@ -2876,7 +2886,7 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x800F:
-				if (_vm->gameFlags().platform == Common::kPlatformFMTowns || _vm->gameFlags().platform == Common::kPlatformPC98) {
+				if (_vm->gameFlags().platform == Common::kPlatformFMTowns || _vm->gameFlags().platform == Common::kPlatformPC98 || _vm->_prefMenuDeviceVolume) {
 					if (_vm->gameFlags().platform == Common::kPlatformFMTowns)
 						_vm->_config2431 ^= true;
 					else
@@ -5149,6 +5159,14 @@ void GUI_EoB::updateOptionsStrings() {
 	Common::strlcpy(_menuStringsPrefsTemp[1], Common::String::format(_vm->_menuStringsPrefs[1], _vm->_menuStringsOnOff[_vm->_configSounds ? 0 : 1]).c_str(), strlen(_vm->_menuStringsPrefs[1]) + 8);
 	Common::strlcpy(_menuStringsPrefsTemp[2], Common::String::format(_vm->_menuStringsPrefs[2], _vm->_menuStringsOnOff[_vm->_configHpBarGraphs ? 0 : 1]).c_str(), strlen(_vm->_menuStringsPrefs[2]) + 8);
 	Common::strlcpy(_menuStringsPrefsTemp[3], Common::String::format(_vm->_menuStringsPrefs[3], _vm->gameFlags().platform == Common::kPlatformFMTowns ?	_vm->_2431Strings[_vm->_config2431 ? 0 : 1] : _vm->_menuStringsOnOff[_vm->_configMouse ? 0 : 1]).c_str(), strlen(_vm->_menuStringsPrefs[3]) + 8);
+
+	if (_vm->_prefMenuDeviceVolume) {
+		const int levels = ConfMan.getInt("device_volume_levels");
+		const Common::String volume = Common::String::format("Volume: %d of %d", CLIP<int>(ConfMan.getInt("device_volume"), 1, levels), levels);
+		delete[] _menuStringsPrefsTemp[3];
+		_menuStringsPrefsTemp[3] = new char[volume.size() + 1];
+		Common::strlcpy(_menuStringsPrefsTemp[3], volume.c_str(), volume.size() + 1);
+	}
 }
 
 const char *GUI_EoB::getMenuString(int id) {
