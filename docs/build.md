@@ -300,7 +300,12 @@ receives no pixels. The P4 defaults now set `CONFIG_LCD_DSI_ISR_CACHE_SAFE`
 and `CONFIG_DW_GDMA_ISR_IRAM_SAFE`; the driver then rejects frame callbacks
 outside IRAM, so `on_frame_buf_complete` must stay `IRAM_ATTR` and touch only
 internal RAM. Flash auto-suspend (`CONFIG_SPI_FLASH_AUTO_SUSPEND`, which
-excludes this option) was not used. Sunton is unaffected (its resolved
+excludes this option) was not used. A P4 rebuild of `7115ef3` (no firmware
+input changed since `e99e566`) resolved `CONFIG_IDF_TARGET="esp32p4"`,
+`CONFIG_LCD_DSI_ISR_CACHE_SAFE=y`, `CONFIG_LCD_DSI_ISR_HANDLER_IN_IRAM=y`,
+`CONFIG_LCD_DSI_ISR_IRAM_SAFE=y`, `CONFIG_DW_GDMA_ISR_IRAM_SAFE=y`,
+`CONFIG_DW_GDMA_OBJ_DRAM_SAFE=y`, with `CONFIG_SPI_FLASH_AUTO_SUSPEND`
+unset (`captures/p4-flicker/p4-resolved-sdkconfig`). Sunton is unaffected (its resolved
 config has neither option). Device evidence (`captures/p4-flicker/`): the
 installed partition table matched the build, the app was written app-only at
 `0x10000` (app SHA-256 `0951afca…2b48`, manifest `e99e566`), the boot showed
