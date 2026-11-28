@@ -4,7 +4,7 @@ An on-screen keyboard for DOS Eye of the Beholder text prompts: character names,
 
 Status: the engine core, EOB renderer, caller handling and backend text-entry touch mode are implemented and host-tested on top of #7. Greg reported that all on-device keyboard testing passed on 2026-11-24; he did not identify the tested firmware. See [Greg's acceptance](#gregs-acceptance) and the earlier [Device results](#device-results-1b049d8).
 
-#59 (2026-11-28) separates keyboard visibility from the prompt: HIDE collapses the keyboard without ending the prompt, and the EOB1 manual check starts each attempt collapsed. It is host-tested and compiled for the Sunton; **device verification is pending** (see [Hide and reopen check](#hide-and-reopen-check-59)).
+#59 (2026-11-28) separates keyboard visibility from the prompt: HIDE collapses the keyboard without ending the prompt, and the EOB1 manual check starts each attempt collapsed. It is host-tested; save-name hide/reopen/cancel passed on the Sunton, and **the manual check and character naming are pending on device** (see [Hide and reopen check](#hide-and-reopen-check-59)).
 
 ## Architecture
 
@@ -220,7 +220,7 @@ Plan:
 
 ### Hide and reopen check (#59)
 
-Pending Greg's short play check. No hardware was used for #59. Candidate (2026-11-28, pinned SBX, `BOARD=sunton BUILD_PROFILE=performance`, `CONFIG_LCD_RGB_RESTART_IN_VSYNC` unset): source `307ff1a34d2d025886ce0968068087aa84cd7fb8`, `scummvm.dirty: false`, ScummVM `source_tree_sha256` `a8d8ca87a1d746c28cd50f1c3467b4046f7f3bfc6639f5c52f173f63b38a4e25`; app SHA-256 `a037e894f22efb3b1590f2e9ae3d3c8b95d181202a4cddd483446a1e723e7f62` (4,033,504 bytes), merged image SHA-256 `1c8543c8d7339f33da2e9a8ed85e530cdf5db2342270e3de9acc769486eef80c`. All 439 CxxTest and 117 Python host tests passed; the kyra engine compiled on the host without warnings. Preserved locally under `captures/keyboard-hide-59-307ff1a34d2/`. Flash app-only to keep saves.
+The save-naming part passed on the device (results below); the manual check is pending Greg's play check. Candidate (2026-11-28, pinned SBX, `BOARD=sunton BUILD_PROFILE=performance`, `CONFIG_LCD_RGB_RESTART_IN_VSYNC` unset): source `307ff1a34d2d025886ce0968068087aa84cd7fb8`, `scummvm.dirty: false`, ScummVM `source_tree_sha256` `a8d8ca87a1d746c28cd50f1c3467b4046f7f3bfc6639f5c52f173f63b38a4e25`; app SHA-256 `a037e894f22efb3b1590f2e9ae3d3c8b95d181202a4cddd483446a1e723e7f62` (4,033,504 bytes), merged image SHA-256 `1c8543c8d7339f33da2e9a8ed85e530cdf5db2342270e3de9acc769486eef80c`. All 439 CxxTest and 117 Python host tests passed; the kyra engine compiled on the host without warnings. Preserved locally under `captures/keyboard-hide-59-307ff1a34d2/`. Flash app-only to keep saves.
 
 1. EOB1, after the level-1 ladder: the manual check appears with no keyboard; the symbol and the full instruction text are readable. Tap the answer field: the keyboard opens with an empty echo field and types nothing.
 2. Type part of the answer, HIDE: the dialog returns with the draft in its field. Tap outside the field: nothing happens. Reopen with the field and with KEYBOARD: draft, caret and page intact. Finish and DONE: a correct word continues the game. A wrong word shows a new clue, collapsed again.
@@ -228,6 +228,52 @@ Pending Greg's short play check. No hardware was used for #59. Candidate (2026-1
 4. Character naming and save naming open the keyboard as before; HIDE shows the screen behind with the draft, and reopen works. Character naming shows no CANCEL in either state.
 5. Glyph check: HIDE (44 px) and KEYBOARD (96 px) labels fit in `_menuFont` with margins.
 6. Serial `KEY`/`TEXT` while collapsed edits the visible field.
+
+#### Device results (`307ff1a`, save naming)
+
+On 2026-11-28 the candidate app was written app-only at `0x10000` on the
+Sunton (ESP32-S3 v0.2, 8 MB PSRAM, `/dev/cu.usbserial-2120`). Before the
+write, `esptool verify-flash` confirmed that the partition table and the
+installed app matched a digest-verified rollback: the 44.1 kHz I2S audio
+experiment `5072b6db…ecbb`. The bootloader was entered by esptool's default
+reset, as in the audio sweep, with `--after no-reset`; no BOOT press and no
+manual DTR toggling. The write verified its hash, and the app booted with the
+SD mounted read-only, EOB1 DOS/English detected and `allocation_failures=0`.
+There was no erase, merged image or LittleFS change, and no save was written.
+Evidence (`k00`–`k20` frames and PNGs, `pre-verify.txt`,
+`candidate-flash.txt`, `boot.raw`) is under
+`captures/keyboard-hide-59-307ff1a34d2/`. Input was serial-injected taps,
+keys and text only.
+
+Loaded Greg's existing `LVL 2` save, then Camp → Game Options → Save Game,
+empty slot:
+
+- The keyboard opened as before. The CANCEL, HIDE, SPACE and DONE labels
+  are legible (k08).
+- Touch `TEST`, then the 123 page, then HIDE (k09–k10). The save list
+  reappeared with `TEST` and the caret in the slot's native field. The bar
+  shows CANCEL and KEYBOARD, both legible.
+- Collapsed taps on another empty slot, the dialog's own Cancel, and two
+  portraits changed nothing (k11).
+- Serial `TEXT X` while collapsed appended to the visible field (k12).
+  Serial `KEY 8` removed it.
+- A tap on the field reopened the keyboard: `TEST`, caret at the end, still
+  on the 123 page, and no character typed (k13).
+- HIDE, then KEYBOARD, reopened the keyboard with the same state (k14).
+- Open CANCEL ended slot entry and returned to the list, as stock Escape
+  does (k15). The slot still read `Empty Slot` (k16).
+- A second entry, HIDE, then collapsed CANCEL also ended the entry (k17–k18).
+- The dialog Cancel and two Exits returned to gameplay (k19–k20).
+
+Still pending:
+
+- **Manual check (steps 1–3):** read-first clue visibility, answer and new
+  clue. Greg will check this when he reaches the prompt naturally.
+- **Character naming:** steps 4 and 5 for that prompt.
+- **Physical feel:** taps on the panel by a person.
+
+The candidate app remains installed. To roll back, check the digest, then
+write `5072b6db…` app-only by the same procedure.
 
 ### Device results (`1b049d8`)
 
