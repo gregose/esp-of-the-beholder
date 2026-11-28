@@ -123,6 +123,27 @@ just image length. Source revision strings, build timestamps and ELF/debug
 symbol names can change the binary hash without changing application
 behavior. Off-device equivalence does not establish hardware acceptance.
 
+Off-device evidence (2026-11-28, implementation revision `9b532eb47e2`,
+baseline main `9af2158b13e`, pinned SBX/IDF v6.1.1): clean default and
+explicit `BOARD=sunton` debug builds succeeded, and all 117 host tests
+passed (nine focused build-tool tests). Both resolved configs match the
+baseline byte-for-byte. All 1,008 compiler input files and flags match after
+excluding the source-revision and board-name definitions. Default and
+explicit builds have byte-identical flash/IRAM executable sections.
+Startup and the five linked board initialization/screenshot functions have
+matching decoded instructions after normalizing linked addresses and renamed
+symbols; the serial capture bookkeeping now stores board-reported snapshot
+size instead of logging a hardcoded size. The startup sequence and driver
+source bodies are otherwise unchanged. App size is unchanged at 3,854,288
+bytes; the default merged image is 15,794,176 bytes with SHA-256
+`fdc0bff388b0a0c1dea8ca409953ab154cbff4b6b78536b75427f2b4d156381b`.
+The baseline hash is
+`20e8c4ed8f62810ec9fa47b50b23208196f116bbe218bd4b7612fd059ede6c41`;
+the whole firmware is **not byte-identical** across revisions. Code has the
+small capture-accounting change as well as changed provenance and linked
+addresses. The vendored ScummVM hash remains identical and clean. No device
+was accessed; runtime/hardware equivalence is not newly verified.
+
 ### Opt-in performance profile (#40)
 
 `bash tools/build.sh` (or `BUILD_PROFILE=debug`) remains the default:
