@@ -385,6 +385,39 @@ comparison, not proof of sustained stability.
 - **Arrow repeat stops after one step:** the step was blocked, the finger left the arrow area, or a modal list replaced the play-field buttons. The `stop` reason says which.
 - **A pointer is visible in touch mode:** an FM Towns or SegaCD cursor path, which is not covered, or touch mode is off.
 
+## Display present contract (#39)
+
+Game and backend code never handle panel geometry. `EspGraphicsManager::updateScreen()` describes what to show as a `scanout_source_t` (`main/scanout_fill.h`): the game surface (CLUT8 with a 256-entry RGB565 palette, or RGB565) or, while the GUI is up, the RGB565 overlay; plus the optional CLUT8 software cursor (pixels, top-left position, size, key color and RGB565 palette, all in source coordinates). It passes the `display_rect_t` damage rectangles changed since its last successful present to `board_display_present()` (`main/board_display.h`). On failure it keeps the damage and reports it again.
+
+The board layer implements `board_display.h`:
+
+- `board_display_size()` gives the physical panel size; the GUI overlay is created at this size.
+- `board_display_placement()` chooses where a source of a given size goes. The backend keeps it only to map touch points (`panel_map_point`). The Sunton board uses `panel_fit_rect` (aspect-preserving, centred letterbox); another board, such as an ESP32-P4 panel, can choose differently without backend changes.
+- `board_display_present()` owns buffering and push. The Sunton board takes its inactive PSRAM framebuffer, calls `display_present_compose()` (`main/display_present.{h,c}`) and swaps with the existing frame-sync handshake. Any failed or uncertain swap, and the `sunton_input_visualize` debug overlay, call `display_present_invalidate()`. The low-level render/present calls are private to `board_sunton.c`.
+
+`display_present` and `scanout_fill` are pure, board-agnostic C compiled both in firmware and in host tests. `scanout_prepare()` builds panel-row/column lookup tables that reproduce the earlier forward nearest-neighbour blit, including letterbox bands and overlap order, for any panel up to 1280x1280. `scanout_fill()` converts each distinct source row once, copies repeated output rows and draws the cursor with the same forward mapping. The scaler is ported from the unmerged no-framebuffer prototype (`gregose-sunton-nofb-prototype`, `19ab94d25d6`); its ISR bounce-buffer scanout, which failed on the device, is **not** used. The board allocates the composer state (about 7.7 KB of tables) in PSRAM so internal heap is unaffected.
+
+In this revision `display_present_compose()` still rebuilds the whole panel on every present, because the two framebuffers alternate. Damage is counted but does not yet limit work; visible output is intended to be unchanged.
+
+**Counters.** Every 10 s while frames are presented, the Sunton board logs one line, for example:
+
+```
+sunton-display: present window_ms=10012 frames=300 full=300 compose_avg_us=... compose_max_us=... present_avg_us=... present_max_us=... px_per_frame=384000 rows_per_frame=480 conv_rows_per_frame=200 damage_px_per_frame=...
+```
+
+`compose_*` is CPU time spent writing the framebuffer; `present_*` adds the push and frame-complete wait. `px_per_frame`, `rows_per_frame` and `conv_rows_per_frame` are panel pixels and rows written and source rows converted; `damage_px_per_frame` is the source area the backend reported. These are plain counters with two `esp_timer_get_time()` calls per frame; they do no heap walks or allocation. The existing `presented=... frame_callbacks=... timeouts=...` line is unchanged. No device numbers have been recorded for this revision.
+
+**Host check.** `tests/test_scanout_fill.py` compiles the production `scanout_fill.c`, `display_present.c` and `panel_map.c` with a copy of the previous `updateScreen`/`drawCursorInto` code. Starting both from different stale buffers, it compares every pixel for EOB 320x200 CLUT8, 640x400, downscaled, odd-scaled and padded-pitch sources; RGB565 sources; the overlay with and without cursor; cursors larger than 32x32, clipped at every edge, with out-of-range key color and with cursor or game palette; and 1024x600 and 720x1280 panels. It also checks blank presents and rejected sources. Run it in SBX:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest tests.test_scanout_fill -v'
+```
+
+Evidence (2026-11-27, pinned SBX): revision `45e049731c08daf7d4e735149ebe7ff8f506026a` built with `tools/build.sh` (merged image SHA-256 `f69cf7e27aef613f268abd0f409ba83123797e9f702968bb5a38d45f05c5e23d`, clean vendor tree) and all 78 host tests passed. It was not flashed. This proves pixel equivalence of composition, not on-device timing, PSRAM contention or physical panel stability. Greg's short play session is the human check for this change.
+
+**Troubleshooting.** A `screen presentation failed: ESP_ERR_INVALID_ARG` from `EspGraphicsManager` means `scanout_prepare()` rejected the source (short pitch, missing palette or cursor palette, or a panel above 1280x1280); the buffer is left untouched. A missing `present window_ms=` line means no frame was presented successfully in that window.
+
 ## Troubleshooting
 
 - **`docker ps` fails:** this does not diagnose SBX. Check `sbx daemon status` and, if stopped, run `sbx daemon start`; then retry the documented `sbx` commands. If SBX itself fails, stop and report. Do not start or switch to Docker, Colima, or another runtime.

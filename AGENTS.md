@@ -47,6 +47,10 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
 - Discover and confirm the CH340 serial port each time; never assume a previous port. Full merged-image flashing can overwrite LittleFS `/scummvm-data`, including saves. RFC2217 exposure requires Greg's approval. Framebuffer screenshots do not prove physical-panel stability; that needs a human observation.
 - Treat the microSD `games/` directory as Greg's read-only data: never write, format, or copy game files into source, firmware, CI, or published artifacts. Never put game data in the repository or contribute to ScummVM/upstream projects.
 
+## Display
+
+- Keep panel geometry out of game and backend code. The backend reports a `scanout_source_t` and source-space damage through `board_display_present()` (`main/board_display.h`); the board layer chooses panel size, placement, buffering and push. Compose with the pure-C `display_present`/`scanout_fill` code, and extend `tests/test_scanout_fill.py` so it still matches the reference output pixel for pixel. See `docs/build.md`.
+
 ## Change workflow
 
 - Use the GitHub issues roadmap (#22); make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. Greg reviews and merges PRs; never merge or enable auto-merge.
