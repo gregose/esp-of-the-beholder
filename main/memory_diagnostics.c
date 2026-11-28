@@ -2,7 +2,9 @@
 #include "memory_diagnostics.h"
 
 #include "esp_attr.h"
+#if __XTENSA__
 #include "esp_cpu_utils.h"
+#endif
 #include "esp_debug_helpers.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -20,6 +22,7 @@ static void IRAM_ATTR allocation_failed(size_t size, uint32_t caps, const char *
     if (count < 8) {
         esp_rom_printf(DRAM_STR("ALLOC_FAIL size=%u caps=0x%x count=%u Backtrace:"),
                        (unsigned)size, (unsigned)caps, count + 1);
+#if __XTENSA__
         esp_backtrace_frame_t frame = {0};
         esp_backtrace_get_start(&frame.pc, &frame.sp, &frame.next_pc);
         for (unsigned i = 0; i < 6 && esp_stack_ptr_is_sane(frame.sp); ++i) {
@@ -27,6 +30,13 @@ static void IRAM_ATTR allocation_failed(size_t size, uint32_t caps, const char *
                            (unsigned)esp_cpu_process_stack_pc(frame.pc), (unsigned)frame.sp);
             if (!frame.next_pc || !esp_backtrace_get_next_frame(&frame)) break;
         }
+#else
+        /* RISC-V has no runtime unwinder without frame pointers; the heap
+         * hook's caller is enough to find the failing allocation site. */
+        esp_rom_printf(DRAM_STR(" 0x%08x:0x%08x"),
+                       (unsigned)(uintptr_t)__builtin_return_address(0),
+                       (unsigned)(uintptr_t)__builtin_frame_address(0));
+#endif
         esp_rom_printf(DRAM_STR("\n"));
     }
     (void)function;

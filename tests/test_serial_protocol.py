@@ -51,7 +51,7 @@ class FrameTests(unittest.TestCase):
     def test_input_payload_bounds(self):
         self.assertEqual(touch_payload(0, 799, 479), struct.pack("<BHH", 0, 799, 479))
         with self.assertRaises(ProtocolError):
-            touch_payload(0, 800, 0)
+            touch_payload(0, 1280, 0)
         self.assertEqual(key_payload(0x41), b"\x01\x41\x00")
         self.assertEqual(text_payload("EOB"), b"EOB")
         with self.assertRaises(ProtocolError):

@@ -2,3 +2,7 @@ dependencies:
   idf: ">=6.1"
   espressif/zlib: "^1.4.0"
   joltwallet/littlefs: "^1.14"
+  waveshare/esp_lcd_hx8394:
+    version: "2.1.0"
+    rules:
+      - if: "target == esp32p4"

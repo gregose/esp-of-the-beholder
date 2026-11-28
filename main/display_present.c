@@ -147,7 +147,9 @@ bool display_present_compose(display_present_t *dp, unsigned buffer, uint16_t *f
     if (b->pixels != fb) { b->valid = false; b->pixels = fb; }
     display_present_stats_t *s = &dp->stats;
     ++s->frames;
+    dp->written_count = 0;
     if (!b->valid) {
+        dp->written[dp->written_count++] = (panel_rect_t){0, 0, pw, ph};
         ++s->full_redraws;
         s->pixels_written += (uint64_t)pw * ph;
         s->rows_written += ph;
@@ -155,6 +157,7 @@ bool display_present_compose(display_present_t *dp, unsigned buffer, uint16_t *f
     } else {
         for (size_t i = 0; i < b->count; ++i) {
             panel_rect_t r = b->stale[i];
+            dp->written[dp->written_count++] = r;
             s->pixels_written += (uint64_t)r.w * r.h;
             s->rows_written += r.h;
             s->rows_converted += scanout_fill_rect(&dp->frame, fb, r);

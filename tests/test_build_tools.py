@@ -30,7 +30,7 @@ class BuildToolTests(unittest.TestCase):
         (idf / "export.sh").write_text(
             'idf.py() {\n'
             '  if [[ "$1" == --version ]]; then echo "ESP-IDF v6.1.1"; return; fi\n'
-            '  printf "%s\\n" "$@" > idf-args.txt\n'
+            '  if [[ " $* " == *" set-target "* ]]; then printf "%s\\n" "$@" > idf-args.txt; fi\n'
             f'  return {0 if complete else 17}\n'
             '}\n',
             encoding="utf-8",
@@ -93,6 +93,7 @@ class BuildToolTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 merge_args = (root / "merge_image-args.txt").read_text().splitlines()
                 manifest_args = (root / "write_manifest-args.txt").read_text().splitlines()
+                self.assertEqual(manifest_args[manifest_args.index("--board") + 1], "sunton")
                 self.assertEqual(merge_args,
                                  ["--build-dir", "build", "--output",
                                   "dist/esp-of-the-beholder-sunton.bin"])
@@ -100,6 +101,25 @@ class BuildToolTests(unittest.TestCase):
                                  "dist/esp-of-the-beholder-sunton.bin")
                 self.assertEqual(manifest_args[manifest_args.index("--output") + 1],
                                  "dist/esp-of-the-beholder-sunton.json")
+
+    def test_waveshare_p4_selects_its_target_defaults_and_artifacts(self):
+        board = "waveshare-esp32-p4-wifi6-touch-lcd-5"
+        for profile in (None, "performance"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                result = self.run_profile_selection(root, profile, board=board, complete=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args = (root / "idf-args.txt").read_text().splitlines()
+                defaults = f"SDKCONFIG_DEFAULTS={root}/sdkconfig.defaults.{board}"
+                if profile == "performance":
+                    defaults += f";{root}/sdkconfig.performance"
+                self.assertIn(defaults, args)
+                self.assertIn(f"BOARD={board}", args)
+                self.assertEqual(args[-2:], ["set-target", "esp32p4"])
+                manifest_args = (root / "write_manifest-args.txt").read_text().splitlines()
+                self.assertEqual(manifest_args[manifest_args.index("--board") + 1], board)
+                self.assertEqual(manifest_args[manifest_args.index("--image") + 1],
+                                 f"dist/esp-of-the-beholder-{board}.bin")
 
     def test_unsupported_board_preserves_build_and_outputs(self):
         for board in ("waveshare-p4", "suntno", "../sunton"):
@@ -113,17 +133,21 @@ class BuildToolTests(unittest.TestCase):
                     path.write_bytes(b"previous output")
                 result = self.run_profile_selection(root, board=board)
                 self.assertEqual(result.returncode, 2)
-                self.assertIn("BOARD must be sunton", result.stderr)
+                self.assertIn("BOARD must be sunton or waveshare-esp32-p4-wifi6-touch-lcd-5",
+                              result.stderr)
                 for path in previous:
                     self.assertEqual(path.read_bytes(), b"previous output")
                 self.assertFalse((root / "idf-args.txt").exists())
 
     def test_component_selection_rejects_unknown_board_and_wrong_target(self):
         component = Path(__file__).resolve().parents[1] / "main/CMakeLists.txt"
+        p4 = "waveshare-esp32-p4-wifi6-touch-lcd-5"
         for board, s3, expected in (
             ("sunton", True, None),
-            ("waveshare-p4", False, "only sunton is implemented"),
+            (p4, False, None),
+            ("waveshare-p4", False, "Unsupported BOARD"),
             ("sunton", False, "requires the esp32s3 target"),
+            (p4, True, "requires the esp32p4 target"),
         ):
             with self.subTest(board=board, s3=s3), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -156,11 +180,17 @@ class BuildToolTests(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     sources = (root / "sources.txt").read_text().split(";")
-                    self.assertEqual(sources[-4:],
-                                     ["board_sunton.c", "board_touch.c",
-                                      "board_sd.c", "device_input.c"])
-                    self.assertIn('BOARD_NAME="Sunton"',
-                                  (root / "defines.txt").read_text())
+                    defines = (root / "defines.txt").read_text()
+                    if board == "sunton":
+                        self.assertEqual(sources[-4:],
+                                         ["board_sunton.c", "board_touch.c",
+                                          "board_sd.c", "device_input.c"])
+                        self.assertIn('BOARD_NAME="Sunton"', defines)
+                    else:
+                        self.assertNotIn("board_sunton.c", sources)
+                        self.assertIn("board_waveshare_esp32_p4_wifi6_touch_lcd_5.c", sources)
+                        self.assertIn('BOARD_NAME="Waveshare ESP32-P4-WIFI6-Touch-LCD-5"',
+                                      defines)
 
     def test_flash_offsets_are_recorded(self):
         with tempfile.TemporaryDirectory() as temporary:

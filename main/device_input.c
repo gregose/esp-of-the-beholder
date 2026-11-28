@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "board_display.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -185,6 +186,10 @@ static void serial_task(void *arg)
         .compress_screen = compress_screen, .release_screen = release,
         .memory_diagnostics = diagnose_memory,
     };
+    int input_width, input_height;
+    board_display_size(&input_width, &input_height);
+    endpoint.input_width = (uint16_t)input_width;
+    endpoint.input_height = (uint16_t)input_height;
     TickType_t last_byte = xTaskGetTickCount();
     for (;;) {
         uint8_t byte;

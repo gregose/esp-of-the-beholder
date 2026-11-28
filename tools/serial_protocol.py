@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""M1 serial framing and offline screenshot decoding for the Sunton target."""
+"""Serial framing and offline screenshot decoding for supported boards."""
 
 import struct
 import zlib
@@ -12,8 +12,9 @@ from typing import Iterator, Optional
 MAGIC = b"EB"
 VERSION = 1
 MAX_PAYLOAD = 2048
-MAX_WIDTH = 800
-MAX_HEIGHT = 480
+# Protocol-wide bounds; each device reports and validates its own surface.
+MAX_WIDTH = 1280
+MAX_HEIGHT = 1280
 HEADER = struct.Struct("<2sBBHH")
 CRC = struct.Struct("<I")
 SCREENSHOT_BEGIN = struct.Struct("<HHBII")
@@ -109,7 +110,7 @@ def touch_payload(action: int, x: int, y: int) -> bytes:
     if action not in (TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP):
         raise ProtocolError("invalid touch action")
     if not 0 <= x < MAX_WIDTH or not 0 <= y < MAX_HEIGHT:
-        raise ProtocolError("touch coordinates are outside the 800x480 Sunton surface")
+        raise ProtocolError("touch coordinates are outside the 1280x1280 protocol range")
     return struct.pack("<BHH", action, x, y)
 
 

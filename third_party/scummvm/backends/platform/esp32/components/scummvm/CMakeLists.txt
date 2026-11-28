@@ -80,8 +80,13 @@ if(CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE)
 	set(SCUMMVM_ASSERT_FLAGS "-DNDEBUG")
 endif()
 
+# Use the IDF-selected compiler prefix (for example xtensa-esp32s3-elf or
+# riscv32-esp-elf); the target flags arrive through CMAKE_C_FLAGS.
 get_filename_component(compilerfile ${CMAKE_C_COMPILER} NAME)
-set(hostalias xtensa-esp32s3-elf)
+string(REGEX REPLACE "-gcc(\\.exe)?$" "" hostalias "${compilerfile}")
+if(hostalias STREQUAL compilerfile)
+	message(FATAL_ERROR "Cannot derive the ScummVM host alias from ${CMAKE_C_COMPILER}")
+endif()
 
 externalproject_add(scummvm_build
 	PREFIX "${CMAKE_BINARY_DIR}/scummvm-build"

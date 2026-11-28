@@ -6,9 +6,20 @@ if(board STREQUAL "sunton")
         message(FATAL_ERROR "BOARD=sunton requires the esp32s3 target")
     endif()
     set(board_sources "board_sunton.c" "board_touch.c" "board_sd.c")
+    set(board_requires esp_driver_sdspi esp_driver_spi)
     set(board_name "Sunton")
+elseif(board STREQUAL "waveshare-esp32-p4-wifi6-touch-lcd-5")
+    if(NOT board_target STREQUAL "esp32p4")
+        message(FATAL_ERROR "BOARD=${board} requires the esp32p4 target")
+    endif()
+    set(board_sources
+        "board_waveshare_esp32_p4_wifi6_touch_lcd_5.c"
+        "board_waveshare_esp32_p4_wifi6_touch_lcd_5_touch.c"
+        "board_waveshare_esp32_p4_wifi6_touch_lcd_5_sd.c")
+    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support)
+    set(board_name "Waveshare ESP32-P4-WIFI6-Touch-LCD-5")
 else()
-    message(FATAL_ERROR "Unsupported BOARD='${board}'; only sunton is implemented")
+    message(FATAL_ERROR "Unsupported BOARD='${board}'; use sunton or waveshare-esp32-p4-wifi6-touch-lcd-5")
 endif()
 
 idf_component_register(
@@ -20,6 +31,7 @@ idf_component_register(
         "panel_map.c"
         "scanout_fill.c"
         "display_present.c"
+        "panel_rotate.c"
         "scummvm_backend.cpp"
         "esp-graphics.cpp"
         "esp-mutex.cpp"
@@ -33,8 +45,6 @@ idf_component_register(
         esp_driver_uart
         esp_driver_gpio
         esp_driver_i2c
-        esp_driver_sdspi
-        esp_driver_spi
         esp_lcd
         esp_psram
         esp_timer
@@ -43,6 +53,7 @@ idf_component_register(
         sdmmc
         scummvm
         joltwallet__littlefs
+        ${board_requires}
 )
 
 string(LENGTH "${PROJECT_SOURCE_REV}" PROJECT_SOURCE_REV_LENGTH)

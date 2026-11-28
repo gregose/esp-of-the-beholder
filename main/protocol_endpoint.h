@@ -25,7 +25,13 @@ typedef struct {
     void (*memory_diagnostics)(void *context);
     uint8_t output[PROTOCOL_MAX_PAYLOAD + PROTOCOL_FRAME_OVERHEAD];
     uint8_t payload[PROTOCOL_MAX_PAYLOAD];
+    /* Logical touch/mouse surface; injected points outside it are rejected. */
+    uint16_t input_width;
+    uint16_t input_height;
 } protocol_endpoint_t;
+
+/* Largest screenshot dimension the protocol accepts on any board. */
+enum { PROTOCOL_MAX_SCREEN_DIMENSION = 1280 };
 
 /* Returns false if the transport fails; rejected requests send an ERROR. */
 bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *frame);

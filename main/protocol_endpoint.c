@@ -83,8 +83,8 @@ static bool screenshot(protocol_endpoint_t *endpoint, uint16_t sequence, bool al
         return error(endpoint, sequence, NOT_READY);
     }
     bool ok = false;
-    if (!screen.pixels || !screen.width || screen.width > 800 ||
-        !screen.height || screen.height > 480) {
+    if (!screen.pixels || !screen.width || screen.width > PROTOCOL_MAX_SCREEN_DIMENSION ||
+        !screen.height || screen.height > PROTOCOL_MAX_SCREEN_DIMENSION) {
         ok = error(endpoint, sequence, INVALID);
         goto release;
     }
@@ -156,14 +156,15 @@ bool protocol_handle(protocol_endpoint_t *endpoint, const protocol_frame_t *fram
         return send_frame(endpoint, ACK, frame->sequence, &ack, 1);
     }
     if (frame->opcode == TOUCH) {
-        if (n != 5 || p[0] > 2 || ((unsigned)p[1] | (unsigned)p[2] << 8) >= 800 ||
-            ((unsigned)p[3] | (unsigned)p[4] << 8) >= 480) {
+        if (n != 5 || p[0] > 2 ||
+            ((unsigned)p[1] | (unsigned)p[2] << 8) >= endpoint->input_width ||
+            ((unsigned)p[3] | (unsigned)p[4] << 8) >= endpoint->input_height) {
             return error(endpoint, frame->sequence, INVALID);
         }
     } else if (frame->opcode == MOUSE) {
         if (n != 6 || p[0] > 2 || p[1] > 1 ||
-            ((unsigned)p[2] | (unsigned)p[3] << 8) >= 800 ||
-            ((unsigned)p[4] | (unsigned)p[5] << 8) >= 480) {
+            ((unsigned)p[2] | (unsigned)p[3] << 8) >= endpoint->input_width ||
+            ((unsigned)p[4] | (unsigned)p[5] << 8) >= endpoint->input_height) {
             return error(endpoint, frame->sequence, INVALID);
         }
     } else if (frame->opcode == KEY) {

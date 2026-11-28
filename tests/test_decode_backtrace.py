@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.decode_backtrace import addresses
+from tools.decode_backtrace import addr2line, addresses
 
 
 class DecodeBacktraceTests(unittest.TestCase):
@@ -16,6 +16,24 @@ class DecodeBacktraceTests(unittest.TestCase):
             b"Backtrace: 0x40379999:0x3fca1260\r\n"
         )
         self.assertEqual(addresses(capture), ["0x40371234", "0x42001000", "0x40379999"])
+
+    def test_extracts_riscv_panic_registers_in_capture_order(self):
+        capture = (
+            b"Guru Meditation Error: Core  0 panic'ed (Load access fault)\n"
+            b"MEPC    : 0x4000abcd  RA      : 0x4ff01234  SP      : 0x4ff3f000\n"
+            b"ALLOC_FAIL size=1 Backtrace: 0x40001000:0x4ff3f100\n"
+        )
+        self.assertEqual(addresses(capture), ["0x4000abcd", "0x4ff01234", "0x40001000"])
+
+    def test_addr2line_follows_elf_machine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            elf = Path(directory) / "app.elf"
+            for machine, tool in ((94, "xtensa"), (243, "riscv32")):
+                elf.write_bytes(b"\x7fELF" + bytes(14) + machine.to_bytes(2, "little"))
+                self.assertTrue(addr2line(elf).startswith(tool))
+            elf.write_bytes(b"\x7fELF" + bytes(14) + (3).to_bytes(2, "little"))
+            with self.assertRaises(ValueError):
+                addr2line(elf)
 
     def test_no_trace(self):
         self.assertEqual(addresses(b"ordinary boot log"), [])
