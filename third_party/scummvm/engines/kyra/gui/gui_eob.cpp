@@ -3011,6 +3011,14 @@ bool GUI_EoB::confirmDialogue2(int dim, int id, int deflt) {
 		int inputFlag = _vm->checkInput(0, false, 0) & 0x8FF;
 		_vm->removeInputTop();
 
+		// non-original (ESP of the Beholder #52): p was read before checkInput()
+		// polled this frame's events. A tap warps and clicks in one frame, so
+		// hit-test the click where it landed, not where the pointer was before.
+		if (_vm->_configTouchControls && (inputFlag == 199 || inputFlag == 201)) {
+			p = _vm->getMousePos();
+			debugC(kDebugLevelTouch, "eob-touch: confirm tap x=%d y=%d", p.x, p.y);
+		}
+
 		if (inputFlag == _vm->_keyMap[Common::KEYCODE_SPACE] || inputFlag == _vm->_keyMap[Common::KEYCODE_RETURN]) {
 			runLoop = false;
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_LEFT] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP4] || inputFlag == _vm->_keyMap[Common::KEYCODE_RIGHT] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP6]) {
