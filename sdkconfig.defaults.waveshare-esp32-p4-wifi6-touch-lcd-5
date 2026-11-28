@@ -1,0 +1,19 @@
+# Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5).
+# Greg's unit reports ESP32-P4 v3.2 and 32 MB GigaDevice flash; this profile
+# does not boot pre-v3 silicon.
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP32P4_REV_MIN_300=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=230400
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.waveshare-esp32-p4-wifi6-touch-lcd-5.csv"
+CONFIG_SPIRAM=y
+# IDF's non-experimental default; the vendor's 250 MHz needs experimental features.
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+CONFIG_LITTLEFS_MALLOC_STRATEGY_INTERNAL=y
+# The vendor BSP owns board I2C; this port never runs the driver's 0x45 sequence.
+CONFIG_ESP_LCD_HX8394_SKIP_I2C_INIT=y

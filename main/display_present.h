@@ -58,6 +58,10 @@ typedef struct {
     scanout_source_t previous;
     panel_rect_t previous_dst;
     uint16_t palette[256], cursor_palette[256];
+    /* Panel rectangles the last successful compose wrote, for boards that
+     * copy or transform the composed buffer further (e.g. rotation). */
+    panel_rect_t written[DISPLAY_PRESENT_RECTS];
+    size_t written_count;
 } display_present_t;
 
 bool display_present_init(display_present_t *dp, int panel_w, int panel_h);

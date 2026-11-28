@@ -76,6 +76,7 @@ class Endpoint(ctypes.Structure):
         ("memory_diagnostics", DIAGNOSTICS),
         ("output", ctypes.c_uint8 * (MAX_PAYLOAD + 12)),
         ("payload", ctypes.c_uint8 * MAX_PAYLOAD),
+        ("input_width", ctypes.c_uint16), ("input_height", ctypes.c_uint16),
     ]
 
 
@@ -181,7 +182,7 @@ class DeviceFrameTests(unittest.TestCase):
         events, replies = [], []
         send = SEND(lambda _c, p, n: replies.append(decode_frame(bytes(p[:n]))) or True)
         accept = INPUT(lambda _c, op, p, n: events.append((op, bytes(p[:n]))) or True)
-        endpoint = Endpoint(send=send, input=accept)
+        endpoint = Endpoint(send=send, input=accept, input_width=800, input_height=480)
 
         def dispatch(opcode, payload):
             data = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
@@ -210,6 +211,15 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertEqual(len(events), 4)
         self.assertTrue(dispatch(OP_TEXT, "é".encode()))
         self.assertEqual(events[-1], (OP_TEXT, "é".encode()))
+        endpoint.input_width, endpoint.input_height = 1280, 720
+        self.assertTrue(dispatch(OP_TOUCH, touch_payload(0, 1279, 719)))
+        self.assertEqual(events[-1], (OP_TOUCH, touch_payload(0, 1279, 719)))
+        for payload in (b"\0\x00\x05\0\0", touch_payload(0, 0, 720)):
+            self.assertTrue(dispatch(OP_TOUCH, payload))
+            self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x01"))
+        endpoint.input_width = endpoint.input_height = 0
+        self.assertTrue(dispatch(OP_TOUCH, touch_payload(0, 0, 0)))
+        self.assertEqual((replies[-1].opcode, replies[-1].payload), (OP_ERROR, b"\x01"))
         reject = INPUT(lambda *_: False)
         endpoint.input = reject
         self.assertTrue(dispatch(OP_KEY, b"\x01\x41\x00"))

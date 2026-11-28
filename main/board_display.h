@@ -15,7 +15,8 @@
 extern "C" {
 #endif
 
-/* Physical panel size in pixels; the GUI overlay uses this size. */
+/* Logical presentation size in pixels, after any board rotation; the GUI
+ * overlay, placement and injected input coordinates use this size. */
 void board_display_size(int *width, int *height);
 
 /* Where the board places a source of this size on its panel. The backend uses
