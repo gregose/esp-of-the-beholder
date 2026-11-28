@@ -26,6 +26,7 @@
 #include "graphics/surface.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "scanout_fill.h"
 
 class EspGraphicsManager : public GraphicsManager {
 public:
@@ -99,9 +100,7 @@ public:
 	bool mapPanelPoint(int panelX, int panelY, int &gameX, int &gameY) const;
 
 private:
-	esp_err_t flushToPanel(const Common::Rect &r);
-	void drawCursorInto(uint16_t *fb, int fb_w, int fb_h,
-	                    int originX, int originY, int scaleW, int scaleH);
+	void fillCursor(scanout_source_t &src);
 
 	uint _width = 0;
 	uint _height = 0;
@@ -114,13 +113,11 @@ private:
 	bool _overlayVisible = false;
 	int64_t _last_time_updated = 0;
 
-	// Full RGB565 framebuffer presented through the Sunton RGB display driver.
-	uint16_t *_panelfb = nullptr;
-	int _panelW = 800;
-	int _panelH = 480;
+	// Panel size reported by the board layer (overlay resolution).
+	int _panelW = 0;
+	int _panelH = 0;
 
-	// Game-to-panel mapping (letterbox / downscale parameters computed
-	// in initSize).
+	// Board-chosen game placement, kept only for touch mapping.
 	int _dstX = 0;          // destination origin on panel
 	int _dstY = 0;
 	int _dstW = 0;          // destination area size on panel
@@ -140,7 +137,9 @@ private:
 	uint32 _cursorKey = 0;
 	byte *_cursorData = nullptr;
 	byte _cursorPal[256 * 3];
+	uint16_t _cursorPal16[256];
 	bool _cursorPalEnabled = false;
+	bool _cursorPalDirty = true;
 
 	SemaphoreHandle_t _panelLock = nullptr;
 };

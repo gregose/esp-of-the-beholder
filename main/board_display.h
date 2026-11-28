@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+/* Display contract every board implements. The graphics backend reports a
+ * source surface and its damage; the board owns panel geometry, placement,
+ * buffering and pushing. Nothing here is specific to one panel. */
+
+#include <stddef.h>
+
+#include "display_present.h"
+#include "esp_err.h"
+#include "panel_map.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Physical panel size in pixels; the GUI overlay uses this size. */
+void board_display_size(int *width, int *height);
+
+/* Where the board places a source of this size on its panel. The backend uses
+ * it only to map touch points back to source coordinates. */
+panel_rect_t board_display_placement(int src_width, int src_height);
+
+/* Show `src`. `damage` lists source rectangles changed since the previous
+ * successful present; a NULL or blank source shows black. On failure the
+ * caller keeps its damage and reports it again with the next present. */
+esp_err_t board_display_present(const scanout_source_t *src, const display_rect_t *damage,
+                                size_t damage_count);
+
+#ifdef __cplusplus
+}
+#endif
