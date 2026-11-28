@@ -284,6 +284,33 @@ and facing (`captures/p4-save-moved.png`), loading `P4 TEST`
 (`captures/p4-load-after.raw`). The SD card was only read. Power-cycle
 persistence of the P4 save was not tested.
 
+**Human-accepted gameplay (Greg, 2026-11-28):** a short physical play test on
+the P4 ran well. Greg: "so far colors and quickness are much better than the
+sunton board". This is subjective acceptance of the debug-profile build, kept
+separate from the serial save/load check above; it is not an FPS measurement.
+
+**Flash-write panel flashes (fixed in `e99e566`, awaiting physical
+confirmation):** during that play test the whole panel flashed whenever
+LittleFS wrote flash (saves). Cause, verified in IDF 6.1.1
+`components/esp_lcd/dsi/esp_lcd_panel_dpi.c`: the DPI driver re-arms the
+frame DMA from the DW-GDMA end-of-frame ISR (`mipi_dsi_dma_trans_done_cb`).
+Without `CONFIG_LCD_DSI_ISR_CACHE_SAFE` that ISR is not IRAM-resident, so
+it is deferred while a flash erase/write disables the cache and the DSI link
+receives no pixels. The P4 defaults now set `CONFIG_LCD_DSI_ISR_CACHE_SAFE`
+and `CONFIG_DW_GDMA_ISR_IRAM_SAFE`; the driver then rejects frame callbacks
+outside IRAM, so `on_frame_buf_complete` must stay `IRAM_ATTR` and touch only
+internal RAM. Flash auto-suspend (`CONFIG_SPI_FLASH_AUTO_SUSPEND`, which
+excludes this option) was not used. Sunton is unaffected (its resolved
+config has neither option). Device evidence (`captures/p4-flicker/`): the
+installed partition table matched the build, the app was written app-only at
+`0x10000` (app SHA-256 `0951afca…2b48`, manifest `e99e566`), the boot showed
+no callback-registration error, and overwriting slot 001 `P4 TEST` (never
+`FIRST SAVE`) completed without errors. Frame-done callbacks ran at 54.98 Hz
+from boot through the save (1186 at 23.96 s, 10912 at 200.86 s) versus
+54.97 Hz in the boot window, with `timeouts=0`: the frame ISR kept pace through
+the save (supporting evidence only; no pre-fix counter baseline was taken). Screenshots cannot show panel flashes; Greg's physical check
+decides whether the visible flashing is gone.
+
 **Not yet verified:** combat (no monster was reached in the starting
 corridor), save persistence across a power cycle, sustained physical
 stability, performance-profile timing and any PPA speed-up. Audio (ES8311),
@@ -308,6 +335,11 @@ Troubleshooting:
   HX8394 init warning.
 - `input queue full; retrying touch event` while ScummVM is not running is
   shared, pre-existing behaviour: nothing consumes touch input.
+- Whole-panel flashes during saves or other LittleFS writes: confirm the
+  resolved `build/sdkconfig` has `CONFIG_LCD_DSI_ISR_CACHE_SAFE=y` and
+  `CONFIG_DW_GDMA_ISR_IRAM_SAFE=y`. An `esp_lcd_dpi_panel_register_event_callbacks`
+  error at boot means a registered callback or its context is not in
+  IRAM/internal RAM. The DSI underrun flag does not diagnose this.
 - A blank panel with a successful boot log: check the backlight (GPIO26) and
   the DSI PHY LDO line; on panel/rotation doubts, compare a screenshot (logical
   shadow) with what a human sees on the panel.
