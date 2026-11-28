@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "board_sunton.h"
+#include "board_display.h"
 
 #include "driver/gpio.h"
 #include "esp_attr.h"
@@ -12,6 +13,7 @@
 #include "freertos/semphr.h"
 
 enum { WIDTH = 800, HEIGHT = 480 };
+enum { PRESENT_LOG_INTERVAL_US = 10 * 1000 * 1000 };
 static const char *TAG = "sunton-display";
 static esp_lcd_panel_handle_t panel;
 static uint16_t *framebuffers[2];
@@ -30,6 +32,9 @@ static bool swap_pending;
 static bool swap_uncertain;
 static bool frame_sync_warning_logged;
 static bool display_ready;
+/* Composition state for board_display_present(); guarded by render_lock. */
+static display_present_t *presenter;
+static int64_t present_window_started_us;
 
 static bool IRAM_ATTR on_frame_buf_complete(esp_lcd_panel_handle_t panel,
                                             const esp_lcd_rgb_panel_event_data_t *event_data,
@@ -91,6 +96,11 @@ esp_err_t sunton_display_init(void)
     }
     frame_complete = xSemaphoreCreateBinary();
     if (!frame_complete) {
+        return ESP_ERR_NO_MEM;
+    }
+    /* Lookup tables live in PSRAM to leave internal heap unchanged. */
+    presenter = heap_caps_calloc(1, sizeof(*presenter), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!presenter || !display_present_init(presenter, WIDTH, HEIGHT)) {
         return ESP_ERR_NO_MEM;
     }
     esp_lcd_rgb_panel_config_t config = {
@@ -188,7 +198,7 @@ void sunton_screen_release(void)
     xSemaphoreGive(snapshot_lock);
 }
 
-esp_err_t sunton_screen_begin_render(uint16_t **pixels)
+static esp_err_t screen_begin_render(uint16_t **pixels)
 {
     if (!pixels || !display_ready) {
         return ESP_ERR_INVALID_STATE;
@@ -217,12 +227,12 @@ esp_err_t sunton_screen_begin_render(uint16_t **pixels)
     return ESP_OK;
 }
 
-void sunton_screen_cancel_render(void)
+static void screen_cancel_render(void)
 {
     xSemaphoreGive(render_lock);
 }
 
-esp_err_t sunton_screen_present(const uint16_t *pixels)
+static esp_err_t screen_present(const uint16_t *pixels)
 {
     if (!pixels || !display_ready) {
         if (display_ready) {
@@ -235,6 +245,7 @@ esp_err_t sunton_screen_present(const uint16_t *pixels)
         return ESP_ERR_TIMEOUT;
     }
     if (!resolve_pending_swap() || pixels != framebuffers[displayed_framebuffer ^ 1]) {
+        display_present_invalidate(presenter);
         xSemaphoreGive(screen_lock);
         xSemaphoreGive(render_lock);
         return swap_uncertain ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
@@ -262,10 +273,12 @@ esp_err_t sunton_screen_present(const uint16_t *pixels)
                          (unsigned)frame_sync_timeout_count);
                 frame_sync_warning_logged = true;
             }
+            display_present_invalidate(presenter);
             err = ESP_ERR_TIMEOUT;
         }
     } else {
         swap_uncertain = true;
+        display_present_invalidate(presenter);
         ESP_LOGE(TAG, "framebuffer selection failed; buffer ownership is uncertain: %s",
                  esp_err_to_name(err));
     }
@@ -277,17 +290,17 @@ esp_err_t sunton_screen_present(const uint16_t *pixels)
 void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length)
 {
     uint16_t *pixels;
-    if (sunton_screen_begin_render(&pixels) != ESP_OK) {
+    if (screen_begin_render(&pixels) != ESP_OK) {
         return;
     }
     if (xSemaphoreTake(screen_lock, portMAX_DELAY) != pdTRUE) {
-        sunton_screen_cancel_render();
+        screen_cancel_render();
         return;
     }
     resolve_pending_swap();
     if (swap_pending || swap_uncertain) {
         xSemaphoreGive(screen_lock);
-        sunton_screen_cancel_render();
+        screen_cancel_render();
         return;
     }
     memcpy(pixels, framebuffers[displayed_framebuffer],
@@ -307,8 +320,78 @@ void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t lengt
             pixels[yy * WIDTH + xx] ^= 0xffff;
         }
     }
-    esp_err_t err = sunton_screen_present(pixels);
+    /* This edit bypasses the presenter, so neither buffer matches its record. */
+    display_present_invalidate(presenter);
+    esp_err_t err = screen_present(pixels);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "input display update failed: %s", esp_err_to_name(err));
     }
+}
+
+void board_display_size(int *width, int *height)
+{
+    *width = WIDTH;
+    *height = HEIGHT;
+}
+
+panel_rect_t board_display_placement(int src_width, int src_height)
+{
+    return panel_fit_rect(WIDTH, HEIGHT, src_width, src_height);
+}
+
+static void log_present_stats(int64_t now)
+{
+    if (!present_window_started_us) {
+        present_window_started_us = now;
+        return;
+    }
+    if (now - present_window_started_us < PRESENT_LOG_INTERVAL_US) {
+        return;
+    }
+    const display_present_stats_t s = display_present_take_stats(presenter);
+    const uint32_t frames = s.frames ? s.frames : 1;
+    ESP_LOGI(TAG, "present window_ms=%u frames=%u full=%u compose_avg_us=%u compose_max_us=%u "
+                  "present_avg_us=%u present_max_us=%u px_per_frame=%u rows_per_frame=%u "
+                  "conv_rows_per_frame=%u damage_px_per_frame=%u",
+             (unsigned)((now - present_window_started_us) / 1000), (unsigned)s.frames,
+             (unsigned)s.full_redraws, (unsigned)(s.compose_us / frames),
+             (unsigned)s.max_compose_us, (unsigned)(s.present_us / frames),
+             (unsigned)s.max_present_us, (unsigned)(s.pixels_written / frames),
+             (unsigned)(s.rows_written / frames), (unsigned)(s.rows_converted / frames),
+             (unsigned)(s.damage_pixels / frames));
+    present_window_started_us = now;
+}
+
+esp_err_t board_display_present(const scanout_source_t *src, const display_rect_t *damage,
+                                size_t damage_count)
+{
+    static const scanout_source_t blank = {.format = SCANOUT_BLANK};
+    if (!presenter) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!src) {
+        src = &blank;
+    }
+    uint16_t *pixels;
+    esp_err_t err = screen_begin_render(&pixels);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const int64_t started = esp_timer_get_time();
+    const unsigned buffer = pixels == framebuffers[0] ? 0 : 1;
+    if (!display_present_compose(presenter, buffer, pixels, src,
+                                 board_display_placement(src->width, src->height),
+                                 damage, damage_count)) {
+        screen_cancel_render();
+        return ESP_ERR_INVALID_ARG;
+    }
+    const int64_t composed = esp_timer_get_time();
+    err = screen_present(pixels);
+    const int64_t finished = esp_timer_get_time();
+    if (err == ESP_OK) {
+        display_present_record_time(presenter, (uint32_t)(composed - started),
+                                    (uint32_t)(finished - started));
+        log_present_stats(finished);
+    }
+    return err;
 }

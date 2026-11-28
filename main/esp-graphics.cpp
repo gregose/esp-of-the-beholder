@@ -31,7 +31,7 @@
 
 #include "esp-graphics.h"
 #include "memory_diagnostics.h"
-#include "board_sunton.h"
+#include "board_display.h"
 #include "panel_map.h"
 
 #include "esp_check.h"
@@ -44,15 +44,12 @@
 
 #define TAG "EspGraphics"
 
-#define PANEL_W  800
-#define PANEL_H  480
-
 static inline uint16_t rgb_to_565(int r, int g, int b) {
 	return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
 }
 
-static esp_err_t presentPanelBuffer(const uint16_t *pixels) {
-	esp_err_t err = sunton_screen_present(pixels);
+static esp_err_t present(const scanout_source_t *src, const display_rect_t *damage, size_t count) {
+	esp_err_t err = board_display_present(src, damage, count);
 	if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
 		ESP_LOGE(TAG, "screen presentation failed: %s", esp_err_to_name(err));
 	}
@@ -73,7 +70,10 @@ void EspGraphicsManager::showOverlay(bool inGUI) {
 }
 
 void EspGraphicsManager::setFeatureState(OSystem::Feature f, bool enable) {
-	if (f == OSystem::kFeatureCursorPalette) _cursorPalEnabled = enable;
+	if (f == OSystem::kFeatureCursorPalette) {
+		_cursorPalEnabled = enable;
+		_cursorPalDirty = true;
+	}
 }
 
 bool EspGraphicsManager::getFeatureState(OSystem::Feature f) const {
@@ -85,12 +85,9 @@ void EspGraphicsManager::init() {
 	_panelLock = xSemaphoreCreateMutex();
 	assert(_panelLock);
 
+	board_display_size(&_panelW, &_panelH);
 	_overlay.create(_panelW, _panelH, getOverlayFormat());
-	if (sunton_screen_begin_render(&_panelfb) == ESP_OK) {
-		memset(_panelfb, 0, (size_t)_panelW * _panelH * sizeof(uint16_t));
-		presentPanelBuffer(_panelfb);
-		_panelfb = nullptr;
-	}
+	present(nullptr, nullptr, 0);
 
 	// Default mapping until initSize() is called.
 	_dstX = 0;
@@ -109,19 +106,14 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	_surf.free();
 	_surf.create(width, height, _format);
 
-	// Preserve aspect ratio; center on the panel.
-	const panel_rect_t dst = panel_fit_rect(_panelW, _panelH, width, height);
+	// The board decides placement; keep it only to map touch points.
+	const panel_rect_t dst = board_display_placement(width, height);
 	_dstX = dst.x;
 	_dstY = dst.y;
 	_dstW = dst.w;
 	_dstH = dst.h;
 
-	// Blank one safe back buffer; the other is released by the frame-complete callback.
-	if (sunton_screen_begin_render(&_panelfb) == ESP_OK) {
-		memset(_panelfb, 0, (size_t)_panelW * _panelH * sizeof(uint16_t));
-		presentPanelBuffer(_panelfb);
-		_panelfb = nullptr;
-	}
+	present(nullptr, nullptr, 0);
 
 	_dirty = Common::Rect(0, 0, width, height);
 	_palDirty = true;
@@ -161,6 +153,7 @@ void EspGraphicsManager::setPalette(const byte *colors, uint start, uint num) {
 		_pal[(start + i) * 3 + 2] = colors[i * 3 + 2];
 	}
 	_palDirty = true;
+	_cursorPalDirty = true;
 	_dirty = Common::Rect(0, 0, _surf.w, _surf.h);
 }
 
@@ -227,68 +220,29 @@ void EspGraphicsManager::setCursorPalette(const byte *colors, uint start, uint n
 		_cursorPal[(start + i) * 3 + 2] = colors[i * 3 + 2];
 	}
 	_cursorPalEnabled = true;
+	_cursorPalDirty = true;
 }
 
-void EspGraphicsManager::drawCursorInto(uint16_t *fb, int fb_w, int fb_h,
-                                        int originX, int originY, int scaleW, int scaleH) {
+void EspGraphicsManager::fillCursor(scanout_source_t &src) {
 	if (!_cursorVisible || !_cursorData || _cursorW == 0 || _cursorH == 0) return;
-
-	// Use the cursor palette when the engine set and enabled one; otherwise
-	// the cursor shares the current game palette.
-	const byte *pal = _cursorPalEnabled ? _cursorPal : _pal;
-
-	// Choose the source coordinate space we're scaling from. When the
-	// overlay is up the cursor coords are in panel/overlay pixels (1:1
-	// with the destination, so no scaling). When a game is running,
-	// they're in game pixels and we scale into the dst rect.
-	int srcW, srcH;
-	if (_overlayVisible) {
-		srcW = _panelW;
-		srcH = _panelH;
-	} else {
-		srcW = (int)_width;
-		srcH = (int)_height;
-	}
-	if (srcW <= 0 || srcH <= 0) return;
-
-	int gx = _cursorX - _cursorHotX;
-	int gy = _cursorY - _cursorHotY;
-	for (uint cy = 0; cy < _cursorH; cy++) {
-		int srcY = gy + cy;
-		if (srcY < 0 || srcY >= srcH) continue;
-		int panelYStart = originY + (srcY * scaleH) / srcH;
-		int panelYEnd   = originY + ((srcY + 1) * scaleH) / srcH;
-		if (panelYEnd <= panelYStart) panelYEnd = panelYStart + 1;
-		for (uint cx = 0; cx < _cursorW; cx++) {
-			int srcX = gx + cx;
-			if (srcX < 0 || srcX >= srcW) continue;
-			byte idx = _cursorData[cy * _cursorW + cx];
-			if (idx == _cursorKey) continue;
-			const uint16_t col = rgb_to_565(pal[idx * 3], pal[idx * 3 + 1], pal[idx * 3 + 2]);
-			int panelXStart = originX + (srcX * scaleW) / srcW;
-			int panelXEnd   = originX + ((srcX + 1) * scaleW) / srcW;
-			if (panelXEnd <= panelXStart) panelXEnd = panelXStart + 1;
-			for (int py = panelYStart; py < panelYEnd && py < fb_h; py++) {
-				if (py < 0) continue;
-				uint16_t *row = &fb[py * fb_w];
-				for (int px = panelXStart; px < panelXEnd && px < fb_w; px++) {
-					if (px < 0) continue;
-					row[px] = col;
-				}
-			}
+	if (_cursorPalDirty) {
+		// Use the cursor palette when the engine set and enabled one; otherwise
+		// the cursor shares the current game palette.
+		const byte *pal = _cursorPalEnabled ? _cursorPal : _pal;
+		for (int i = 0; i < 256; i++) {
+			_cursorPal16[i] = rgb_to_565(pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2]);
 		}
+		_cursorPalDirty = false;
 	}
-}
-
-esp_err_t EspGraphicsManager::flushToPanel(const Common::Rect &r) {
-	if (r.isEmpty()) {
-		sunton_screen_cancel_render();
-		_panelfb = nullptr;
-		return ESP_OK;
-	}
-	esp_err_t err = presentPanelBuffer(_panelfb);
-	_panelfb = nullptr;
-	return err;
+	// Cursor coordinates are in overlay pixels while the overlay is up and in
+	// game pixels otherwise: the same space as the presented source.
+	src.cursor = _cursorData;
+	src.cursor_x = _cursorX - _cursorHotX;
+	src.cursor_y = _cursorY - _cursorHotY;
+	src.cursor_w = (int)_cursorW;
+	src.cursor_h = (int)_cursorH;
+	src.cursor_key = _cursorKey;
+	src.cursor_palette = _cursorPal16;
 }
 
 void EspGraphicsManager::updateScreen() {
@@ -299,17 +253,18 @@ void EspGraphicsManager::updateScreen() {
 
 	xSemaphoreTake(_panelLock, portMAX_DELAY);
 
+	scanout_source_t src = {};
+	display_rect_t damage = {0, 0, 0, 0};
 	if (_overlayVisible) {
-		if (sunton_screen_begin_render(&_panelfb) != ESP_OK) {
-			xSemaphoreGive(_panelLock);
-			return;
-		}
-		// Overlay is authoritative: copy the whole overlay surface into the
-		// panel FB 1:1 (overlay is sized to the panel).
-		memcpy(_panelfb, _overlay.getPixels(), (size_t)_panelW * _panelH * sizeof(uint16_t));
-		drawCursorInto(_panelfb, _panelW, _panelH, 0, 0, _panelW, _panelH);
-		presentPanelBuffer(_panelfb);
-		_panelfb = nullptr;
+		// Overlay is authoritative and sized to the panel.
+		src.format = SCANOUT_RGB565;
+		src.pixels = (const uint8_t *)_overlay.getPixels();
+		src.pitch = _overlay.pitch;
+		src.width = _overlay.w;
+		src.height = _overlay.h;
+		damage = {0, 0, _overlay.w, _overlay.h};
+		fillCursor(src);
+		present(&src, &damage, 1);
 		xSemaphoreGive(_panelLock);
 		return;
 	}
@@ -331,96 +286,22 @@ void EspGraphicsManager::updateScreen() {
 		return;
 	}
 
-	// Framebuffers alternate, so the back buffer may contain an older frame.
-	// Rebuild the complete game image before each swap.
-	Common::Rect dirty(0, 0, _width, _height);
-
-	// Clamp dirty to game bounds.
-	if (dirty.left < 0) dirty.left = 0;
-	if (dirty.top < 0) dirty.top = 0;
-	if (dirty.right > (int)_width) dirty.right = _width;
-	if (dirty.bottom > (int)_height) dirty.bottom = _height;
-
-	if (sunton_screen_begin_render(&_panelfb) != ESP_OK) {
-		_dirty = Common::Rect(0, 0, _width, _height);
-		xSemaphoreGive(_panelLock);
-		return;
-	}
-
-	// Clear letterbox bands, which may contain an overlay or an older mapping.
-	const size_t rowBytes = (size_t)_panelW * sizeof(uint16_t);
-	if (_dstY > 0) {
-		memset(_panelfb, 0, (size_t)_dstY * rowBytes);
-	}
-	if (_dstY + _dstH < _panelH) {
-		memset(&_panelfb[(_dstY + _dstH) * _panelW], 0,
-		       (size_t)(_panelH - _dstY - _dstH) * rowBytes);
-	}
-	if (_dstX > 0 || _dstX + _dstW < _panelW) {
-		for (int y = _dstY; y < _dstY + _dstH; ++y) {
-			if (_dstX > 0) {
-				memset(&_panelfb[y * _panelW], 0, (size_t)_dstX * sizeof(uint16_t));
-			}
-			if (_dstX + _dstW < _panelW) {
-				memset(&_panelfb[y * _panelW + _dstX + _dstW], 0,
-				       (size_t)(_panelW - _dstX - _dstW) * sizeof(uint16_t));
-			}
-		}
-	}
-
-	// Nearest-neighbour blit the dirty region into the panel framebuffer.
 	if (_format.bytesPerPixel == 1) {
-		const uint8_t *srcBase = (const uint8_t *)_surf.getPixels();
-		int srcPitch = _surf.pitch;
-		for (int sy = dirty.top; sy < dirty.bottom; sy++) {
-			int py0 = _dstY + (sy * _dstH) / (int)_height;
-			int py1 = _dstY + ((sy + 1) * _dstH) / (int)_height;
-			if (py1 <= py0) py1 = py0 + 1;
-			if (py0 < 0) py0 = 0;
-			if (py1 > _panelH) py1 = _panelH;
-			const uint8_t *srcRow = srcBase + sy * srcPitch;
-			for (int sx = dirty.left; sx < dirty.right; sx++) {
-				uint16_t col = _pal16[srcRow[sx]];
-				int px0 = _dstX + (sx * _dstW) / (int)_width;
-				int px1 = _dstX + ((sx + 1) * _dstW) / (int)_width;
-				if (px1 <= px0) px1 = px0 + 1;
-				if (px0 < 0) px0 = 0;
-				if (px1 > _panelW) px1 = _panelW;
-				for (int py = py0; py < py1; py++) {
-					uint16_t *dst = &_panelfb[py * _panelW + px0];
-					for (int px = px0; px < px1; px++) *dst++ = col;
-				}
-			}
-		}
+		src.format = SCANOUT_CLUT8;
+		src.palette = _pal16;
 	} else if (_format.bytesPerPixel == 2) {
-		const uint16_t *srcBase = (const uint16_t *)_surf.getPixels();
-		int srcPitchPx = _surf.pitch / 2;
-		for (int sy = dirty.top; sy < dirty.bottom; sy++) {
-			int py0 = _dstY + (sy * _dstH) / (int)_height;
-			int py1 = _dstY + ((sy + 1) * _dstH) / (int)_height;
-			if (py1 <= py0) py1 = py0 + 1;
-			if (py0 < 0) py0 = 0;
-			if (py1 > _panelH) py1 = _panelH;
-			const uint16_t *srcRow = srcBase + sy * srcPitchPx;
-			for (int sx = dirty.left; sx < dirty.right; sx++) {
-				uint16_t col = srcRow[sx];
-				int px0 = _dstX + (sx * _dstW) / (int)_width;
-				int px1 = _dstX + ((sx + 1) * _dstW) / (int)_width;
-				if (px1 <= px0) px1 = px0 + 1;
-				if (px0 < 0) px0 = 0;
-				if (px1 > _panelW) px1 = _panelW;
-				for (int py = py0; py < py1; py++) {
-					uint16_t *dst = &_panelfb[py * _panelW + px0];
-					for (int px = px0; px < px1; px++) *dst++ = col;
-				}
-			}
-		}
+		src.format = SCANOUT_RGB565;
 	}
+	src.pixels = (const uint8_t *)_surf.getPixels();
+	src.pitch = _surf.pitch;
+	src.width = (int)_width;
+	src.height = (int)_height;
+	if (!_dirty.isEmpty()) {
+		damage = {_dirty.left, _dirty.top, _dirty.width(), _dirty.height()};
+	}
+	fillCursor(src);
 
-	// Software cursor overlay on top of the dirty region.
-	drawCursorInto(_panelfb, _panelW, _panelH, _dstX, _dstY, _dstW, _dstH);
-
-	esp_err_t presentErr = flushToPanel(dirty);
+	esp_err_t presentErr = present(&src, &damage, damage.w > 0 ? 1 : 0);
 	_dirty = presentErr == ESP_OK ? Common::Rect() : Common::Rect(0, 0, _width, _height);
 
 	int64_t dt = esp_timer_get_time() - now;
