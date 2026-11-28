@@ -220,7 +220,7 @@ Plan:
 
 ### Hide and reopen check (#59)
 
-Pending Greg's short play check on the #59 candidate (see the issue for its hashes). No hardware was used for #59.
+Pending Greg's short play check. No hardware was used for #59. Candidate (2026-11-28, pinned SBX, `BOARD=sunton BUILD_PROFILE=performance`, `CONFIG_LCD_RGB_RESTART_IN_VSYNC` unset): source `307ff1a34d2d025886ce0968068087aa84cd7fb8`, `scummvm.dirty: false`, ScummVM `source_tree_sha256` `a8d8ca87a1d746c28cd50f1c3467b4046f7f3bfc6639f5c52f173f63b38a4e25`; app SHA-256 `a037e894f22efb3b1590f2e9ae3d3c8b95d181202a4cddd483446a1e723e7f62` (4,033,504 bytes), merged image SHA-256 `1c8543c8d7339f33da2e9a8ed85e530cdf5db2342270e3de9acc769486eef80c`. All 439 CxxTest and 117 Python host tests passed; the kyra engine compiled on the host without warnings. Preserved locally under `captures/keyboard-hide-59-307ff1a34d2/`. Flash app-only to keep saves.
 
 1. EOB1, after the level-1 ladder: the manual check appears with no keyboard; the symbol and the full instruction text are readable. Tap the answer field: the keyboard opens with an empty echo field and types nothing.
 2. Type part of the answer, HIDE: the dialog returns with the draft in its field. Tap outside the field: nothing happens. Reopen with the field and with KEYBOARD: draft, caret and page intact. Finish and DONE: a correct word continues the game. A wrong word shows a new clue, collapsed again.
