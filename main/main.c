@@ -6,7 +6,7 @@
 #include "esp_psram.h"
 #include "sdkconfig.h"
 
-#include "board_sunton.h"
+#include "board.h"
 #include "device_input.h"
 
 #ifndef PROJECT_SOURCE_REV
@@ -18,14 +18,14 @@ extern esp_err_t scummvm_backend_start(void);
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "M3 Sunton ScummVM/Kyra firmware");
+    ESP_LOGI(TAG, "M3 " BOARD_NAME " ScummVM/Kyra firmware");
     ESP_LOGI(TAG, "source=%s idf=%s target=%s",
              PROJECT_SOURCE_REV, esp_get_idf_version(), CONFIG_IDF_TARGET);
     ESP_LOGI(TAG, "psram detected=%u bytes; free internal=%u psram=%u",
              (unsigned)(esp_psram_is_initialized() ? esp_psram_get_size() : 0),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    esp_err_t err = sunton_display_init();
+    esp_err_t err = board_display_init();
     ESP_LOGI(TAG, "display initialization: %s", esp_err_to_name(err));
     if (err != ESP_OK) {
         return;
@@ -33,9 +33,9 @@ void app_main(void)
     if (!device_start()) {
         ESP_LOGE(TAG, "serial/input endpoint unavailable; game may still start");
     }
-    err = sunton_touch_init();
+    err = board_touch_init();
     ESP_LOGI(TAG, "touch initialization: %s", esp_err_to_name(err));
-    err = sunton_sd_mount_readonly();
+    err = board_sd_mount_readonly();
     ESP_LOGI(TAG, "read-only SD mount: %s", esp_err_to_name(err));
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "ScummVM not started because the read-only game-data mount failed");

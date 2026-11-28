@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "board_sunton.h"
+#include "board.h"
 
 #include "device_input.h"
 #include "driver/gpio.h"
@@ -85,7 +85,7 @@ static void touch_task(void *arg)
     }
 }
 
-esp_err_t sunton_touch_init(void)
+esp_err_t board_touch_init(void)
 {
     gpio_config_t reset = {.pin_bit_mask = 1ULL << 38, .mode = GPIO_MODE_OUTPUT};
     esp_err_t err = gpio_config(&reset);

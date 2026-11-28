@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.16)
 
+set(BOARD "sunton" CACHE STRING "Firmware board (currently only sunton)")
+
 if(DEFINED ENV{PROJECT_SOURCE_REV})
     set(PROJECT_SOURCE_REV "$ENV{PROJECT_SOURCE_REV}")
 endif()
@@ -13,6 +15,7 @@ endif()
 list(APPEND EXTRA_COMPONENT_DIRS "${SCUMMVM_DIR}/backends/platform/esp32/components")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(BOARD "${BOARD}")
 project(esp_of_the_beholder)
 
 set(SCUMMVM_DATA_DIR "${CMAKE_BINARY_DIR}/scummvm-data")

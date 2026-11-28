@@ -34,6 +34,14 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
   Both profiles use a fresh `build/sdkconfig` and align ScummVM's external
   compiler flags. See `docs/build.md` for selection, output preservation,
   size/headroom reporting and unverified hardware behavior.
+- `BOARD=sunton` is the default and only implemented board: ESP32-8048S050,
+  ESP32-S3, existing `sdkconfig.defaults` and Sunton artifact names. Pass
+  `BOARD` into SBX explicitly when selecting it; unknown boards fail before
+  output cleanup. Keep board initialization and screenshots behind
+  `main/board.h`, and presentation/geometry behind `main/board_display.h`.
+  A future P4 addition must supply its own target, defaults and drivers,
+  preserve default Sunton coverage, and review the remaining tool/protocol
+  limits in `docs/build.md`; do not enable a placeholder P4 selection.
 
 ## Changing vendored ScummVM
 

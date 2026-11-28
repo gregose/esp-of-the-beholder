@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "board_sunton.h"
+#include "board.h"
 
 #include "diskio_impl.h"
 #include "driver/sdspi_host.h"
@@ -49,7 +49,7 @@ static DRESULT readonly_ioctl(BYTE drive, BYTE command, void *data)
     }
 }
 
-esp_err_t sunton_sd_mount_readonly(void)
+esp_err_t board_sd_mount_readonly(void)
 {
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     spi_bus_config_t bus = {
