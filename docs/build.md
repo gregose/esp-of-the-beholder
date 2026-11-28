@@ -318,9 +318,16 @@ the save (supporting evidence only; no pre-fix counter baseline was taken).
 app, the picture stayed steady and Greg observed no flash while saving. This
 is a bounded physical observation, not a sustained stability test; screenshots
 cannot show panel flashes.
+**Reset reload (serial-driven):** after an RTS hard reset of the same `e99e566`
+app, the boot mounted SD and LittleFS with `kyra.dat checksum PASS`. Using
+`Load Game in Progress`, the post-flicker slot 001 save (`P4 TESTW`; the
+flicker-check overwrite renamed it) loaded into the dungeon with the full party
+(`captures/p4-reboot/`, `captures/reboot-1..4.png`), and `FIRST SAVE` was
+untouched. This was a reset, not a USB power removal.
 
 **Not yet verified:** combat (no monster was reached in the starting
-corridor), save persistence across a power cycle, sustained physical
+corridor), save persistence across a full power removal, the roughly 110 ms
+debug-profile full-frame fades, sustained physical
 stability, performance-profile timing and any PPA speed-up. Audio (ES8311),
 camera, Wi-Fi/C6, microphone and PPA acceleration are out of scope for this
 initial port.
