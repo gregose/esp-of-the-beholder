@@ -157,3 +157,9 @@ Each group is a separate `scummvm:` commit.
 - `third_party/scummvm/test/common/touch_keyboard.h` (#59): host tests for
   hide/reopen, absorbed taps, one press per action, per-context initial
   state and collapsed CANCEL/keys.
+- `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`
+  (#18): derive the external configure `--host` alias from the IDF-selected
+  C compiler (architecture flags already arrive via `CMAKE_C_FLAGS`) (`xtensa-esp32s3-elf` for Sunton,
+  `riscv32-esp-elf` for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5) instead of
+  hardcoding `xtensa-esp32s3-elf`, so the ScummVM library is built for the
+  selected chip.
