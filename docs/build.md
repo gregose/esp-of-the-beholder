@@ -518,7 +518,7 @@ never lands on the prompt. With `--debugflags=Touch` the serial log shows
 `eob-touch: confirm tap x=N y=M` for each click. Saving over a slot writes
 LittleFS `/scummvm-data`; use a throwaway slot.
 
-### Save/load slot page buttons check
+### Save/load slot page buttons check (#53)
 
 **Status: not yet run on hardware.** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
 
@@ -527,6 +527,8 @@ LittleFS `/scummvm-data`; use a throwaway slot.
 3. After paging, tap a row: it must save to or load that slot (the counter shows its number). Tap Cancel: the dialog closes.
 
 With `--debugflags=Touch`, each press logs `eob-touch: saveslot page …` lines (press, repeat, stop) with the list offset. If a button does not respond, check that touch mode is on and that the press landed below the last row and left of Cancel.
+
+Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7ab106e2be1fc93` (clean vendor tree) built with `BUILD_PROFILE=performance bash tools/build.sh`, `CONFIG_LCD_RGB_RESTART_IN_VSYNC` unset: app SHA-256 `7471a84f86fee53ea43a32fb55d7a0f9bf40d609d8ffecd3174b3997da79c9e8` (4,032,192 bytes), merged image SHA-256 `f605b19185a053cd6a221bf616bc1e725724e64abd811f6b7f3122f8c36cf7af` (15,794,176 bytes). All 109 host tests passed. Not flashed.
 
 ### Desktop SBX harness
 

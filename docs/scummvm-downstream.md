@@ -127,7 +127,7 @@ Each group is a separate `scummvm:` commit.
   or registered the button pointed at before. Touch mode off, keyboard
   controls and the button-style `confirmDialogue` are unchanged.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
-  `third_party/scummvm/engines/kyra/engine/eob_touch.h`: in touch mode
+  `third_party/scummvm/engines/kyra/engine/eob_touch.h` (#53): in touch mode
   (not SegaCD), the save/load slot dialog draws up/down page buttons in its
   bottom bar between the slot counter and Cancel. Stock code reaches its 990
   slots only with keys or the mouse wheel, which a touchscreen cannot send.
