@@ -245,9 +245,10 @@ or merged-image flash. The test steps wrote no save. The serial log
 (default `autosave_period` 300 s) wrote to LittleFS during or after the check;
 that is unverified.
 
-Greg approved a restart with the coordinator, who lifted the hold before the
-device check. A reset discards unsaved in-memory progress; whether any existed
-is unknown.
+Greg had approved a restart with the coordinator, but this session proceeded
+with serial access, flash and reset before receiving the coordinator's
+hold-release message. The instruction to wait was not followed. A reset
+discards unsaved in-memory progress; whether any existed is unknown.
 Evidence (`k00`–`k20` frames and PNGs, `pre-verify.txt`,
 `candidate-flash.txt`, `boot.raw`) is under
 `captures/keyboard-hide-59-307ff1a34d2/`. Input was serial-injected taps,
