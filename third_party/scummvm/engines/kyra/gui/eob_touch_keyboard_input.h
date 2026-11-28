@@ -37,6 +37,44 @@
 namespace Kyra {
 namespace EoBTouchKeyboard {
 
+// Callers that need special keyboard behaviour set GUI_EoB::_textInputContext
+// right before getTextInput() and reset it to kTextInputGeneric afterwards.
+enum TextInputContext {
+	kTextInputGeneric = 0,   // save names
+	kTextInputCharacterName,
+	kTextInputManualCheck
+};
+
+struct SessionOptions {
+	bool cancelEnabled;   // CANCEL sends Escape, as stock
+	bool startCollapsed;  // the prompt is shown read-first
+};
+
+inline SessionOptions sessionOptions(TextInputContext context) {
+	SessionOptions o;
+	// Character naming loops until the name is non-empty and keeps it on
+	// Escape, so a CANCEL key there would really mean "accept".
+	o.cancelEnabled = context != kTextInputCharacterName;
+	// Each manual-check attempt draws a new clue that the panel would cover.
+	o.startCollapsed = context == kTextInputManualCheck;
+	return o;
+}
+
+// Starts a keyboard session for a prompt. cancelKey is CANCEL's index on
+// every page, collapsedCancelKey its index on the collapsed page.
+inline void beginSession(Common::TouchKeyboard::Core &core, const Common::TouchKeyboard::LayoutDef *layout, uint32 nowMs,
+		TextInputContext context, uint16 cancelKey, uint16 collapsedCancelKey) {
+	using namespace Common::TouchKeyboard;
+	const SessionOptions o = sessionOptions(context);
+	core.begin(layout, nowMs);
+	if (!o.cancelEnabled) {
+		for (uint8 p = 0; p < layout->numPages; ++p)
+			core.setKeyEnabled(p, cancelKey, false);
+		core.setKeyEnabled(Core::kCollapsedPage, collapsedCancelKey, false);
+	}
+	core.setHidden(o.startCollapsed);
+}
+
 // Keys whose effect stock getTextInput applies through _keyPressed.keycode.
 inline bool isEditingKey(Common::KeyCode code) {
 	return code == Common::KEYCODE_BACKSPACE || code == Common::KEYCODE_LEFT || code == Common::KEYCODE_KP4
