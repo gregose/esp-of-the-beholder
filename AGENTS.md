@@ -26,7 +26,7 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
      test "${MCP_SENTINEL_TOKEN_NAME+x}" = x && test -z "$MCP_SENTINEL_TOKEN_NAME"'
   ```
 
-- Replace the example sandbox name with one unique to this worktree. Confirm the SBX mount is this worktree and IDF reports v6.1.1 before continuing. Source `$IDF_PATH/export.sh` inside every SBX execution. Remove only the sandbox you created with `sbx rm "$SBX"` when finished.
+- Replace the example sandbox name with one unique to this worktree. Confirm the SBX mount is this worktree and IDF reports v6.1.1 before continuing. Source `$IDF_PATH/export.sh` inside every SBX execution. When finished, confirm `$SBX` is the temporary sandbox this session created; remove only that sandbox with `sbx rm "$SBX"` (or `sbx rm --force "$SBX"` to skip confirmation). Never remove another session's sandbox.
 - Keep ESP-IDF at v6.1.1 using the pinned image digest and bundled compiler. Keep ScummVM at `v2026.4.0`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`; its full source is vendored at `third_party/scummvm`. Normal builds must not fetch upstream or regenerate/apply patches. Do not write custom string-replacement patchers.
 - Debug is the default build profile (`-Og`, assertions enabled). Only use
   `BUILD_PROFILE=performance bash tools/build.sh` when explicitly selecting

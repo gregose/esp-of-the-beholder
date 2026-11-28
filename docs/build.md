@@ -42,7 +42,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
    echo "Forwarding variables are empty."'
 ```
 
-Verify the single host-backed mount is this worktree, the three values are empty, and IDF is v6.1.1 before continuing. Source the image's `$IDF_PATH/export.sh` **inside every SBX execution**. SDK, dependencies, and caches remain in SBX. If downloads are blocked, inspect `sbx policy log "$SBX"`; ask before widening network policy. Do not use RFC2217 without separate approval. When finished, remove only the sandbox created for this worktree with `sbx rm "$SBX"`.
+Verify the single host-backed mount is this worktree, the three values are empty, and IDF is v6.1.1 before continuing. Source the image's `$IDF_PATH/export.sh` **inside every SBX execution**. SDK, dependencies, and caches remain in SBX. If downloads are blocked, inspect `sbx policy log "$SBX"`; ask before widening network policy. Do not use RFC2217 without separate approval. When finished, confirm `$SBX` is the temporary sandbox this session created; remove only that sandbox with `sbx rm "$SBX"` (or `sbx rm --force "$SBX"` to skip confirmation). Never remove another session's sandbox.
 
 ## 2. Build and test in SBX
 
