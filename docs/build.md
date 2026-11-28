@@ -289,8 +289,8 @@ the P4 ran well. Greg: "so far colors and quickness are much better than the
 sunton board". This is subjective acceptance of the debug-profile build, kept
 separate from the serial save/load check above; it is not an FPS measurement.
 
-**Flash-write panel flashes (fixed in `e99e566`, awaiting physical
-confirmation):** during that play test the whole panel flashed whenever
+**Flash-write panel flashes (fixed in `e99e566`, physical save check
+passed):** during that play test the whole panel flashed whenever
 LittleFS wrote flash (saves). Cause, verified in IDF 6.1.1
 `components/esp_lcd/dsi/esp_lcd_panel_dpi.c`: the DPI driver re-arms the
 frame DMA from the DW-GDMA end-of-frame ISR (`mipi_dsi_dma_trans_done_cb`).
@@ -313,8 +313,11 @@ no callback-registration error, and overwriting slot 001 `P4 TEST` (never
 `FIRST SAVE`) completed without errors. Frame-done callbacks ran at 54.98 Hz
 from boot through the save (1186 at 23.96 s, 10912 at 200.86 s) versus
 54.97 Hz in the boot window, with `timeouts=0`: the frame ISR kept pace through
-the save (supporting evidence only; no pre-fix counter baseline was taken). Screenshots cannot show panel flashes; Greg's physical check
-decides whether the visible flashing is gone.
+the save (supporting evidence only; no pre-fix counter baseline was taken).
+**Physical save check passed (Greg, 2026-11-28):** on the installed `e99e566`
+app, the picture stayed steady and Greg observed no flash while saving. This
+is a bounded physical observation, not a sustained stability test; screenshots
+cannot show panel flashes.
 
 **Not yet verified:** combat (no monster was reached in the starting
 corridor), save persistence across a power cycle, sustained physical
