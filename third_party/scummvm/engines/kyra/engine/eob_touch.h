@@ -114,6 +114,62 @@ inline int memorizeTapRow(int entry, int numEntries) {
 	return (entry >= 0 && entry < numEntries) ? entry : -1;
 }
 
+// The save/load slot dialog scrolls its 990 slots only with keys or the mouse
+// wheel. In touch mode it gets page-up/page-down buttons in the bottom bar,
+// between the highlighted-slot counter and Cancel. All values are relative to
+// the dialog origin; row values are the hit-test rows of getHighlightSlot.
+struct SaveSlotLayout {
+	int rowTop, rowPitch, rowH, numRows;
+	int counterRight;          // last column used by the "000/989" counter
+	int cancelX, cancelY, cancelH;
+	int height;
+};
+
+enum {
+	kSaveSlotPageUp = -1,
+	kSaveSlotPageDown = 1,
+	kSaveSlotPageButtonW = 28
+};
+
+// Invisible touch area for a page button: the full bottom-bar gap below the
+// last row, right of the counter and left of Cancel, split in two halves.
+inline bool saveSlotPageArea(const SaveSlotLayout &l, int dir, Area &area) {
+	int left = l.counterRight + 2;
+	int right = l.cancelX - 1;
+	int top = l.rowTop + (l.numRows - 1) * l.rowPitch + l.rowH + 1;
+	int bottom = l.height - 1;
+	if ((dir != kSaveSlotPageUp && dir != kSaveSlotPageDown) || right - left + 1 < 2 * kSaveSlotPageButtonW || bottom < top)
+		return false;
+	int mid = (left + right) / 2;
+	area.x = dir == kSaveSlotPageUp ? left : mid + 1;
+	area.y = top;
+	area.w = (dir == kSaveSlotPageUp ? mid : right) - area.x;
+	area.h = bottom - top;
+	return true;
+}
+
+// The drawn button: centred in its touch area, on Cancel's row and height.
+inline bool saveSlotPageButton(const SaveSlotLayout &l, int dir, Area &button) {
+	Area area;
+	if (!saveSlotPageArea(l, dir, area))
+		return false;
+	button.x = area.x + (area.w + 1 - kSaveSlotPageButtonW) / 2;
+	button.y = l.cancelY;
+	button.w = kSaveSlotPageButtonW;
+	button.h = l.cancelH;
+	return true;
+}
+
+// Page direction for a point relative to the dialog origin, or 0.
+inline int saveSlotPageAt(const SaveSlotLayout &l, int x, int y) {
+	Area area;
+	if (saveSlotPageArea(l, kSaveSlotPageUp, area) && areaContains(area, x, y))
+		return kSaveSlotPageUp;
+	if (saveSlotPageArea(l, kSaveSlotPageDown, area) && areaContains(area, x, y))
+		return kSaveSlotPageDown;
+	return 0;
+}
+
 // Millisecond clock comparison that survives the 32-bit counter wrapping.
 inline bool timeReached(unsigned int now, unsigned int due) {
 	return (int)(now - due) >= 0;

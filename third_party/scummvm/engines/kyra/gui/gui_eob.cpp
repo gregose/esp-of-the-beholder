@@ -3721,11 +3721,50 @@ int GUI_EoB::selectSaveSlotDialog(int x, int y, int id) {
 	int newHighlight = 0;
 	int slot = -1;
 
+	// non-original: in touch mode, page buttons feed the stock PageUp/PageDown input.
+	const bool touchPaging = _vm->_configTouchControls && _vm->gameFlags().platform != Common::kPlatformSegaCD;
+	EoBTouch::SaveSlotLayout touchLayout = touchPaging ? saveSlotTouchLayout() : EoBTouch::SaveSlotLayout();
+	int touchHeldPage = 0;
+	int touchPageRepeats = 0;
+	uint32 touchNextPage = 0;
+	if (touchPaging) {
+		drawSaveSlotPageButton(touchLayout, EoBTouch::kSaveSlotPageUp, false);
+		drawSaveSlotPageButton(touchLayout, EoBTouch::kSaveSlotPageDown, false);
+		_screen->updateScreen();
+	}
+
 	for (bool runLoop = true; runLoop && !_vm->shouldQuit();) {
 		uint32 frameEnd = _vm->_system->getMillis() + 8;
 		int inputFlag = _vm->checkInput(0, false, 0) & 0x8FF;
 		_vm->removeInputTop();
 		bool clickedButton = false;
+
+		if (touchPaging) {
+			Common::Point p = _vm->getMousePos();
+			int under = EoBTouch::saveSlotPageAt(touchLayout, p.x - _saveSlotX, p.y - _saveSlotY);
+			int page = (inputFlag == 199) ? under : 0;
+			// A held button stops on release, on leaving its area or on any new press.
+			if (touchHeldPage && (inputFlag == 199 || under != touchHeldPage || !(_vm->_eventMan->getButtonState() & Common::EventManager::LBUTTON))) {
+				debugC(kDebugLevelTouch, "eob-touch: saveslot page %s stop n=%d offset=%d", touchHeldPage < 0 ? "up" : "down", touchPageRepeats, _savegameOffset);
+				drawSaveSlotPageButton(touchLayout, touchHeldPage, false);
+				_screen->updateScreen();
+				touchHeldPage = 0;
+			}
+			if (page) {
+				touchHeldPage = page;
+				touchPageRepeats = 0;
+				touchNextPage = _vm->_system->getMillis() + _vm->_configTouchRepeatDelayMs;
+				drawSaveSlotPageButton(touchLayout, page, true);
+				_screen->updateScreen();
+				debugC(kDebugLevelTouch, "eob-touch: saveslot page %s press offset=%d", page < 0 ? "up" : "down", _savegameOffset);
+			} else if (touchHeldPage && EoBTouch::timeReached(_vm->_system->getMillis(), touchNextPage)) {
+				page = touchHeldPage;
+				touchNextPage = _vm->_system->getMillis() + _vm->_configTouchRepeatStepMs;
+				debugC(kDebugLevelTouch, "eob-touch: saveslot page %s repeat n=%d offset=%d", page < 0 ? "up" : "down", ++touchPageRepeats, _savegameOffset);
+			}
+			if (page)
+				inputFlag = _vm->_keyMap[page < 0 ? Common::KEYCODE_PAGEUP : Common::KEYCODE_PAGEDOWN];
+		}
 
 		if (inputFlag == _vm->_keyMap[Common::KEYCODE_SPACE] || inputFlag == _vm->_keyMap[Common::KEYCODE_RETURN]) {
 			runLoop = (_vm->gameFlags().platform == Common::kPlatformSegaCD && _saveSlotIdTemp[newHighlight] == -1 && newHighlight < _numSlotsVisible && id == 1);
@@ -3825,6 +3864,40 @@ int GUI_EoB::selectSaveSlotDialog(int x, int y, int id) {
 	}
 
 	return newHighlight;
+}
+
+// non-original: geometry for the touch page buttons, matching getHighlightSlot
+// and drawSaveSlotButton. The counter is printed at x + 5 in FID_6_FNT.
+EoBTouch::SaveSlotLayout GUI_EoB::saveSlotTouchLayout() {
+	const bool zh = _vm->_flags.lang == Common::Language::ZH_TWN;
+	Screen::FontId of = _screen->setFont(Screen::FID_6_FNT);
+	int counterW = _screen->getTextWidth("000/989");
+	_screen->setFont(of);
+	EoBTouch::SaveSlotLayout l = { 20, 17, 14, _numSlotsVisible, 5 + counterW - 1, 118, zh ? 125 : 126, zh ? 18 : 14, 144 };
+	return l;
+}
+
+// non-original: a page button in the stock button frame, with a shaded triangle.
+void GUI_EoB::drawSaveSlotPageButton(const EoBTouch::SaveSlotLayout &layout, int dir, bool pressed) {
+	EoBTouch::Area b;
+	if (!EoBTouch::saveSlotPageButton(layout, dir, b))
+		return;
+	int x = _saveSlotX + b.x;
+	int y = _saveSlotY + b.y;
+	drawMenuButtonBox(x, y, b.w, b.h, pressed, false);
+
+	const uint8 light = (_vm->_configRenderMode == Common::kRenderCGA) ? 1 : _vm->guiSettings()->colors.guiColorWhite;
+	const uint8 shadow = _vm->guiSettings()->colors.guiColorBlack;
+	const int rows = 4;
+	int cx = x + b.w / 2;
+	int top = y + (b.h - rows) / 2;
+	for (int pass = 0; pass < 2; ++pass) {
+		int o = pass ? 0 : 1;
+		for (int i = 0; i < rows; ++i) {
+			int half = (dir < 0) ? i : rows - 1 - i;
+			_screen->fillRect(cx - half + o, top + i + o, cx + half + o, top + i + o, pass ? light : shadow);
+		}
+	}
 }
 
 void GUI_EoB::drawSaveSlotDialog(int x, int y, int id) {
