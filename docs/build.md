@@ -116,6 +116,42 @@ the candidate needs Greg's later play testing before adoption. This change
 requires no serial access, flash, soak test or strict gameplay scenario.
 Hardware speed, runtime memory and stability are unverified.
 
+Off-device evidence (2026-11-28, revision `de8f897b596`, pinned SBX/IDF
+v6.1.1): clean performance followed by clean debug builds both succeeded.
+The final build returned to debug. All six focused `test_build_tools.py`
+tests passed, including default/explicit profile selection with a stale root
+config and invalid-profile output preservation. Resolved configs, all 18
+project/ScummVM IDF compile commands, external ScummVM C++ flags, C make
+flags and compiler response files confirmed `-Og` without `NDEBUG` versus
+`-O2 -DNDEBUG`. Both manifests reported clean vendor inputs, and the vendor
+tree remained unchanged.
+
+| Bytes | Debug (default) | Performance (opt-in) |
+| --- | ---: | ---: |
+| App binary | 3,848,320 | 4,025,040 |
+| App partition headroom (11 MiB partition) | 7,686,016 | 7,509,296 |
+| Merged image | 15,794,176 | 15,794,176 |
+| Static DRAM data (`.data` + `.bss`, in DIRAM) | 113,631 | 109,372 |
+| Instruction code in shared DIRAM | 60,383 | 50,091 |
+| Shared DIRAM total used / headroom | 174,014 / 167,746 | 159,463 / 182,297 |
+| Dedicated IRAM used / headroom | 16,384 / 0 | 16,384 / 0 |
+
+ESP32-S3 shares the 341,760-byte DIRAM pool between data and instructions;
+its remaining capacity must not be counted twice as separate DRAM and IRAM
+headroom. The dedicated 16 KiB IRAM region is occupied in both builds;
+additional instruction space is accounted for in DIRAM. Total static
+instruction usage (DIRAM code plus dedicated IRAM) is 76,767 versus 66,475
+bytes. Performance frees 14,551 bytes in the shared pool but grows the app
+by 176,720 bytes (about 4.6%). The merged length stays fixed because of the
+partition offsets and LittleFS image, not because app sizes are equal.
+
+Merged-image SHA-256:
+debug `26d345dcc3b4f10c352ed092aae96350442ec6b8dfcfe4e93e28609f2a0a3ec1`;
+performance `fea63c1bf59d44dfbbee83b7123ca61eb363cccfc8993314c71827fe9d47e4c3`.
+No device was accessed and neither candidate was flashed or play-tested.
+
+### Manifest and vendored source provenance
+
 The manifest hashes regular files and symlink targets, includes executable modes, and identifies vendor edits by path. Its project source digest excludes generated top-level `build/`, `dist/`, `captures/`, and local game-inspection data, but it does not exclude nested source directories named `build`. The ESP32 component configures and compiles ScummVM out of source under `build/scummvm-build/`; repeated builds must leave `third_party/scummvm` unchanged. Its ExternalProject does not rerun after vendor edits in an incremental `idf.py build`, so test vendor edits with `tools/build.sh`, which rebuilds from clean; pass the host-derived dirty paths so the manifest is accurate.
 
 ScummVM subtree build evidence (2026-11-24, pinned SBX, revision `01a00e2eceefa65f0da3a7dc5d38091bcbb07ff5`): the worktree build produced merged image SHA-256 `f1444cea23472dba11f6d7326d0a96b03503695db48d352ec42edd541ffaa906` (15,794,176 bytes; app `0x438830` bytes, 62% of the smallest app partition free) with `scummvm.dirty: false` and vendor `source_tree_sha256` `ff367cffcda2e05949d436acff4ea72b117193822ecb2251b0d5735458a388dd`. Afterwards `git status --ignored -- third_party/scummvm` was empty. A fresh `git clone --no-local` of the branch built in a separate SBX without any separate ScummVM checkout or upstream fetch and recorded the same clean vendor hash; the clone's `.git` was about 276 MiB, and `third_party/scummvm` was about 552 MiB. A temporary `#pragma message` added to `engines/kyra/engine/kyra_v1.cpp` appeared in the rebuild log; the manifest reported `dirty: true`, that path, and a different vendor hash, after which the edit was reverted. Builds with different source revisions or the deliberate vendor edit had different image hashes; byte reproducibility for repeated clean builds of identical sources was not established. This earlier image was not flashed; a later subtree app was checked on the device as described below.
