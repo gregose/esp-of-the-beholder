@@ -497,7 +497,17 @@ not verify other menus, physical touch latency or sustained panel stability.
 
 ### Save-overwrite Yes/No touch check (#52)
 
-**Pending human check.** Host evidence: `python -m unittest
+On 2026-11-28, Greg reported that the Yes/No prompt looked great on the
+combined #52/#53 play-check candidate, local source revision
+`7a55b71b999fcc0964d72def4cbbaf663045daad`, performance app SHA-256
+`3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`
+(4,032,256 bytes), flashed app-only with a verified digest. The candidate
+also contains the separate #53 save/load page-button change, so this is not a
+test of a #52-only image. The report does not itemize individual tap
+sequences or other prompts, and does not verify physical touch latency or
+sustained panel stability.
+
+Host evidence: `python -m unittest
 tests.test_eob_confirm_dialogue -v` in SBX runs the real `confirmDialogue2`
 with scripted taps and fails without the fix. To check on the device, flash a
 performance build app-only (see above; this preserves LittleFS saves), load
