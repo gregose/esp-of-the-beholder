@@ -485,6 +485,16 @@ Separately, 20-second title-menu captures on the pre-rebase images
 reports before the sub-tick delay fix and none after. This is a bounded
 comparison, not proof of sustained stability.
 
+### Memorize and pray touch check (#34)
+
+On 2026-11-28, Greg reported that physical taps worked in both the Memorize
+and Pray menus on the combined #34/#35 candidate, source revision
+`eb43b21128d3e84fa1aaba8d603019fb0ccfaad4`, app SHA-256
+`a393a80ec4fc52a767236b5a8e5b3b51041af82212c623328e7502b9449f2236`.
+The candidate includes the #34 branch commits and the separate #35 change;
+this is not a test of a #34-only firmware image. The brief play check does
+not verify other menus, physical touch latency or sustained panel stability.
+
 ### Desktop SBX harness
 
 **Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; it does not cover drawing or the backend event path.
