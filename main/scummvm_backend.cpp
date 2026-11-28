@@ -30,7 +30,10 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "board.h"
 #include "device_input.h"
+#include "esp-mixer.h"
+#include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
@@ -68,7 +71,15 @@ public:
 		_graphicsManager = graphics;
 		graphics->init();
 
-		_mixerManager = new NullMixerManager();
+#if CONFIG_BEHOLDER_AUDIO
+		const audio_sink_t *sink = board_audio_open();
+		if (sink)
+			_mixerManager = new EspMixerManager(sink);
+		else
+			ESP_LOGW(TAG, "board audio unavailable; using the silent mixer");
+#endif
+		if (!_mixerManager)
+			_mixerManager = new NullMixerManager();
 		_mixerManager->init();
 
 		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));

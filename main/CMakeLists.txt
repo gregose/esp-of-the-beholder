@@ -8,6 +8,9 @@ if(board STREQUAL "sunton")
     set(board_sources "board_sunton.c" "board_touch.c" "board_sd.c")
     set(board_requires esp_driver_sdspi esp_driver_spi)
     set(board_name "Sunton")
+    if(CONFIG_BEHOLDER_AUDIO)
+        message(FATAL_ERROR "CONFIG_BEHOLDER_AUDIO has no BOARD=sunton output")
+    endif()
 elseif(board STREQUAL "waveshare-esp32-p4-wifi6-touch-lcd-5")
     if(NOT board_target STREQUAL "esp32p4")
         message(FATAL_ERROR "BOARD=${board} requires the esp32p4 target")
@@ -15,8 +18,9 @@ elseif(board STREQUAL "waveshare-esp32-p4-wifi6-touch-lcd-5")
     set(board_sources
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5.c"
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_touch.c"
-        "board_waveshare_esp32_p4_wifi6_touch_lcd_5_sd.c")
-    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support)
+        "board_waveshare_esp32_p4_wifi6_touch_lcd_5_sd.c"
+        "board_waveshare_esp32_p4_wifi6_touch_lcd_5_audio.c")
+    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support esp_driver_i2s espressif__esp_codec_dev)
     set(board_name "Waveshare ESP32-P4-WIFI6-Touch-LCD-5")
 else()
     message(FATAL_ERROR "Unsupported BOARD='${board}'; use sunton or waveshare-esp32-p4-wifi6-touch-lcd-5")
@@ -33,6 +37,8 @@ idf_component_register(
         "display_present.c"
         "panel_rotate.c"
         "scummvm_backend.cpp"
+        "esp-mixer.cpp"
+        "audio_pcm.c"
         "esp-graphics.cpp"
         "esp-mutex.cpp"
         "posixesp-fs-factory.cpp"

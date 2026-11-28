@@ -1,0 +1,86 @@
+menu "ESP of the Beholder audio"
+
+    config BEHOLDER_AUDIO
+        bool "Board audio output"
+        default n
+        help
+            Run ScummVM's mixer and OPL/AdLib emulation on a dedicated task and
+            play the PCM through the board's audio output (board_audio_open()).
+            Only the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 implements it (ES8311
+            codec and NS4150B speaker amplifier); the build rejects it for other
+            boards. When disabled, or when the board output fails to open,
+            ScummVM uses the silent null mixer.
+
+    config BEHOLDER_AUDIO_SAMPLE_RATE
+        int "Mixer and I2S sample rate (Hz)"
+        default 44100
+        range 11025 48000
+        depends on BEHOLDER_AUDIO
+        help
+            OPL emulation runs at this rate, so CPU cost scales with it. The
+            ES8311 needs a rate in its 256fs coefficient table (11025, 22050,
+            44100, 48000, ...).
+
+    config BEHOLDER_AUDIO_BLOCK_FRAMES
+        int "Stereo frames per mix block"
+        default 512
+        range 128 1023
+        depends on BEHOLDER_AUDIO
+        help
+            One block is mixed per loop and is also the I2S DMA buffer frame
+            count. 512 frames at 44100 Hz is 11.6 ms. The maximum keeps a 16-bit
+            stereo DMA buffer within 4092 bytes.
+
+    config BEHOLDER_AUDIO_DMA_BLOCKS
+        int "I2S DMA blocks"
+        default 6
+        range 2 16
+        depends on BEHOLDER_AUDIO
+        help
+            Queued output, which rides out short mixer stalls such as flash
+            writes during saves at the cost of latency (6 x 11.6 ms = 70 ms).
+
+    config BEHOLDER_AUDIO_VOLUME_PERCENT
+        int "Software volume (percent of full scale)"
+        default 100
+        range 0 100
+        depends on BEHOLDER_AUDIO
+        help
+            Digital gain applied after ScummVM's own volume settings.
+
+    config BEHOLDER_AUDIO_CODEC_VOLUME_DB
+        int "Codec DAC volume (dB)"
+        default -12
+        range -60 0
+        depends on BEHOLDER_AUDIO
+        help
+            Output level set on the board codec through esp_codec_dev, which
+            compensates for the amplifier supply (0 dB is full scale at the
+            amplifier). Lower it if the speaker distorts.
+
+    config BEHOLDER_AUDIO_TEST_TONE_MS
+        int "Boot test tone length (ms, 0 disables)"
+        default 0
+        range 0 5000
+        depends on BEHOLDER_AUDIO
+        help
+            Plays a 440 Hz triangle at a quarter of full scale before ScummVM
+            audio, to check the speaker path independently of the game.
+
+    config BEHOLDER_AUDIO_TASK_CORE
+        int "Mixer task core"
+        default 0
+        range 0 1
+        depends on BEHOLDER_AUDIO
+        help
+            The ScummVM game task runs on core 1 at priority 4.
+
+    config BEHOLDER_AUDIO_TASK_PRIORITY
+        int "Mixer task priority"
+        default 6
+        range 5 20
+        depends on BEHOLDER_AUDIO
+        help
+            Keep it above the ScummVM game task (4).
+
+endmenu
