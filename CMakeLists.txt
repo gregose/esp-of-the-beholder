@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.16)
 
+set(BOARD "sunton" CACHE STRING "Firmware board (currently only sunton)")
+
 if(DEFINED ENV{PROJECT_SOURCE_REV})
     set(PROJECT_SOURCE_REV "$ENV{PROJECT_SOURCE_REV}")
 endif()

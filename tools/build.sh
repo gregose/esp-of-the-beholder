@@ -28,8 +28,20 @@ if [[ ! -f "$SCUMMVM_DIR/backends/platform/esp32/components/scummvm/CMakeLists.t
 fi
 export SCUMMVM_DIR
 
+board="${BOARD:-sunton}"
+case "$board" in
+    sunton)
+        target=esp32s3
+        sdkconfig_defaults="$root_dir/sdkconfig.defaults"
+        artifact="dist/esp-of-the-beholder-sunton"
+        ;;
+    *)
+        echo "BOARD must be sunton (the only implemented board), got: $board" >&2
+        exit 2
+        ;;
+esac
+
 build_profile="${BUILD_PROFILE:-debug}"
-sdkconfig_defaults="$root_dir/sdkconfig.defaults"
 case "$build_profile" in
     debug) ;;
     performance) sdkconfig_defaults+=";$root_dir/sdkconfig.performance" ;;
@@ -39,22 +51,23 @@ case "$build_profile" in
         ;;
 esac
 echo "Build profile: $build_profile"
+echo "Board: $board; target: $target"
 
 mkdir -p dist
-rm -f -- dist/esp-of-the-beholder-sunton.bin dist/esp-of-the-beholder-sunton.json
+rm -f -- "$artifact.bin" "$artifact.json"
 if [[ -d build ]]; then
     rm -rf -- build
 fi
 idf.py -B build -D "SDKCONFIG=$root_dir/build/sdkconfig" \
-    -D "SDKCONFIG_DEFAULTS=$sdkconfig_defaults" set-target esp32s3
+    -D "SDKCONFIG_DEFAULTS=$sdkconfig_defaults" -D "BOARD=$board" set-target "$target"
 idf.py -B build build
 
 python tools/merge_image.py \
     --build-dir build \
-    --output dist/esp-of-the-beholder-sunton.bin
+    --output "$artifact.bin"
 python tools/write_manifest.py \
     --build-dir build \
-    --image dist/esp-of-the-beholder-sunton.bin \
+    --image "$artifact.bin" \
     --source-revision "$PROJECT_SOURCE_REV" \
     --vendor-dirty-paths-json "$PROJECT_VENDOR_DIRTY_PATHS_JSON" \
-    --output dist/esp-of-the-beholder-sunton.json
+    --output "$artifact.json"

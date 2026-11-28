@@ -1,4 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+if(BOARD STREQUAL "sunton")
+    if(NOT CONFIG_IDF_TARGET_ESP32S3)
+        message(FATAL_ERROR "BOARD=sunton requires the esp32s3 target")
+    endif()
+    set(board_sources "board_sunton.c" "board_touch.c" "board_sd.c")
+    set(board_name "Sunton")
+else()
+    message(FATAL_ERROR "Unsupported BOARD='${BOARD}'; only sunton is implemented")
+endif()
+
 idf_component_register(
     SRCS
         "main.c"
@@ -14,9 +24,7 @@ idf_component_register(
         "posixesp-fs-factory.cpp"
         "protocol_frame.c"
         "protocol_endpoint.c"
-        "board_sunton.c"
-        "board_touch.c"
-        "board_sd.c"
+        ${board_sources}
         "device_input.c"
     INCLUDE_DIRS "."
     REQUIRES
@@ -44,6 +52,7 @@ endif()
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     PROJECT_SOURCE_REV="${PROJECT_SOURCE_REV}"
+    BOARD_NAME="${board_name}"
 )
 
 target_compile_options(${COMPONENT_LIB} PRIVATE

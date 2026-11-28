@@ -17,7 +17,7 @@ from tools.write_manifest import (
 
 
 class BuildToolTests(unittest.TestCase):
-    def run_profile_selection(self, root, profile=None):
+    def run_profile_selection(self, root, profile=None, board=None, complete=False):
         tools = root / "tools"
         tools.mkdir()
         shutil.copyfile(Path(__file__).resolve().parents[1] / "tools/build.sh",
@@ -31,15 +31,26 @@ class BuildToolTests(unittest.TestCase):
             'idf.py() {\n'
             '  if [[ "$1" == --version ]]; then echo "ESP-IDF v6.1.1"; return; fi\n'
             '  printf "%s\\n" "$@" > idf-args.txt\n'
-            '  return 17\n'
+            f'  return {0 if complete else 17}\n'
             '}\n',
             encoding="utf-8",
         )
         env = dict(os.environ, IDF_PATH=str(idf), PROJECT_SOURCE_REV="a" * 40,
                    PROJECT_VENDOR_DIRTY_PATHS_JSON="[]")
         env.pop("BUILD_PROFILE", None)
+        env.pop("BOARD", None)
         if profile is not None:
             env["BUILD_PROFILE"] = profile
+        if board is not None:
+            env["BOARD"] = board
+        if complete:
+            for helper in ("merge_image", "write_manifest"):
+                (tools / f"{helper}.py").write_text(
+                    'import sys\n'
+                    'from pathlib import Path\n'
+                    f'Path("{helper}-args.txt").write_text("\\n".join(sys.argv[1:]))\n',
+                    encoding="utf-8",
+                )
         return subprocess.run(["bash", str(tools / "build.sh")], env=env,
                               capture_output=True, text=True)
 
@@ -57,6 +68,8 @@ class BuildToolTests(unittest.TestCase):
                 if profile == "performance":
                     defaults += f";{root}/sdkconfig.performance"
                 self.assertIn(defaults, args)
+                self.assertIn("BOARD=sunton", args)
+                self.assertEqual(args[-2:], ["set-target", "esp32s3"])
                 self.assertEqual(stale_config.read_text(),
                                  "CONFIG_COMPILER_OPTIMIZATION_PERF=y\n")
 
@@ -71,6 +84,80 @@ class BuildToolTests(unittest.TestCase):
             self.assertIn("BUILD_PROFILE must be debug or performance", result.stderr)
             self.assertEqual(image.read_bytes(), b"previous image")
             self.assertFalse((root / "idf-args.txt").exists())
+
+    def test_default_and_explicit_sunton_use_existing_artifact_names(self):
+        for board in (None, "sunton"):
+            with self.subTest(board=board), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                result = self.run_profile_selection(root, board=board, complete=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                merge_args = (root / "merge_image-args.txt").read_text().splitlines()
+                manifest_args = (root / "write_manifest-args.txt").read_text().splitlines()
+                self.assertEqual(merge_args,
+                                 ["--build-dir", "build", "--output",
+                                  "dist/esp-of-the-beholder-sunton.bin"])
+                self.assertEqual(manifest_args[manifest_args.index("--image") + 1],
+                                 "dist/esp-of-the-beholder-sunton.bin")
+                self.assertEqual(manifest_args[manifest_args.index("--output") + 1],
+                                 "dist/esp-of-the-beholder-sunton.json")
+
+    def test_unsupported_board_preserves_build_and_outputs(self):
+        for board in ("waveshare-p4", "suntno", "../sunton"):
+            with self.subTest(board=board), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                previous = [root / "build/sdkconfig",
+                            root / "dist/esp-of-the-beholder-sunton.bin",
+                            root / "dist/esp-of-the-beholder-sunton.json"]
+                for path in previous:
+                    path.parent.mkdir(exist_ok=True)
+                    path.write_bytes(b"previous output")
+                result = self.run_profile_selection(root, board=board)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("BOARD must be sunton", result.stderr)
+                for path in previous:
+                    self.assertEqual(path.read_bytes(), b"previous output")
+                self.assertFalse((root / "idf-args.txt").exists())
+
+    def test_component_selection_rejects_unknown_board_and_wrong_target(self):
+        component = Path(__file__).resolve().parents[1] / "main/CMakeLists.txt"
+        for board, s3, expected in (
+            ("sunton", True, None),
+            ("waveshare-p4", False, "only sunton is implemented"),
+            ("sunton", False, "requires the esp32s3 target"),
+        ):
+            with self.subTest(board=board, s3=s3), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                driver = root / "component.cmake"
+                driver.write_text(
+                    f'set(BOARD "{board}")\n'
+                    f'set(CONFIG_IDF_TARGET_ESP32S3 {"TRUE" if s3 else "FALSE"})\n'
+                    f'set(PROJECT_SOURCE_REV {"a" * 40})\n'
+                    'set(COMPONENT_LIB stub)\n'
+                    'function(idf_component_register)\n'
+                    '  cmake_parse_arguments(C "" "" "SRCS;INCLUDE_DIRS;REQUIRES" ${ARGV})\n'
+                    f'  file(WRITE "{root}/sources.txt" "${{C_SRCS}}")\n'
+                    'endfunction()\n'
+                    'function(target_compile_definitions)\n'
+                    f'  file(WRITE "{root}/defines.txt" "${{ARGV}}")\n'
+                    'endfunction()\n'
+                    'function(target_compile_options)\nendfunction()\n'
+                    f'include("{component}")\n',
+                    encoding="utf-8",
+                )
+                result = subprocess.run(["cmake", "-P", str(driver)], cwd=root,
+                                        capture_output=True, text=True)
+                if expected:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected, result.stderr)
+                    self.assertFalse((root / "sources.txt").exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    sources = (root / "sources.txt").read_text().split(";")
+                    self.assertEqual(sources[-4:],
+                                     ["board_sunton.c", "board_touch.c",
+                                      "board_sd.c", "device_input.c"])
+                    self.assertIn('BOARD_NAME="Sunton"',
+                                  (root / "defines.txt").read_text())
 
     def test_flash_offsets_are_recorded(self):
         with tempfile.TemporaryDirectory() as temporary:

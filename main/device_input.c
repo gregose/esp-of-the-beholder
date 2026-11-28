@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "board_sunton.h"
+#include "board.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -27,6 +27,7 @@ static struct {
     size_t compressed_capacity;
     size_t compressed_bytes;
     size_t transfer_bytes;
+    size_t snapshot_bytes;
     size_t internal_before;
     size_t psram_before;
     size_t psram_after_snapshot;
@@ -101,10 +102,11 @@ static bool acquire(void *context, protocol_screen_t *screen)
     capture.transfer_bytes = 0;
     capture.compression_us = 0;
     capture.codec = "raw";
-    if (!sunton_screen_acquire(screen, &capture.snapshot_lock_us)) {
+    if (!board_screen_acquire(screen, &capture.snapshot_lock_us)) {
         return false;
     }
-    capture.transfer_bytes = (size_t)screen->width * screen->height * 2;
+    capture.snapshot_bytes = (size_t)screen->width * screen->height * 2;
+    capture.transfer_bytes = capture.snapshot_bytes;
     capture.psram_after_snapshot = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     capture.psram_after_compression = capture.psram_after_snapshot;
     return true;
@@ -150,7 +152,7 @@ static bool compress_screen(void *context, const uint8_t *pixels, size_t length,
 static void release(void *context)
 {
     (void)context;
-    sunton_screen_release();
+    board_screen_release();
     if (capture.compressed) {
         heap_caps_free(capture.compressed);
         capture.compressed = NULL;
@@ -165,7 +167,7 @@ static void release(void *context)
              (unsigned)capture.psram_before, (unsigned)capture.psram_after_snapshot,
              (unsigned)capture.psram_after_compression,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-             800u * 480u * 2u, (unsigned)capture.compressed_capacity);
+             (unsigned)capture.snapshot_bytes, (unsigned)capture.compressed_capacity);
 }
 
 static void diagnose_memory(void *context)

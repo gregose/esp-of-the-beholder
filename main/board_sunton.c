@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "board_sunton.h"
+#include "board.h"
 #include "board_display.h"
 
 #include "driver/gpio.h"
@@ -80,7 +80,7 @@ static bool wait_for_pending_swap(TickType_t timeout)
     return true;
 }
 
-esp_err_t sunton_display_init(void)
+esp_err_t board_display_init(void)
 {
     screen_lock = xSemaphoreCreateMutex();
     if (!screen_lock) {
@@ -156,7 +156,7 @@ esp_err_t sunton_display_init(void)
     return err;
 }
 
-bool sunton_screen_acquire(protocol_screen_t *screen, uint32_t *lock_duration_us)
+bool board_screen_acquire(protocol_screen_t *screen, uint32_t *lock_duration_us)
 {
     if (!screen || !lock_duration_us || !display_ready ||
         xSemaphoreTake(snapshot_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
@@ -191,7 +191,7 @@ bool sunton_screen_acquire(protocol_screen_t *screen, uint32_t *lock_duration_us
     return true;
 }
 
-void sunton_screen_release(void)
+void board_screen_release(void)
 {
     heap_caps_free(screen_snapshot);
     screen_snapshot = NULL;
@@ -287,7 +287,7 @@ static esp_err_t screen_present(const uint16_t *pixels)
     return err;
 }
 
-void sunton_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length)
+void board_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length)
 {
     uint16_t *pixels;
     if (screen_begin_render(&pixels) != ESP_OK) {

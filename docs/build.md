@@ -62,7 +62,66 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
   'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -v'
 ```
 
-`tools/build.sh` deletes and rebuilds the project `build/` directory and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py` to record revision, source-tree hashes, the ScummVM pin and dirty paths, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+`tools/build.sh` deletes and rebuilds the project `build/` directory and the two selected board outputs in `dist/`, selects the board's chip target, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py` to record revision, source-tree hashes, the ScummVM pin and dirty paths, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
+
+### Explicit board selection (#56)
+
+Omitting `BOARD` (or passing `BOARD=sunton`) selects the maintained Sunton
+ESP32-8048S050. It is the **only implemented board**, using `esp32s3`,
+`sdkconfig.defaults`, and the unchanged
+`dist/esp-of-the-beholder-sunton.bin`/`.json` output names. Select it explicitly
+with the same host revision and dirty-path variables as above:
+
+```sh
+sbx exec -e PROJECT_SOURCE_REV="$REV" \
+  -e PROJECT_VENDOR_DIRTY_PATHS_JSON="$PROJECT_VENDOR_DIRTY_PATHS_JSON" \
+  -e BOARD=sunton -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
+```
+
+`BOARD` selects the target, base defaults and artifact stem before the
+independent `BUILD_PROFILE` overlay is applied. Unknown identifiers, including
+P4 names, fail with an explicit error before deleting `build/` or existing
+artifacts. A host environment variable is not automatically forwarded to SBX;
+use `sbx exec -e BOARD=...`. For direct IDF configuration, use
+`idf.py -B build -D BOARD=sunton set-target esp32s3` with the usual
+`PROJECT_SOURCE_REV`; CMake defaults to Sunton and rejects an unsupported
+board or a non-S3 target. The clean build helper, not incremental IDF, remains
+the verified config/profile-reset path. If configuration fails, check the
+board spelling and target; do not bypass the guard or flash a stale output.
+
+`main/board.h` is the board-independent initialization and screenshot
+contract; `main/board_display.h` remains the presentation and geometry
+contract. CMake selects the existing Sunton display, touch and SD sources as
+one group and supplies the board's startup name. Startup order, errors,
+read-only SD policy, pins, timings and display composition are unchanged.
+Screenshot accounting uses the dimensions returned by the board rather than
+a panel constant in the serial endpoint. Game rules remain in game
+coordinates; panel geometry stays in the board implementation.
+
+This prepares the boundary, **not a P4 port**. A future board must add its own
+target/defaults/artifact mapping and CMake source group, implement these
+contracts, and retain default Sunton builds/tests. It must also review the
+currently Sunton-specific manifest lock fields/compiler, partition/flash
+assumptions, serial protocol and screenshot-tool 800x480 limits. Those limits
+are deliberately not relaxed here. No audio or vendored ScummVM changes,
+hardware access, flash, or physical-panel acceptance are part of this work.
+
+Focused host checks (run in the pinned SBX) cover default/explicit selection,
+artifact names, unknown-board output preservation and CMake board/target
+guards:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest discover -s tests -p "test_build_tools.py" -v'
+```
+
+Before comparing builds, preserve the baseline resolved `build/sdkconfig`,
+ELF, app and manifest under an ignored `captures/` subdirectory. Compare
+resolved configs, driver selection, compiler flags and loadable code, not
+just image length. Source revision strings, build timestamps and ELF/debug
+symbol names can change the binary hash without changing application
+behavior. Off-device equivalence does not establish hardware acceptance.
 
 ### Opt-in performance profile (#40)
 
@@ -84,7 +143,7 @@ sbx exec -e PROJECT_SOURCE_REV="$REV" \
 # Omit BUILD_PROFILE (or set debug) to return to the default.
 ```
 
-Each invocation removes `build/` and the two named `dist/` outputs, then
+Each invocation removes `build/` and the selected board's two `dist/` outputs, then
 generates a fresh `build/sdkconfig` from `sdkconfig.defaults` plus the optional
 overlay. A root `sdkconfig`, prior profile or menuconfig edits are not inputs
 to this clean helper. Invalid profile names fail before output cleanup.
