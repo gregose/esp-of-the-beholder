@@ -28,12 +28,25 @@ if [[ ! -f "$SCUMMVM_DIR/backends/platform/esp32/components/scummvm/CMakeLists.t
 fi
 export SCUMMVM_DIR
 
+build_profile="${BUILD_PROFILE:-debug}"
+sdkconfig_defaults="$root_dir/sdkconfig.defaults"
+case "$build_profile" in
+    debug) ;;
+    performance) sdkconfig_defaults+=";$root_dir/sdkconfig.performance" ;;
+    *)
+        echo "BUILD_PROFILE must be debug or performance, got: $build_profile" >&2
+        exit 2
+        ;;
+esac
+echo "Build profile: $build_profile"
+
 mkdir -p dist
 rm -f -- dist/esp-of-the-beholder-sunton.bin dist/esp-of-the-beholder-sunton.json
 if [[ -d build ]]; then
     rm -rf -- build
 fi
-idf.py -B build set-target esp32s3
+idf.py -B build -D "SDKCONFIG=$root_dir/build/sdkconfig" \
+    -D "SDKCONFIG_DEFAULTS=$sdkconfig_defaults" set-target esp32s3
 idf.py -B build build
 
 python tools/merge_image.py \

@@ -64,6 +64,94 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 
 `tools/build.sh` deletes and rebuilds the project `build/` directory and the two named outputs in `dist/`, sets `esp32s3`, and compiles the firmware. It calls `tools/merge_image.py --build-dir build --output ...` to read IDF's `flash_args` and create the compact merged image; inputs outside the build directory are rejected. It calls `tools/write_manifest.py` to record revision, source-tree hashes, the ScummVM pin and dirty paths, toolchain, offsets, image size and SHA-256. These helpers run in SBX, not on the host. Do not place game data in tracked source or build inputs; `local/games/` is the ignored metadata-inspection exception above, never a build input. The raw image includes `0xFF` between segments; the manifest records bootloader at `0x0`, partition table at `0x8000`, and app at `0x10000`.
 
+### Opt-in performance profile (#40)
+
+`bash tools/build.sh` (or `BUILD_PROFILE=debug`) remains the default:
+`-Og` with assertions enabled. Explicitly select `BUILD_PROFILE=performance`
+for `-O2` with assertions disabled (`NDEBUG`). The board-independent
+`sdkconfig.performance` overlay contains only these two IDF compiler choices;
+it can be applied after a future board's defaults without selecting any chip,
+display, partition or PSRAM settings. The current build helper still targets
+the Sunton ESP32-S3; this profile does not implement a P4 port.
+
+Using the same SBX, host revision and dirty-path variables from above:
+
+```sh
+sbx exec -e PROJECT_SOURCE_REV="$REV" \
+  -e PROJECT_VENDOR_DIRTY_PATHS_JSON="$PROJECT_VENDOR_DIRTY_PATHS_JSON" \
+  -e BUILD_PROFILE=performance -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && bash tools/build.sh'
+# Omit BUILD_PROFILE (or set debug) to return to the default.
+```
+
+Each invocation removes `build/` and the two named `dist/` outputs, then
+generates a fresh `build/sdkconfig` from `sdkconfig.defaults` plus the optional
+overlay. A root `sdkconfig`, prior profile or menuconfig edits are not inputs
+to this clean helper. Invalid profile names fail before output cleanup.
+Output names stay unchanged: preserve the ELF, app, merged image and manifest
+under separate ignored `captures/profile-debug/` and
+`captures/profile-performance/` directories **before** switching profiles.
+Keep the resolved config alongside the image-hash manifest; verify flags in
+`build/sdkconfig`, `build/compile_commands.json` and
+`build/scummvm-build/build/config.mk` rather than inferring the profile from
+the image name.
+
+The ScummVM ExternalProject previously received CMake's language flags but
+not IDF's target-level optimization or assertion settings. It now passes the
+selected optimization and `NDEBUG` (only when assertions are disabled) to
+both C and C++; `--disable-optimizations` prevents ScummVM configure from
+appending its independent optimization choice. Debug external archives now
+explicitly use `-Og` rather than an unspecified optimization level.
+The C compiler and flags are also passed to `make`, since configure does not
+persist `CFLAGS`; its C++ flags are recorded in `config.mk`.
+RTTI, debug symbols, engine selection, logging and error checks remain
+unchanged; this is not ScummVM's broader `--enable-release` mode.
+
+In SBX, run `idf.py -B build size` after each build to report static DRAM/IRAM
+used and remaining, and record app and merged-image byte sizes from the
+build/manifest. Static linker headroom is not free runtime heap, PSRAM usage
+or a performance measurement. Keep the debug profile as the adopted default.
+Disabling assertions removes diagnostic checks and can hide invalid states;
+the candidate needs Greg's later play testing before adoption. This change
+requires no serial access, flash, soak test or strict gameplay scenario.
+Hardware speed, runtime memory and stability are unverified.
+
+Off-device evidence (2026-11-28, revision `de8f897b596`, pinned SBX/IDF
+v6.1.1): clean performance followed by clean debug builds both succeeded.
+The final build returned to debug. All six focused `test_build_tools.py`
+tests passed, including default/explicit profile selection with a stale root
+config and invalid-profile output preservation. Resolved configs, all 18
+project/ScummVM IDF compile commands, external ScummVM C++ flags, C make
+flags and compiler response files confirmed `-Og` without `NDEBUG` versus
+`-O2 -DNDEBUG`. Both manifests reported clean vendor inputs, and the vendor
+tree remained unchanged.
+
+| Bytes | Debug (default) | Performance (opt-in) |
+| --- | ---: | ---: |
+| App binary | 3,848,320 | 4,025,040 |
+| App partition headroom (11 MiB partition) | 7,686,016 | 7,509,296 |
+| Merged image | 15,794,176 | 15,794,176 |
+| Static DRAM data (`.data` + `.bss`, in DIRAM) | 113,631 | 109,372 |
+| Instruction code in shared DIRAM | 60,383 | 50,091 |
+| Shared DIRAM total used / headroom | 174,014 / 167,746 | 159,463 / 182,297 |
+| Dedicated IRAM used / headroom | 16,384 / 0 | 16,384 / 0 |
+
+ESP32-S3 shares the 341,760-byte DIRAM pool between data and instructions;
+its remaining capacity must not be counted twice as separate DRAM and IRAM
+headroom. The dedicated 16 KiB IRAM region is occupied in both builds;
+additional instruction space is accounted for in DIRAM. Total static
+instruction usage (DIRAM code plus dedicated IRAM) is 76,767 versus 66,475
+bytes. Performance frees 14,551 bytes in the shared pool but grows the app
+by 176,720 bytes (about 4.6%). The merged length stays fixed because of the
+partition offsets and LittleFS image, not because app sizes are equal.
+
+Merged-image SHA-256:
+debug `26d345dcc3b4f10c352ed092aae96350442ec6b8dfcfe4e93e28609f2a0a3ec1`;
+performance `fea63c1bf59d44dfbbee83b7123ca61eb363cccfc8993314c71827fe9d47e4c3`.
+No device was accessed and neither candidate was flashed or play-tested.
+
+### Manifest and vendored source provenance
+
 The manifest hashes regular files and symlink targets, includes executable modes, and identifies vendor edits by path. Its project source digest excludes generated top-level `build/`, `dist/`, `captures/`, and local game-inspection data, but it does not exclude nested source directories named `build`. The ESP32 component configures and compiles ScummVM out of source under `build/scummvm-build/`; repeated builds must leave `third_party/scummvm` unchanged. Its ExternalProject does not rerun after vendor edits in an incremental `idf.py build`, so test vendor edits with `tools/build.sh`, which rebuilds from clean; pass the host-derived dirty paths so the manifest is accurate.
 
 ScummVM subtree build evidence (2026-11-24, pinned SBX, revision `01a00e2eceefa65f0da3a7dc5d38091bcbb07ff5`): the worktree build produced merged image SHA-256 `f1444cea23472dba11f6d7326d0a96b03503695db48d352ec42edd541ffaa906` (15,794,176 bytes; app `0x438830` bytes, 62% of the smallest app partition free) with `scummvm.dirty: false` and vendor `source_tree_sha256` `ff367cffcda2e05949d436acff4ea72b117193822ecb2251b0d5735458a388dd`. Afterwards `git status --ignored -- third_party/scummvm` was empty. A fresh `git clone --no-local` of the branch built in a separate SBX without any separate ScummVM checkout or upstream fetch and recorded the same clean vendor hash; the clone's `.git` was about 276 MiB, and `third_party/scummvm` was about 552 MiB. A temporary `#pragma message` added to `engines/kyra/engine/kyra_v1.cpp` appeared in the rebuild log; the manifest reported `dirty: true`, that path, and a different vendor hash, after which the edit was reverted. Builds with different source revisions or the deliberate vendor edit had different image hashes; byte reproducibility for repeated clean builds of identical sources was not established. This earlier image was not flashed; a later subtree app was checked on the device as described below.

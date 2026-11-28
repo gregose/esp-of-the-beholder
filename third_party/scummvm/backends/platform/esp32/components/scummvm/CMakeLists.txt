@@ -65,6 +65,21 @@ string(REPLACE "\"" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 string(REPLACE "\"" "" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
 string(APPEND CMAKE_CXX_FLAGS " -frtti")
 
+# ExternalProject does not inherit IDF's target compile options.
+if(CONFIG_COMPILER_OPTIMIZATION_PERF)
+	set(SCUMMVM_OPTIMIZATION "-O2")
+elseif(CONFIG_COMPILER_OPTIMIZATION_SIZE)
+	set(SCUMMVM_OPTIMIZATION "-Os")
+elseif(CONFIG_COMPILER_OPTIMIZATION_NONE)
+	set(SCUMMVM_OPTIMIZATION "-O0")
+else()
+	set(SCUMMVM_OPTIMIZATION "-Og")
+endif()
+set(SCUMMVM_ASSERT_FLAGS "")
+if(CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE)
+	set(SCUMMVM_ASSERT_FLAGS "-DNDEBUG")
+endif()
+
 get_filename_component(compilerfile ${CMAKE_C_COMPILER} NAME)
 set(hostalias xtensa-esp32s3-elf)
 
@@ -74,11 +89,14 @@ externalproject_add(scummvm_build
 	BINARY_DIR "${SCUMMVM_BUILD_DIR}"
 	CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env
 		HOST_ALIAS=${hostalias}
-		"CXXFLAGS=${CMAKE_CXX_FLAGS} -DESP_PLATFORM=1"
-		"CFLAGS=${CMAKE_C_FLAGS} -DESP_PLATFORM=1"
-		"${SCUMMVM_DIR}/configure" --host=esp32 --disable-vkeybd --disable-all-engines --disable-detection-full --disable-mt32emu ${ENGINE_SW}
+		"CXXFLAGS=${CMAKE_CXX_FLAGS} ${SCUMMVM_OPTIMIZATION} ${SCUMMVM_ASSERT_FLAGS} -DESP_PLATFORM=1"
+		"CFLAGS=${CMAKE_C_FLAGS} ${SCUMMVM_OPTIMIZATION} ${SCUMMVM_ASSERT_FLAGS} -DESP_PLATFORM=1"
+		"${SCUMMVM_DIR}/configure" --host=esp32 --disable-optimizations --disable-vkeybd --disable-all-engines --disable-detection-full --disable-mt32emu ${ENGINE_SW}
 	BUILD_ALWAYS 0
-	BUILD_COMMAND make -j libs
+	BUILD_COMMAND ${CMAKE_COMMAND} -E env
+		"CC=${CMAKE_C_COMPILER}"
+		"CFLAGS=${CMAKE_C_FLAGS} ${SCUMMVM_OPTIMIZATION} ${SCUMMVM_ASSERT_FLAGS} -DESP_PLATFORM=1"
+		make -j libs
 	BUILD_BYPRODUCTS ${LIBS}
 	INSTALL_COMMAND ""
 	USES_TERMINAL_CONFIGURE TRUE
