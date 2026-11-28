@@ -281,13 +281,15 @@ and facing (`captures/p4-save-moved.png`), loading `P4 TEST`
 (`captures/p4-load-list.png`) restored the saved view: rows 0-630 of
 `captures/p4-load-done.png` match `captures/p4-save-state.png` byte for byte
 (only the message bar differs). No errors or allocation failures were logged
-(`captures/p4-load-after.raw`). The SD card was only read. Power-cycle
-persistence of the P4 save was not tested.
+(`captures/p4-load-after.raw`). The SD card was only read. That check did not
+test save persistence across a power cycle.
 
 **Human-accepted gameplay (Greg, 2026-11-28):** a short physical play test on
 the P4 ran well. Greg: "so far colors and quickness are much better than the
 sunton board". This is subjective acceptance of the debug-profile build, kept
 separate from the serial save/load check above; it is not an FPS measurement.
+Greg subsequently confirmed that all bring-up testing was complete. He did not
+provide additional individual observations or timings with that confirmation.
 
 **Flash-write panel flashes (fixed in `e99e566`, physical save check
 passed):** during that play test the whole panel flashed whenever
@@ -325,12 +327,14 @@ flicker-check overwrite renamed it) loaded into the dungeon with the full party
 (`captures/p4-reboot/`, `captures/reboot-1..4.png`), and `FIRST SAVE` was
 untouched. This was a reset, not a USB power removal.
 
-**Not yet verified:** combat (no monster was reached in the starting
-corridor), save persistence across a full power removal, the roughly 110 ms
-debug-profile full-frame fades, sustained physical
-stability, performance-profile timing and any PPA speed-up. Audio (ES8311),
-camera, Wi-Fi/C6, microphone and PPA acceleration are out of scope for this
-initial port.
+**Evidence limits and follow-ups:** the recorded serial-driven check did not
+reach combat or verify save persistence across full power removal; the
+duration of Greg's play test was not recorded. Full-frame fades took roughly
+110 ms in the debug profile; performance-profile timing and any PPA speed-up
+remain unverified. Sustained physical stability has not been documented.
+Greg's overall testing confirmation does not supply details for those
+individual checks. Audio (ES8311), camera, Wi-Fi/C6, microphone and PPA
+acceleration are out of scope for this initial port.
 
 Troubleshooting:
 
