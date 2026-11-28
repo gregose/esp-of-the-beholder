@@ -91,7 +91,7 @@ to this clean helper. Invalid profile names fail before output cleanup.
 Output names stay unchanged: preserve the ELF, app, merged image and manifest
 under separate ignored `captures/profile-debug/` and
 `captures/profile-performance/` directories **before** switching profiles.
-The manifest includes the resolved `sdkconfig` hash; verify the flags in
+Keep the resolved config alongside the image-hash manifest; verify flags in
 `build/sdkconfig`, `build/compile_commands.json` and
 `build/scummvm-build/build/config.mk` rather than inferring the profile from
 the image name.
@@ -102,6 +102,8 @@ selected optimization and `NDEBUG` (only when assertions are disabled) to
 both C and C++; `--disable-optimizations` prevents ScummVM configure from
 appending its independent optimization choice. Debug external archives now
 explicitly use `-Og` rather than an unspecified optimization level.
+The C compiler and flags are also passed to `make`, since configure does not
+persist `CFLAGS`; its C++ flags are recorded in `config.mk`.
 RTTI, debug symbols, engine selection, logging and error checks remain
 unchanged; this is not ScummVM's broader `--enable-release` mode.
 
