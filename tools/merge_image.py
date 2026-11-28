@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+import json
 import shlex
 import subprocess
 import sys
@@ -43,13 +44,14 @@ def main() -> None:
     if not segments or set(parameters) != {"--flash-mode", "--flash-freq", "--flash-size"}:
         parser.error("IDF flash_args is missing flash settings or image segments")
 
+    chip = json.loads((build_dir / "project_description.json").read_text(encoding="utf-8"))["target"]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     command = [
         sys.executable,
         "-m",
         "esptool",
         "--chip",
-        "esp32s3",
+        chip,
         "merge-bin",
         "--output",
         str(args.output.resolve()),

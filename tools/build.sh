@@ -35,8 +35,13 @@ case "$board" in
         sdkconfig_defaults="$root_dir/sdkconfig.defaults"
         artifact="dist/esp-of-the-beholder-sunton"
         ;;
+    waveshare-esp32-p4-wifi6-touch-lcd-5)
+        target=esp32p4
+        sdkconfig_defaults="$root_dir/sdkconfig.defaults.waveshare-esp32-p4-wifi6-touch-lcd-5"
+        artifact="dist/esp-of-the-beholder-waveshare-esp32-p4-wifi6-touch-lcd-5"
+        ;;
     *)
-        echo "BOARD must be sunton (the only implemented board), got: $board" >&2
+        echo "BOARD must be sunton or waveshare-esp32-p4-wifi6-touch-lcd-5, got: $board" >&2
         exit 2
         ;;
 esac
@@ -66,6 +71,7 @@ python tools/merge_image.py \
     --build-dir build \
     --output "$artifact.bin"
 python tools/write_manifest.py \
+    --board "$board" \
     --build-dir build \
     --image "$artifact.bin" \
     --source-revision "$PROJECT_SOURCE_REV" \

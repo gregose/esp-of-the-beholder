@@ -90,6 +90,7 @@ def scummvm_source_tree_sha256() -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--board", required=True)
     parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--source-revision", required=True)
@@ -116,8 +117,14 @@ def main() -> None:
         parser.error("--vendor-dirty-paths-json must contain repository-relative ScummVM paths")
 
     lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+    board = lock["boards"].get(args.board)
+    if board is None:
+        parser.error(f"--board {args.board!r} is not in {LOCK_PATH.name}")
+    project = json.loads((args.build_dir / "project_description.json").read_text(encoding="utf-8"))
+    if project["target"] != board["target"]:
+        parser.error(f"build target {project['target']} does not match {args.board} ({board['target']})")
     compiler = subprocess.run(
-        ["xtensa-esp-elf-gcc", "--version"],
+        [project["c_compiler"], "--version"],
         check=True,
         capture_output=True,
         text=True,
@@ -132,10 +139,11 @@ def main() -> None:
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_revision": args.source_revision,
         "source_tree_sha256": source_tree_sha256(),
-        "target": lock["target"],
+        "board": args.board,
+        "target": board["target"],
         "flash": {
-            "configured_size": lock["flash_size"],
-            "verified_on_device": lock["flash_size_verified_on_device"],
+            "configured_size": board["flash_size"],
+            "verified_on_device": board["flash_size_verified_on_device"],
         },
         "esp_idf": lock["esp_idf"],
         "compiler": compiler,

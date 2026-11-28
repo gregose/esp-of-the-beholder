@@ -10,14 +10,27 @@ from pathlib import Path
 
 BACKTRACE = re.compile(rb"Backtrace:\s*((?:0x[0-9a-fA-F]+:0x[0-9a-fA-F]+\s*)+)")
 FRAME = re.compile(rb"(0x[0-9a-fA-F]+):0x[0-9a-fA-F]+")
+# RISC-V (ESP32-P4) panics dump registers instead of an unwound backtrace.
+RISCV_REGISTER = re.compile(rb"\b(?:MEPC|RA)\s*:\s*(0x[0-9a-fA-F]+)")
+ADDR2LINE = {94: "xtensa-esp32s3-elf-addr2line", 243: "riscv32-esp-elf-addr2line"}
 
 
 def addresses(capture: bytes) -> list[str]:
-    return [
-        match.group(1).decode("ascii")
-        for trace in BACKTRACE.finditer(capture)
-        for match in FRAME.finditer(trace.group(1))
-    ]
+    found = []
+    for trace in BACKTRACE.finditer(capture):
+        found.extend((trace.start(), match.group(1)) for match in FRAME.finditer(trace.group(1)))
+    found.extend((match.start(), match.group(1)) for match in RISCV_REGISTER.finditer(capture))
+    return [address.decode("ascii") for _, address in sorted(found, key=lambda item: item[0])]
+
+
+def addr2line(elf: Path) -> str:
+    header = elf.read_bytes()[:20]
+    if header[:4] != b"\x7fELF" or len(header) < 20:
+        raise ValueError(f"not an ELF file: {elf}")
+    machine = int.from_bytes(header[18:20], "little")
+    if machine not in ADDR2LINE:
+        raise ValueError(f"unsupported ELF machine {machine}")
+    return ADDR2LINE[machine]
 
 
 def main() -> None:
@@ -31,7 +44,7 @@ def main() -> None:
     frames = addresses(args.capture.read_bytes())
     if frames:
         result = subprocess.run(
-            ["xtensa-esp32s3-elf-addr2line", "-a", "-f", "-C", "-e", str(args.elf), *frames],
+            [addr2line(args.elf), "-a", "-f", "-C", "-e", str(args.elf), *frames],
             check=True,
             text=True,
             capture_output=True,

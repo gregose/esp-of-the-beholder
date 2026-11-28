@@ -72,13 +72,14 @@ class FakeSerialPort:
         self.dtr_states.append(state)
 
 
-def flash_args(directory, target="esp32s3", digest=None):
+def flash_args(directory, target="esp32s3", digest=None, board=None):
     image = directory / "firmware.bin"
     image.write_bytes(b"image bytes")
     manifest_path = directory / "manifest.json"
     manifest = {
         "target": target,
         "game_data_included": False,
+        **({"board": board} if board else {}),
         "image": {
             "sha256": digest or hashlib.sha256(image.read_bytes()).hexdigest(),
             "size_bytes": image.stat().st_size,
@@ -91,6 +92,7 @@ def flash_args(directory, target="esp32s3", digest=None):
         manifest=manifest_path,
         port="/dev/ttyTEST",
         baud=460800,
+        board=board or "sunton",
     )
 
 
@@ -243,8 +245,8 @@ class HostFlashTests(unittest.TestCase):
 
     def test_mouse_payload_rejects_bad_button_action_and_coordinates(self):
         for action, button, x, y in (
-            (3, "right", 0, 0), (0, "middle", 0, 0), (0, "right", 800, 0),
-            (0, "right", 0, 480), (0, "right", -1, 0),
+            (3, "right", 0, 0), (0, "middle", 0, 0), (0, "right", 1280, 0),
+            (0, "right", 0, 1280), (0, "right", -1, 0),
         ):
             with self.assertRaises(ProtocolError):
                 mouse_payload(action, button, x, y)
@@ -261,9 +263,36 @@ class HostFlashTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             args = flash_args(Path(temporary), target="esp32p4")
             with patch("tools.host_device.subprocess.run") as run:
-                with self.assertRaisesRegex(ValueError, "Sunton"):
+                with self.assertRaisesRegex(ValueError, "sunton"):
                     command_flash(args)
             run.assert_not_called()
+
+    def test_board_manifest_mismatch_is_rejected_before_esptool(self):
+        p4 = "waveshare-esp32-p4-wifi6-touch-lcd-5"
+        for target, manifest_board, selected in (
+            ("esp32p4", p4, "sunton"),
+            ("esp32s3", None, p4),
+            ("esp32s3", p4, p4),
+        ):
+            with self.subTest(selected=selected, target=target), \
+                    tempfile.TemporaryDirectory() as temporary:
+                args = flash_args(Path(temporary), target=target, board=manifest_board)
+                args.board = selected
+                with patch("tools.host_device.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, selected):
+                        command_flash(args)
+                run.assert_not_called()
+
+    def test_p4_image_uses_manifest_chip(self):
+        p4 = "waveshare-esp32-p4-wifi6-touch-lcd-5"
+        with tempfile.TemporaryDirectory() as temporary:
+            args = flash_args(Path(temporary), target="esp32p4", board=p4)
+            with patch("tools.host_device.subprocess.run") as run:
+                with redirect_stdout(io.StringIO()):
+                    command_flash(args)
+            command = run.call_args.args[0]
+            self.assertEqual(command[command.index("--chip") + 1], "esp32p4")
+            self.assertEqual(command[-2:], ["0x0", str(args.image.resolve())])
 
     def test_valid_image_uses_only_the_merged_image_at_zero(self):
         with tempfile.TemporaryDirectory() as temporary:

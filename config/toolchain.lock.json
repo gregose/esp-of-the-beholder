@@ -11,7 +11,16 @@
     "vendor_prefix": "third_party/scummvm",
     "pristine_tree": "15648d3f185ec67c551fde20ad4223ab47bd2bd7"
   },
-  "flash_size": "16MB",
-  "flash_size_verified_on_device": true,
-  "target": "esp32s3"
+  "boards": {
+    "sunton": {
+      "target": "esp32s3",
+      "flash_size": "16MB",
+      "flash_size_verified_on_device": true
+    },
+    "waveshare-esp32-p4-wifi6-touch-lcd-5": {
+      "target": "esp32p4",
+      "flash_size": "32MB",
+      "flash_size_verified_on_device": true
+    }
+  }
 }

@@ -52,19 +52,30 @@ from .serial_protocol import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_IMAGE = ROOT / "dist" / "esp-of-the-beholder-sunton.bin"
-DEFAULT_MANIFEST = ROOT / "dist" / "esp-of-the-beholder-sunton.json"
+BOARDS = {"sunton": "esp32s3", "waveshare-esp32-p4-wifi6-touch-lcd-5": "esp32p4"}
+
+
+def board_artifact(board: str, suffix: str) -> Path:
+    return ROOT / "dist" / f"esp-of-the-beholder-{board}{suffix}"
+
+
+def check_manifest_board(manifest: dict, board: str) -> None:
+    # Manifests predating board selection are Sunton builds without a board field.
+    manifest_board = manifest.get("board", "sunton")
+    if manifest_board != board or BOARDS.get(board) != manifest.get("target"):
+        raise ValueError(f"manifest is not an allowed {board} firmware build")
 MAX_PRESS_HOLD_MS = 10000
 
 
-def load_manifest(image: Path, manifest_path: Path) -> dict:
+def load_manifest(image: Path, manifest_path: Path, board: str = "sunton") -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     image_info = manifest["image"]
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     if image_info["sha256"] != digest or image_info["size_bytes"] != image.stat().st_size:
         raise ValueError("firmware image does not match its build manifest")
-    if manifest.get("target") != "esp32s3" or manifest.get("game_data_included") is not False:
-        raise ValueError("manifest is not an allowed Sunton firmware build")
+    check_manifest_board(manifest, board)
+    if manifest.get("game_data_included") is not False:
+        raise ValueError(f"manifest is not an allowed {board} firmware build")
     return manifest
 
 
@@ -258,14 +269,15 @@ def command_flash(args) -> None:
             "This merged image writes the bootloader, partition table, app, and intervening bytes. "
             "Pass --confirm-layout-write only after the user approves that write."
         )
-    image = args.image.resolve()
-    load_manifest(image, args.manifest.resolve())
+    board = getattr(args, "board", "sunton")
+    image = (args.image or board_artifact(board, ".bin")).resolve()
+    manifest = load_manifest(image, (args.manifest or board_artifact(board, ".json")).resolve(), board)
     command = [
         sys.executable,
         "-m",
         "esptool",
         "--chip",
-        "esp32s3",
+        manifest["target"],
         "--port",
         args.port,
         "--baud",
@@ -328,9 +340,10 @@ def command_protocol(args) -> None:
     output = args.output.resolve() if args.command == "screenshot" else None
     manifest = None
     if output:
-        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-        if manifest.get("target") != "esp32s3":
-            raise ValueError("manifest is not a Sunton ESP32-S3 build")
+        board = getattr(args, "board", "sunton")
+        manifest_path = args.manifest or board_artifact(board, ".json")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        check_manifest_board(manifest, board)
         output.parent.mkdir(parents=True, exist_ok=True)
 
     with ExitStack() as stack:
@@ -453,8 +466,9 @@ def main() -> None:
 
     flash = commands.add_parser("flash", help="write the merged image without requesting full erase")
     add_serial_options(flash, int(os.environ.get("ESPTOOL_BAUD", "115200")))
-    flash.add_argument("--image", type=Path, default=DEFAULT_IMAGE)
-    flash.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    flash.add_argument("--board", choices=sorted(BOARDS), default="sunton")
+    flash.add_argument("--image", type=Path, help="defaults to the selected board's dist image")
+    flash.add_argument("--manifest", type=Path, help="defaults to the selected board's dist manifest")
     flash.add_argument(
         "--confirm-layout-write",
         action="store_true",
@@ -481,11 +495,13 @@ def main() -> None:
     screenshot = commands.add_parser("screenshot", help="request a screenshot and save raw frames")
     add_serial_options(screenshot, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))
     screenshot.add_argument("--output", type=Path, required=True)
-    screenshot.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    screenshot.add_argument("--board", choices=sorted(BOARDS), default="sunton")
+    screenshot.add_argument("--manifest", type=Path,
+                            help="defaults to the selected board's dist manifest")
     screenshot.add_argument("--raw", action="store_true", help="request uncompressed RGB565")
     screenshot.set_defaults(handler=command_protocol)
 
-    tap = commands.add_parser("tap", help="inject a tap in Sunton screen coordinates")
+    tap = commands.add_parser("tap", help="inject a tap in the board's logical screen coordinates")
     add_serial_options(tap, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
@@ -503,7 +519,7 @@ def main() -> None:
     press.add_argument("--log-output", type=Path, help="save raw replies and device logs")
     press.set_defaults(handler=command_protocol)
 
-    drag = commands.add_parser("drag", help="inject a drag in Sunton screen coordinates")
+    drag = commands.add_parser("drag", help="inject a drag in the board's logical screen coordinates")
     add_serial_options(drag, int(os.environ.get("ESP_SERIAL_BAUD", "230400")))
     drag.add_argument("x1", type=int)
     drag.add_argument("y1", type=int)
