@@ -423,6 +423,23 @@ are ON/OFF". Each tap steps to the next level and wraps from 7 back to 1.
 - **Logging.** Each change logs
   `scummvm: device volume level N/7 (X dB)`.
 
+Device evidence (2026-11-28, source `05ae6f910b5`): the partition table
+matched, so only the app was flashed, with the hash verified; the saves
+were kept.
+
+- Boot logged `device volume level 3/7 (-12 dB)`.
+- In P4 TESTW, Camp → Preferences showed "Sounds are ON", "Volume: 3 of 7"
+  and "Bar Graphs are ON" in the native style.
+- Nine serial taps on the Volume row logged levels 4, 5, 6, 7, 1, 2, 3, 4
+  and 5.
+- After leaving the camp and resetting, boot logged level 5/7 (−6 dB).
+  Level 3 was then restored, and it too persisted across a reset.
+- There were no underruns.
+
+**Unverified:** whether each level is audible, whether level 7 is clearly
+louder, and whether changing level pops. Those wait for Greg's listening
+check.
+
 Every 10 s the log prints
 `audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=...`.
 `underruns` counts I2S DMA send-queue overflows, meaning the codec replayed
