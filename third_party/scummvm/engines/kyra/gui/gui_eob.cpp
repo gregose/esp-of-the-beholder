@@ -4015,6 +4015,20 @@ void GUI_EoB::runMemorizePrayMenu(int charIndex, int spellType) {
 			}
 		}
 
+		// non-original (ESP of the Beholder #34): act on the tapped spell, not
+		// the row a previous tap left highlighted.
+		if (_vm->_configTouchControls && _vm->gameFlags().platform != Common::kPlatformSegaCD && inputFlag == buttonStart + 2) {
+			int row = EoBTouch::memorizeTapRow(mapPointToEntry(_vm->getMousePos()), menuSpellMap[lastHighLightButton * 11]);
+			debugC(kDebugLevelTouch, "eob-touch: memorize row=%d highlighted=%d", row, lastHighLightText);
+			if (row < 0) {
+				inputFlag = 0;
+			} else if (row != lastHighLightText) {
+				memorizePrayMenuPrintString(menuSpellMap[lastHighLightButton * 11 + lastHighLightText + 1], lastHighLightText, spellType, true, false);
+				memorizePrayMenuPrintString(menuSpellMap[lastHighLightButton * 11 + row + 1], row, spellType, true, true);
+				lastHighLightText = newHighLightText = row;
+			}
+		}
+
 		if (inputFlag & 0x8000) {
 			b = _vm->gui_getButton(buttonList, inputFlag & 0x7FFF);
 			drawMenuButton(b, true, true, true);

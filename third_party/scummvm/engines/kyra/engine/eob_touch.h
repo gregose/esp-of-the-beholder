@@ -105,6 +105,15 @@ inline unsigned int repeatInterval(int def, unsigned int stepMs, unsigned int tu
 	return isTurnArrow(def) ? turnMs : stepMs;
 }
 
+// The memorize/pray menu applies a click on its spell list to the highlighted
+// row, which stock code moves to the pointer only on the next frame after a
+// hover. A tap warps and clicks in the same frame, so it must target the row
+// under the tap instead. entry is GUI_EoB::mapPointToEntry's result for the
+// tap; returns the row to act on, or -1 when the tap is not on a listed spell.
+inline int memorizeTapRow(int entry, int numEntries) {
+	return (entry >= 0 && entry < numEntries) ? entry : -1;
+}
+
 // Millisecond clock comparison that survives the 32-bit counter wrapping.
 inline bool timeReached(unsigned int now, unsigned int due) {
 	return (int)(now - due) >= 0;
