@@ -119,3 +119,10 @@ Each group is a separate `scummvm:` commit.
   panel refreshes, every particle step presents and a 0.5 s explosion takes
   minutes. Fast updates keep the upstream schedule; particle motion, colors
   and the game state are unchanged.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp` (#52): in touch mode,
+  `confirmDialogue2` (EOB1 save-overwrite, EOB2 character generation and
+  Darkmoon Yes/No prompts) hit-tests a click at the pointer position read
+  after `checkInput()`. Stock code reads the pointer before polling the
+  frame's events, so a tap, which warps and clicks in one frame, was ignored
+  or registered the button pointed at before. Touch mode off, keyboard
+  controls and the button-style `confirmDialogue` are unchanged.
