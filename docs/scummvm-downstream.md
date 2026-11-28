@@ -101,3 +101,5 @@ Each group is a separate `scummvm:` commit.
   configure's independent optimization selection so it cannot override IDF.
   Debug remains assertion-enabled and now explicitly uses `-Og` for the
   external archives, rather than leaving their optimization unspecified.
+  Pass the pinned C compiler and C flags to `make` as well: configure
+  persists C++ flags in `config.mk`, but does not persist `CFLAGS`.

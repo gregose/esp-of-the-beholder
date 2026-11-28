@@ -93,7 +93,10 @@ externalproject_add(scummvm_build
 		"CFLAGS=${CMAKE_C_FLAGS} ${SCUMMVM_OPTIMIZATION} ${SCUMMVM_ASSERT_FLAGS} -DESP_PLATFORM=1"
 		"${SCUMMVM_DIR}/configure" --host=esp32 --disable-optimizations --disable-vkeybd --disable-all-engines --disable-detection-full --disable-mt32emu ${ENGINE_SW}
 	BUILD_ALWAYS 0
-	BUILD_COMMAND make -j libs
+	BUILD_COMMAND ${CMAKE_COMMAND} -E env
+		"CC=${CMAKE_C_COMPILER}"
+		"CFLAGS=${CMAKE_C_FLAGS} ${SCUMMVM_OPTIMIZATION} ${SCUMMVM_ASSERT_FLAGS} -DESP_PLATFORM=1"
+		make -j libs
 	BUILD_BYPRODUCTS ${LIBS}
 	INSTALL_COMMAND ""
 	USES_TERMINAL_CONFIGURE TRUE
