@@ -27,6 +27,9 @@ typedef struct {
                        uint32_t timeout_ms);
     // Returns and clears the number of hardware underruns since the last call.
     uint32_t (*take_underruns)(void *ctx);
+    // Sets the output gain in dB (0 is full scale); NULL when the sink has no
+    // volume control. Called from the game task, concurrently with write().
+    esp_err_t (*set_volume_db)(void *ctx, int db);
 } audio_sink_t;
 
 #ifdef __cplusplus

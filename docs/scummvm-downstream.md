@@ -163,3 +163,18 @@ Each group is a separate `scummvm:` commit.
   `riscv32-esp-elf` for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5) instead of
   hardcoding `xtensa-esp32s3-elf`, so the ScummVM library is built for the
   selected chip.
+
+## 2026-11-28
+
+Speaker volume in EOB Camp → Preferences (#64); see "Waveshare P4 audio" in
+`docs/build.md`.
+
+- `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp`: add a DOS
+  options-menu layout with a volume row under "Sounds", in the same way as the
+  FM-Towns and PC-98 layouts. It is selected only when the backend registers
+  the `device_volume_levels` default.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: label the row
+  "Volume: N of M". A tap cycles `device_volume` in the application domain and
+  calls `OSystem::applyBackendSettings()`. "Bar Graphs" moves to the next row.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: add the
+  `_prefMenuDeviceVolume` layout flag.

@@ -48,16 +48,6 @@ menu "ESP of the Beholder audio"
         help
             Digital gain applied after ScummVM's own volume settings.
 
-    config BEHOLDER_AUDIO_CODEC_VOLUME_DB
-        int "Codec DAC volume (dB)"
-        default -12
-        range -60 0
-        depends on BEHOLDER_AUDIO
-        help
-            Output level set on the board codec through esp_codec_dev, which
-            compensates for the amplifier supply (0 dB is full scale at the
-            amplifier). Lower it if the speaker distorts.
-
     config BEHOLDER_AUDIO_TEST_TONE_MS
         int "Boot test tone length (ms, 0 disables)"
         default 0

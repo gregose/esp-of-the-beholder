@@ -50,6 +50,8 @@ class AudioPcmTests(unittest.TestCase):
         lib.audio_pcm_pacer_late.restype = ctypes.c_bool
         lib.audio_pcm_pacer_queued.argtypes = [ctypes.POINTER(Pacer), ctypes.c_int64]
         lib.audio_pcm_pacer_dropped.argtypes = [ctypes.POINTER(Pacer), ctypes.c_int64]
+        lib.audio_volume_db.argtypes = [ctypes.c_int]
+        lib.audio_volume_db.restype = ctypes.c_int
         cls.lib = lib
 
     @classmethod
@@ -153,6 +155,11 @@ class AudioPcmTests(unittest.TestCase):
         self.assertTrue(late(6402))  # a second slow mix is dropped as well
         self.lib.audio_pcm_pacer_queued(ctypes.byref(pacer), 6000)
         self.assertEqual(pacer.drained_at_us, 7000)
+
+    def test_volume_levels_keep_the_default_and_top_out_at_full_scale(self):
+        levels = [self.lib.audio_volume_db(level) for level in range(-1, 10)]
+        # Out-of-range levels clamp; level 3 keeps the accepted -12 dB output.
+        self.assertEqual(levels, [-24, -24, -24, -18, -12, -9, -6, -3, 0, 0, 0])
 
 
 if __name__ == "__main__":

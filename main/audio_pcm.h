@@ -14,6 +14,15 @@ extern "C" {
 
 #define AUDIO_PCM_UNITY_Q15 32768u
 
+// Speaker volume levels offered to the player (1..AUDIO_VOLUME_LEVELS). The
+// default keeps the first accepted -12 dB output; the top is 0 dB, the
+// codec's clean full scale at the amplifier.
+#define AUDIO_VOLUME_LEVELS 7
+#define AUDIO_VOLUME_DEFAULT_LEVEL 3
+
+// Codec output gain in dB for a level; out-of-range levels are clamped.
+int audio_volume_db(int level);
+
 typedef struct {
     uint32_t blocks;
     uint32_t frames;

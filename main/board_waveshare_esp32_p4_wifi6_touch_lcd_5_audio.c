@@ -8,6 +8,7 @@
 
 #if CONFIG_BEHOLDER_AUDIO
 
+#include "audio_pcm.h"
 #include "board.h"
 #include "board_waveshare_esp32_p4_wifi6_touch_lcd_5.h"
 
@@ -29,6 +30,7 @@ static const char *TAG = "waveshare-p4-audio";
 
 typedef struct {
     i2s_chan_handle_t tx;
+    const audio_codec_if_t *codec;
     uint32_t underruns;
 } sink_ctx_t;
 
@@ -54,6 +56,14 @@ static esp_err_t sink_write(void *ctx, const int16_t *stereo, size_t bytes, size
 static uint32_t sink_take_underruns(void *ctx)
 {
     return __atomic_exchange_n(&((sink_ctx_t *)ctx)->underruns, 0, __ATOMIC_RELAXED);
+}
+
+static esp_err_t sink_set_volume_db(void *ctx, int db)
+{
+    const audio_codec_if_t *codec = ((sink_ctx_t *)ctx)->codec;
+    // esp_codec_dev subtracts the amplifier supply gain, so 0 dB is full scale
+    // at the amplifier; the I2C master driver serialises this with touch.
+    return codec->set_vol(codec, (float)db) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
 static esp_err_t start_i2s(i2s_chan_handle_t *tx)
@@ -126,8 +136,9 @@ static esp_err_t start_codec(i2c_master_bus_handle_t bus, uint8_t address)
     };
     // Set the level before enable() powers the amplifier and unmutes.
     if (codec->set_fs(codec, &fs) == ESP_CODEC_DEV_OK &&
-        codec->set_vol(codec, CONFIG_BEHOLDER_AUDIO_CODEC_VOLUME_DB) == ESP_CODEC_DEV_OK &&
+        codec->set_vol(codec, (float)audio_volume_db(AUDIO_VOLUME_DEFAULT_LEVEL)) == ESP_CODEC_DEV_OK &&
         codec->enable(codec, true) == ESP_CODEC_DEV_OK) {
+        sink_ctx.codec = codec;
         return ESP_OK;
     }
     codec->close(codec);
@@ -179,11 +190,12 @@ const audio_sink_t *board_audio_open(void)
         .ctx = &sink_ctx,
         .write = sink_write,
         .take_underruns = sink_take_underruns,
+        .set_volume_db = sink_set_volume_db,
     };
     ESP_LOGI(TAG, "ES8311 at 0x%02x, %u Hz 16-bit I2S, MCLK 256fs (APLL), %u x %u-frame DMA, "
-             "codec volume %d dB, amplifier GPIO%d on",
+             "default volume %d dB, amplifier GPIO%d on",
              address, (unsigned)sink.sample_rate, (unsigned)sink.queue_blocks,
-             (unsigned)CONFIG_BEHOLDER_AUDIO_BLOCK_FRAMES, CONFIG_BEHOLDER_AUDIO_CODEC_VOLUME_DB,
+             (unsigned)CONFIG_BEHOLDER_AUDIO_BLOCK_FRAMES, audio_volume_db(AUDIO_VOLUME_DEFAULT_LEVEL),
              AUDIO_PA_GPIO);
     return &sink;
 }

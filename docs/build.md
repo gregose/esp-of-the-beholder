@@ -398,9 +398,30 @@ Change them in the board's `sdkconfig.defaults`, never in `build/sdkconfig`:
 | `BEHOLDER_AUDIO_BLOCK_FRAMES` | 512 | 11.6 ms per block at 44.1 kHz |
 | `BEHOLDER_AUDIO_DMA_BLOCKS` | 6 | I2S DMA descriptors of one block each (about 70 ms queued) |
 | `BEHOLDER_AUDIO_VOLUME_PERCENT` | 100 | Digital gain before the codec |
-| `BEHOLDER_AUDIO_CODEC_VOLUME_DB` | −12 | ES8311 output level (−60..0) |
 | `BEHOLDER_AUDIO_TEST_TONE_MS` | 0 | A non-zero value plays a quiet triangle tone for this long at start, for wiring checks |
 | `BEHOLDER_AUDIO_TASK_CORE` / `_PRIORITY` | 0 / 6 | ScummVM runs on core 1 at priority 4; touch uses priority 5 |
+
+Speaker volume (#64) is a player setting, not a Kconfig option. EOB's
+**Camp → Preferences** menu gets a "Volume: N of 7" row directly under "Sounds
+are ON/OFF". Each tap steps to the next level and wraps from 7 back to 1.
+"Sounds are ON/OFF" and "Bar Graphs" behave as before.
+
+- **Settings.** The backend registers `device_volume_levels`=7 and
+  `device_volume`=3. The engine shows the row only when those defaults exist,
+  so it doesn't appear on Sunton, on other platforms or in stock ScummVM. It
+  is also limited to DOS and to non-Chinese menus.
+- **Applying a tap.** The engine writes `device_volume` to the application
+  domain of `/scummvm-data/scummvm.ini` and calls
+  `OSystem::applyBackendSettings()`. The backend maps the level with
+  `audio_volume_db()` in `main/audio_pcm.c` and passes it to the sink's
+  `set_volume_db`, which on the P4 is the ES8311 DAC gain over I2C.
+- **Levels.** 1–7 are −24, −18, −12, −9, −6, −3 and 0 dB. Level 3 keeps the
+  −12 dB that passed the listening test. Level 7 is 0 dB, the codec's clean
+  full scale at the amplifier and 12 dB louder.
+- **Persistence.** Leaving the camp menu flushes the level with the other
+  settings (`writeSettings()`), and boot applies it before the game starts.
+- **Logging.** Each change logs
+  `scummvm: device volume level N/7 (X dB)`.
 
 Every 10 s the log prints
 `audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=...`.
@@ -448,7 +469,10 @@ Troubleshooting:
   shares it). A touch failure at boot also points to the bus.
 - Stats look normal but there is no sound: check the speaker on the `SPK`
   header and the amplifier line. Set `BEHOLDER_AUDIO_TEST_TONE_MS` to rule
-  out game state, and raise `BEHOLDER_AUDIO_CODEC_VOLUME_DB` towards 0.
+  out game state, and raise the Camp → Preferences volume towards 7 of 7.
+- Volume row missing from Preferences: look for the boot line
+  `device volume level ...`. Without it, the sink failed to open or has no
+  volume control.
 - `underruns`/`late` rising: the mixer is missing its budget. Check
   `mix_max_us` and `cpu`, then consider 22050 Hz or more DMA blocks (this adds
   latency).
