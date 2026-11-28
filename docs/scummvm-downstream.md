@@ -110,3 +110,12 @@ Each group is a separate `scummvm:` commit.
   the frame after a hover; a tap warps and clicks in one frame, so it counted
   the previously tapped spell. Taps off a listed spell do nothing. Touch mode
   off, keyboard controls and SegaCD are unchanged.
+- `third_party/scummvm/engines/kyra/graphics/eob_anim_pacing.h` (new),
+  `third_party/scummvm/engines/kyra/graphics/screen_eob.cpp` (#35): after an
+  `updateScreen()` slower than one 60 Hz frame, schedule the next frame of
+  `drawExplosion` (Magic Missile and other impact explosions) and
+  `drawVortex` (Cone of Cold) one frame after the update ended. Upstream
+  makes that frame due immediately; once a full Sunton present spans two
+  panel refreshes, every particle step presents and a 0.5 s explosion takes
+  minutes. Fast updates keep the upstream schedule; particle motion, colors
+  and the game state are unchanged.
