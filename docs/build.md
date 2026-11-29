@@ -173,7 +173,8 @@ gameplay capture showed the revised icon. Reset history recorded two
 `POWERON` boots; one occurred during serial use for an unexplained reason.
 Another serial open did not reset the device. These observations do not
 isolate USB transitions or establish the cause; the wall-charger comparison
-is still pending.
+is still pending. A Sunton debug build at `a26df4ae9db` succeeded with
+reset history disabled and its state absent from the firmware.
 
 **Bounded device evidence (2026-11-28).** Debug firmware at
 `a43b39ec5903b90570c098709b8b1ed6d6eaed6e` built in the pinned SBX.
