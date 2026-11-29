@@ -771,6 +771,77 @@ Troubleshooting:
   `CONFIG_I2S_ISR_IRAM_SAFE=y`. The mixer task itself still runs from flash
   and stalls during writes, so a longer DMA queue is the next lever.
 
+### Autosave, resume on boot and quit to title (#68)
+
+With a battery fitted, the Waveshare restarts whenever USB is plugged in or
+unplugged (#67). The POWER button cuts power, so the firmware gets no
+clean-shutdown signal. Every boot is therefore treated as a possible power
+loss, and the goal is to make a restart cheap.
+
+Resume on boot. This is `CONFIG_BEHOLDER_RESUME_ON_BOOT`, set to `y` only in
+the Waveshare defaults; the Sunton is unchanged (#37).
+
+- ScummVM's own autosave writes Kyra/EOB slot 999. The default period is
+  `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` (Waveshare: 120 s; upstream: 300 s).
+  An explicit `autosave_period` in `scummvm.ini` overrides it. Kyra skips an
+  autosave while saving is not allowed (menus, dialogues) and retries a full
+  period later.
+- Every file written directly in the save directory goes to
+  `<name>.tmp` and is then renamed over the old file. An interrupted write
+  keeps the previous autosave and manual saves; a stale `.tmp` is harmless.
+- After each save is committed during gameplay, the backend records its
+  file name in `/scummvm-data/resume-save` (tmp + fsync + rename, skipped when
+  unchanged). Writes made before the engine first allows saving, such as
+  EOB's import of original saves, are ignored.
+- At boot, if the record names a save that the engine still lists under that
+  slot, the backend sets the transient `save_slot`. Kyra then skips the intro
+  and main menu and loads it. The serial log shows
+  `resume: ... resuming <save> (slot N)`.
+- The record is not used after a panic or watchdog reset (to avoid a crash
+  loop); it is kept, so the next normal power cycle resumes. A fatal error
+  clears it.
+- Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
+  LittleFS partition is negligible with wear levelling.
+
+Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
+the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
+backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
+launcher. With the option on, when the engine ends with a quit or a
+return-to-launcher request, `engineDone()` clears the resume record and
+restarts the device. This
+covers EOB Camp → Quit Game, the main menu's Quit, cancelling the load menu
+after the party dies, and the global menu's Return to Launcher. The next boot
+plays the intro and shows the game's main menu. Later resets (USB
+plug/unplug) also stay at the menu until gameplay commits a new save. Engine
+start-up errors still show ScummVM's error dialog, so a bad game path cannot
+cause a restart loop.
+
+Limits:
+
+- EOB's in-game load menu lists slots up to 989, so the autosave (999) can
+  only be reached by resuming on boot.
+- After loading an older manual save, resume still points at the newest
+  committed save until the next autosave.
+- Loss is bounded by the period plus any time saving was not allowed.
+- LittleFS rename-over-existing is relied on to replace atomically.
+
+Device loop (human in the loop): build the P4, flash app-only to keep saves,
+and then check the following:
+
+1. Play for more than 2 minutes outside menus, then unplug or replug USB. The
+   game should resume near that point.
+2. Camp → Quit Game → Yes should reach EOB's main menu, not the launcher.
+3. Unplug or replug again; it should stay at the main menu.
+4. Note any audio or display hitch during the autosave.
+
+Status: built for both boards and host-tested (`tests/test_resume_state.py`).
+Device behaviour is **unverified** until Greg's play test.
+
+Troubleshooting: if boot goes to the title, look for the `resume:` log line.
+It reports a missing record, a crash reset, a save that no longer matches its
+slot, or a cleared record. Delete `/scummvm-data/resume-save` (or quit from
+Camp) to stop resuming.
+
 ### Opt-in performance profile (#40)
 
 `bash tools/build.sh` (or `BUILD_PROFILE=debug`) remains the default:
