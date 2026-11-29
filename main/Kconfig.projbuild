@@ -113,10 +113,12 @@ menu "ESP of the Beholder resume"
             Treat every boot as a possible power loss (#68). Saves in the
             ScummVM save directory are written atomically, the backend records
             the save last committed during gameplay in
-            /scummvm-data/resume-save, and the next boot loads it. A normal
-            quit or a fatal error clears the record so the next boot starts at
-            the title; after a panic or watchdog reset the record is kept but
-            not used for that boot. Enabled only in the Waveshare profile.
+            /scummvm-data/resume-save, and the next boot loads it. A quit
+            records "title" so later boots open EOB's main menu without the
+            intro, with the autosave first in its Load menu; a fatal error
+            removes the record. After a panic or watchdog reset the record is
+            kept but not used for that boot. Enabled only in the Waveshare
+            profile.
 
     config BEHOLDER_AUTOSAVE_PERIOD_S
         int "Autosave interval (seconds)"
@@ -125,8 +127,8 @@ menu "ESP of the Beholder resume"
         depends on BEHOLDER_RESUME_ON_BOOT
         help
             Default for ScummVM's autosave_period (normally 300 s). A value in
-            scummvm.ini overrides it. ScummVM retries 5 minutes later when the
-            game does not allow saving at the scheduled time.
+            scummvm.ini overrides it. An autosave that falls due while the game
+            does not allow saving runs as soon as saving is allowed again.
 
     config BEHOLDER_QUIT_TO_TITLE
         bool "Restart to the game title instead of the ScummVM launcher on quit"

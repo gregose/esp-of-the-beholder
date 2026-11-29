@@ -9,6 +9,9 @@
 #include <stddef.h>
 
 #define RESUME_NAME_MAX 64
+// Marker content after a quit: boot to the title menu without the intro. Not
+// a save name, which always ends in ".<digits>".
+#define RESUME_MARKER_TITLE "title"
 
 typedef enum {
     RESUME_WRITE_ERROR = -1,

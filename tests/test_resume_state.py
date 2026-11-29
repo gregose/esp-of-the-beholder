@@ -94,6 +94,12 @@ class ResumeStateTests(unittest.TestCase):
         self.assertTrue(self.lib.resume_marker_clear(str(self.marker).encode()))
         self.assertIsNone(self.read())
 
+    def test_title_marker_round_trips_and_is_never_a_save_slot(self):
+        self.assertEqual(self.write("eob.999"), WRITTEN)
+        self.assertEqual(self.write("title"), WRITTEN)
+        self.assertEqual(self.read(), "title")
+        self.assertIsNone(self.slot("title"))
+
     def test_unchanged_write_does_not_touch_the_file(self):
         self.assertEqual(self.write("eob.999"), WRITTEN)
         os.utime(self.marker, (1, 1))

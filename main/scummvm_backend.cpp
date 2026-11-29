@@ -53,7 +53,8 @@ static const char *const DEVICE_VOLUME_KEY = "device_volume";
 static const char *const DEVICE_VOLUME_LEVELS_KEY = "device_volume_levels";
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 // Names the save file last committed during gameplay; the next boot loads it
-// (#68). Removed on a normal quit or a fatal error so those boot to the title.
+// (#68). A quit records RESUME_MARKER_TITLE so later boots skip the intro to
+// the title; a fatal error removes it so the next boot plays the intro.
 static const char *const RESUME_MARKER_PATH = "/scummvm-data/resume-save";
 // Saves written before the engine first allows saving (e.g. EOB's import of
 // the original "Quick Start Party") are not gameplay and are not recorded.
@@ -62,28 +63,18 @@ static bool resumeArmed = false;
 static void resumeSaveCommitted(const Common::String &path) {
 	const char *slash = strrchr(path.c_str(), '/');
 	const char *name = slash ? slash + 1 : path.c_str();
-	if (!resumeArmed) {
-		ESP_LOGI("resume", "save %s written before gameplay; not recorded", name);
-		return;
-	}
-	switch (resume_marker_write(RESUME_MARKER_PATH, name)) {
-	case RESUME_WRITE_WRITTEN:
-		ESP_LOGI("resume", "resume save set to %s", name);
-		break;
-	case RESUME_WRITE_UNCHANGED:
-		ESP_LOGI("resume", "save %s committed; resume save unchanged", name);
-		break;
-	default:
+	if (resumeArmed && resume_marker_write(RESUME_MARKER_PATH, name) == RESUME_WRITE_ERROR)
 		ESP_LOGW("resume", "cannot record resume save %s errno=%d", name, errno);
-		break;
-	}
 }
 
-static void resumeClear(const char *why) {
-	if (resume_marker_clear(RESUME_MARKER_PATH))
-		ESP_LOGI("resume", "%s; next boot starts at the title", why);
-	else
-		ESP_LOGW("resume", "%s; cannot clear resume save errno=%d", why, errno);
+static void resumeAtTitle() {
+	if (resume_marker_write(RESUME_MARKER_PATH, RESUME_MARKER_TITLE) == RESUME_WRITE_ERROR)
+		ESP_LOGW("resume", "cannot record quit to title errno=%d", errno);
+}
+
+static void resumeClear() {
+	if (!resume_marker_clear(RESUME_MARKER_PATH))
+		ESP_LOGW("resume", "cannot clear resume save errno=%d", errno);
 }
 
 static bool resetIsCrash(esp_reset_reason_t reason) {
@@ -176,7 +167,11 @@ public:
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		resumeArmed = false;
 		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), resumeSaveCommitted);
-		ESP_LOGI("resume", "autosave every %d s", ConfMan.getInt("autosave_period"));
+		// Read by the engine (vendored, #68): list the autosave first in EOB's
+		// load menu, and retry a disallowed autosave as soon as saving is
+		// allowed instead of 5 minutes later.
+		ConfMan.setBool("eob_load_menu_autosave", true, Common::ConfigManager::kTransientDomain);
+		ConfMan.setBool("autosave_retry_when_allowed", true, Common::ConfigManager::kTransientDomain);
 		selectResumeSlot();
 #endif
 	}
@@ -196,11 +191,9 @@ public:
 		if (!events->shouldQuit() && !events->shouldReturnToLauncher())
 			return;
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeClear("game quit");
+		resumeAtTitle();
 #endif
 #if CONFIG_BEHOLDER_QUIT_TO_TITLE
-		ESP_LOGI(TAG, "game quit; restarting to the title instead of the ScummVM launcher");
-		vTaskDelay(pdMS_TO_TICKS(50));
 		esp_restart();
 #endif
 	}
@@ -208,7 +201,7 @@ public:
 
 	void fatalError() override {
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeClear("fatal error");
+		resumeClear();
 #endif
 		ModularMixerBackend::fatalError();
 	}
@@ -216,10 +209,8 @@ public:
 	bool pollEvent(Common::Event &event) override {
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		if (!resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently()) {
+		if (!resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently())
 			resumeArmed = true;
-			ESP_LOGI("resume", "gameplay reached; recording saves for resume");
-		}
 #endif
 		event.type = Common::EVENT_INVALID;
 		if (nextTextEvent(event)) return true;
@@ -342,7 +333,10 @@ private:
 		char name[RESUME_NAME_MAX];
 		int slot;
 		if (!resume_marker_read(RESUME_MARKER_PATH, name, sizeof(name))) {
-			ESP_LOGI("resume", "no resume save; starting at the title");
+			ESP_LOGI("resume", "no resume save; starting with the intro");
+		} else if (strcmp(name, RESUME_MARKER_TITLE) == 0) {
+			ConfMan.setBool("eob_skip_intro", true, Common::ConfigManager::kTransientDomain);
+			ESP_LOGI("resume", "last session quit to the title; skipping the intro");
 		} else if (resetIsCrash(reason)) {
 			ESP_LOGW("resume", "reset reason %d is a crash; not resuming %s this boot", (int)reason, name);
 		} else if (!g_engine || !resume_slot_from_name(name, &slot) ||
