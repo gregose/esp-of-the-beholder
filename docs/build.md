@@ -811,7 +811,7 @@ the Waveshare defaults; the Sunton is unchanged (#37).
   uses EOB's existing scrolling message renderer, not a serial log or popup;
   manual saves, deferred attempts and failed writes do not show it. Focused
   SBX tests exercise success, repeat, failure, deferral and option-off paths;
-  its physical appearance is unverified (no device flash for this follow-up).
+  Greg observed the message on the Waveshare in the EOB1 play check below.
 - After each save is committed during gameplay, the backend records its
   file name in `/scummvm-data/resume-save` (tmp + fsync + rename, skipped when
   unchanged). Writes made before the engine first allows saving, such as
@@ -947,14 +947,20 @@ target, which keeps the restart.
 Autosave preference follow-up: focused SBX checks exercise the production
 setting setter, boot selection, marker updates and autosave scheduler with
 stub config/engine interfaces, including persistence, Off with an existing
-manual-save resume target, re-enable and continued manual saves. The toggle
-and `Game autosaved` message have not been flashed or physically checked;
-no hardware acceptance is claimed. To check later, use SCREENSHOT PARTY,
-toggle Off, make a manual save in an unused slot (never slot 3), reset and
-confirm the title, load manually, toggle On, play for a full period and
-confirm the message and resumed position after another reset. If the row is
-missing, confirm the Waveshare resume-enabled firmware and a DOS EOB target;
-other engines/platforms do not expose this native EOB preference.
+manual-save resume target, re-enable and continued manual saves. Greg's
+Waveshare EOB1 play check passed on 2026-11-28 CST with app-only firmware
+`0d94110ea9b` (app SHA-256
+`2400cf941df68a187cbbf556f20e80d834e7b789e38e354b72196994dbd82e07`):
+with the setting Off, a restart opened the title and the setting remained
+Off after manual load; after switching On, `Game autosaved` appeared in the
+player message window and a restart resumed the autosaved position.
+
+To repeat the check, use SCREENSHOT PARTY, toggle Off, make a manual save in
+an unused slot (never slot 3), reset and confirm the title, load manually,
+toggle On, play for a full period and confirm the message and resumed
+position after another reset. If the row is missing, confirm the Waveshare
+resume-enabled firmware and a DOS EOB target; other engines/platforms do
+not expose this native EOB preference.
 
 ### Screenshot save (neutral party)
 
