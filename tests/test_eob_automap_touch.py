@@ -458,5 +458,87 @@ class AutomapButtonDrawTests(unittest.TestCase):
             self.assertEqual(buttons[0][2], c["kColorStoneEdge" if pressed == 0 else "kColorStoneHi"])
 
 
+LAYOUT_STUB = r"""
+#include "eob_touch.h"
+template<class T> T MAX(T a, T b) { return a > b ? a : b; }
+template<class T> T MIN(T a, T b) { return a < b ? a : b; }
+template<class T> T CLIP(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
+namespace Kyra {
+struct Automap_EoB {
+	%(layout)s
+	bool _touch;
+	AutomapLayout createLayout(int width, int height) const;
+};
+%(create)s
+}
+extern "C" void layout(int touch, int w, int h, int *out) {
+	Kyra::Automap_EoB a;
+	a._touch = touch != 0;
+	Kyra::Automap_EoB::AutomapLayout l = a.createLayout(w, h);
+	int v[] = { l.cell, l.offX, l.offY, l.frame, l.mapX, l.mapY, l.mapW, l.mapH,
+		l.sideX, l.sideY, l.sideW, l.sideH, l.colX, l.colY, l.colW, l.colH, l.footY };
+	for (int i = 0; i < 17; ++i)
+		out[i] = v[i];
+}
+"""
+
+LAYOUT_FIELDS = ("cell", "offX", "offY", "frame", "mapX", "mapY", "mapW", "mapH",
+                 "sideX", "sideY", "sideW", "sideH", "colX", "colY", "colW", "colH", "footY")
+
+
+class AutomapLayoutTests(unittest.TestCase):
+    """The touch column, map and side panel must not overlap (#75)."""
+
+    @classmethod
+    def setUpClass(cls):
+        source = AUTOMAP.read_text()
+        header = (KYRA / "gui/automap_eob.h").read_text()
+        shim = LAYOUT_STUB % {
+            "layout": re.search(r"struct AutomapLayout \{.*?\};", header, re.S).group(0),
+            "create": extract(source, "Automap_EoB::AutomapLayout Automap_EoB::createLayout("),
+        }
+        cls.temp = tempfile.TemporaryDirectory()
+        path = Path(cls.temp.name) / "layout.cpp"
+        path.write_text(shim)
+        library = Path(cls.temp.name) / "layout.so"
+        subprocess.run([shutil.which("c++") or "c++", "-std=c++11", "-Wall", "-Werror",
+                        "-shared", "-fPIC", "-I", str(KYRA / "engine"), str(path),
+                        "-o", str(library)], check=True)
+        cls.lib = ctypes.CDLL(str(library))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def layout(self, touch, w, h):
+        out = (ctypes.c_int * len(LAYOUT_FIELDS))()
+        self.lib.layout(int(touch), w, h, out)
+        return dict(zip(LAYOUT_FIELDS, out))
+
+    def test_regions_do_not_overlap_and_the_floor_fits(self):
+        # 1280x720 is the Waveshare P4 overlay; 800x480 is the Sunton.
+        for w, h in ((1280, 720), (800, 480)):
+            for touch in (True, False):
+                with self.subTest(w=w, h=h, touch=touch):
+                    l = self.layout(touch, w, h)
+                    col = (l["colX"], l["colX"] + l["colW"])
+                    mp = (l["mapX"], l["mapX"] + l["mapW"])
+                    side = (l["sideX"], l["sideX"] + l["sideW"])
+                    if touch:
+                        self.assertLessEqual(col[1], mp[0])
+                    self.assertLessEqual(mp[1], side[0])
+                    self.assertLessEqual(side[1], w - l["frame"])
+                    grid = 32 * l["cell"]
+                    self.assertGreaterEqual(l["offX"], mp[0])
+                    self.assertLessEqual(l["offX"] + grid, mp[1])
+                    self.assertGreaterEqual(l["offY"], l["mapY"])
+                    self.assertLessEqual(l["offY"] + grid, l["footY"])
+
+    def test_p4_side_panel_uses_the_right_edge(self):
+        l = self.layout(True, 1280, 720)
+        self.assertEqual(l["sideX"] + l["sideW"], 1280 - l["frame"])
+        self.assertEqual(l["cell"], 19)
+
+
 if __name__ == "__main__":
     unittest.main()

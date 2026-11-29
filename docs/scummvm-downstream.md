@@ -247,7 +247,9 @@ off the automap is unchanged.
   Because `GUI_EoB::processButtonList` returns 0 for a button release when
   there is no button list, the map loop detects the lift of a pressed touch
   button from `EventManager::getButtonState()` (fixed 2026-11-28 after Back
-  did not close the map on the Waveshare).
+  did not close the map on the Waveshare). Fixed 2026-11-29 (#75): the side
+  panel's x position did not include the button column, so on the Waveshare
+  the legend covered the right 142 px of the map; it now starts after the map.
 - `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
   compass area, button geometry, hit tests, floor stepping and tap
   resolution, used by the host tests.
