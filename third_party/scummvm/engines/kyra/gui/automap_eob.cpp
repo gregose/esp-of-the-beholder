@@ -676,7 +676,9 @@ Automap_EoB::AutomapLayout Automap_EoB::createLayout(int width, int height) cons
 	l.mapY = inY;
 	l.mapW = inW - l.sideW - gap - colTotal;
 	l.mapH = inH;
-	l.sideX = inX + l.mapW + gap;
+	// Downstream #75: start the side panel after the map, which already
+	// includes the touch column offset, so the panel does not cover the map.
+	l.sideX = l.mapX + l.mapW + gap;
 	l.sideY = inY;
 	l.sideH = inH;
 
