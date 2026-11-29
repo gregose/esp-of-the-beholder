@@ -262,6 +262,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_amigaCurSoundFile = -1;
 	_prefMenuPlatformOffset = 0;
 	_prefMenuDeviceVolume = false;
+	_prefMenuGameAutosave = false;
 	_lastVIntTick = _totalEnemiesKilled = _totalSteps = 0;
 	_levelMaps = 0;
 	_closeSpellbookAfterUse = false;
@@ -817,6 +818,8 @@ void EoBCoreEngine::registerDefaultSettings() {
 }
 
 void EoBCoreEngine::readSettings() {
+	if (ConfMan.hasDefault("game_autosave"))
+		setAutosaveInterval(ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain) ? ConfMan.getInt("autosave_period") : 0);
 	_configHpBarGraphs = ConfMan.getBool("hpbargraphs");
 	_configMouseBtSwap = ConfMan.getBool("mousebtswap");
 	_configADDRuleEnhancements = ConfMan.getBool("addrules");
@@ -838,6 +841,14 @@ void EoBCoreEngine::readSettings() {
 		_sound->enableMusic(_configNullSound ? false : _configMusic);
 		_sound->enableSFX(_configNullSound ? false : _configSounds);
 	}
+}
+
+// non-original (#68): application-wide autosave/resume preference offered by the backend.
+void EoBCoreEngine::setGameAutosaveEnabled(bool enabled) {
+	ConfMan.setBool("game_autosave", enabled, Common::ConfigManager::kApplicationDomain);
+	setAutosaveInterval(enabled ? ConfMan.getInt("autosave_period") : 0);
+	_system->applyBackendSettings();
+	ConfMan.flushToDisk();
 }
 
 void EoBCoreEngine::writeSettings() {

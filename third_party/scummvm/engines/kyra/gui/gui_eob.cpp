@@ -1843,7 +1843,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 	_dlgButtonHeight2(vm && vm->game() == GI_EOB2 && vm->gameFlags().lang == Common::Language::ZH_TWN ? 17 : 14),
 	_dlgButtonLabelYOffs(vm && vm->game() == GI_EOB2 && vm->gameFlags().lang == Common::Language::ZH_TWN ? 1 : 3) {
 
-	_menuStringsPrefsTemp = new char*[4]();
+	_menuStringsPrefsTemp = new char*[5]();
 	_saveSlotStringsTemp = new char*[6];
 	for (int i = 0; i < 6; i++) {
 		_saveSlotStringsTemp[i] = new char[52]();
@@ -1914,7 +1914,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 
 GUI_EoB::~GUI_EoB() {
 	if (_menuStringsPrefsTemp) {
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < 5; i++)
 			delete[] _menuStringsPrefsTemp[i];
 		delete[] _menuStringsPrefsTemp;
 	}
@@ -2724,10 +2724,16 @@ void GUI_EoB::runCampMenu() {
 		}
 
 		if (inputFlag == _vm->_keyMap[Common::KEYCODE_KP3] || inputFlag == _vm->_keyMap[Common::KEYCODE_PAGEDOWN] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP1] || inputFlag == _vm->_keyMap[Common::KEYCODE_END]) {
-			highlightButton = _vm->gui_getButton(buttonList, _vm->_menuDefs[lastMenu].firstButtonStrId + _vm->_menuDefs[lastMenu].numButtons);
+			int index = _vm->_menuDefs[lastMenu].firstButtonStrId + _vm->_menuDefs[lastMenu].numButtons;
+			if (lastMenu == 2 && _vm->_prefMenuGameAutosave)
+				index -= _vm->_prefMenuPlatformOffset;
+			highlightButton = _vm->gui_getButton(buttonList, index);
 			inputFlag = _vm->_keyMap[Common::KEYCODE_UP];
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_KP7] || inputFlag == _vm->_keyMap[Common::KEYCODE_HOME] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP9] || inputFlag == _vm->_keyMap[Common::KEYCODE_PAGEUP]) {
-			highlightButton = _vm->gui_getButton(buttonList, _vm->_menuDefs[lastMenu].firstButtonStrId + 1);
+			int index = _vm->_menuDefs[lastMenu].firstButtonStrId + 1;
+			if (lastMenu == 2 && _vm->_prefMenuGameAutosave)
+				index -= _vm->_prefMenuPlatformOffset;
+			highlightButton = _vm->gui_getButton(buttonList, index);
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_KP8] || inputFlag == _vm->_keyMap[Common::KEYCODE_UP] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP2] || inputFlag == _vm->_keyMap[Common::KEYCODE_DOWN]) {
 			if (prevHighlightButton) {
 				int dir = (inputFlag == _vm->_keyMap[Common::KEYCODE_UP]) ? -1 : 1;
@@ -2795,6 +2801,12 @@ void GUI_EoB::runCampMenu() {
 				// fall through
 
 			case 0x8010:
+				if (inputFlag == 0x8010 && lastMenu == 2 && _vm->_prefMenuGameAutosave && _vm->_prefMenuDeviceVolume) {
+					_vm->setGameAutosaveEnabled(!ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain));
+					newMenu = 2;
+					keepButtons = true;
+					break;
+				}
 				if (_vm->gameFlags().platform == Common::kPlatformSegaCD && inputFlag == 0x8010) {
 					_vm->_configMouse ^= true;
 					newMenu = 2;
@@ -2903,6 +2915,12 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x800F:
+				if (_vm->_prefMenuGameAutosave && !_vm->_prefMenuDeviceVolume) {
+					_vm->setGameAutosaveEnabled(!ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain));
+					newMenu = 2;
+					keepButtons = true;
+					break;
+				}
 				if (_vm->gameFlags().platform == Common::kPlatformFMTowns || _vm->gameFlags().platform == Common::kPlatformPC98 || _vm->_prefMenuDeviceVolume) {
 					if (_vm->gameFlags().platform == Common::kPlatformFMTowns)
 						_vm->_config2431 ^= true;
@@ -2916,6 +2934,10 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x8011:
+				if (lastMenu == 2 && _vm->_prefMenuGameAutosave) {
+					newMenu = 0;
+					break;
+				}
 				if (_vm->_configMouse)
 					_vm->_mouseSpeed = (_vm->_mouseSpeed + 1) % 5;
 				else
@@ -5187,12 +5209,21 @@ void GUI_EoB::updateOptionsStrings() {
 		_menuStringsPrefsTemp[3] = new char[volume.size() + 1];
 		Common::strlcpy(_menuStringsPrefsTemp[3], volume.c_str(), volume.size() + 1);
 	}
+	if (_vm->_prefMenuGameAutosave) {
+		const Common::String autosave = Common::String::format("Game auto save: %s",
+			_vm->_menuStringsOnOff[ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain) ? 0 : 1]);
+		delete[] _menuStringsPrefsTemp[4];
+		_menuStringsPrefsTemp[4] = new char[autosave.size() + 1];
+		Common::strlcpy(_menuStringsPrefsTemp[4], autosave.c_str(), autosave.size() + 1);
+	}
 }
 
 const char *GUI_EoB::getMenuString(int id) {
 	static const char empty[] = "";
 
-	if (id >= 69)
+	if (id == 73 && _vm->_prefMenuGameAutosave)
+		return _menuStringsPrefsTemp[4];
+	else if (id >= 69)
 		return _vm->_menuStringsTransfer[id - 69];
 	else  if (id == 68)
 		return _vm->_transferStringsScummVM[0];

@@ -302,6 +302,7 @@ protected:
 	void registerDefaultSettings() override;
 	void readSettings() override;
 	void writeSettings() override;
+	void setGameAutosaveEnabled(bool enabled);
 
 	const uint8 **_largeItemShapes;
 	const uint8 **_smallItemShapes;
@@ -1274,6 +1275,7 @@ protected:
 
 	int _prefMenuPlatformOffset;
 	bool _prefMenuDeviceVolume;
+	bool _prefMenuGameAutosave;
 	bool _configMouse;
 	bool _config2431;
 	int _mouseSpeed;
