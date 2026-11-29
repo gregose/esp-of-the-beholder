@@ -873,6 +873,8 @@ protected:
 	int _configTouchRepeatDelayMs;
 	int _configTouchRepeatStepMs;
 	int _configTouchRepeatTurnMs;
+	// non-original: list the autosave first in the load menu (ESP of the Beholder #68)
+	bool _configLoadMenuAutosave;
 	bool touch_handleCharBoxPress(int charIndex);
 	bool touch_completeCharacterSwap();
 	void touch_updateArrowHold(int inputResult);

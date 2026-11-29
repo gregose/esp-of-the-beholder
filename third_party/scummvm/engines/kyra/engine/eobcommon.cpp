@@ -146,6 +146,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_configNPCPatch = false;
 	_configAutomap = false;
 	_configTouchControls = false;
+	_configLoadMenuAutosave = false;
 	_configTouchLongPressMs = 450;
 	_configTouchMoveTolerance = 8;
 	_configTouchRepeatDelayMs = 350;
@@ -735,6 +736,7 @@ void EoBCoreEngine::registerDefaultSettings() {
 	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
 	// non-original: resume after restarts (ESP of the Beholder #68); set by the backend
 	ConfMan.registerDefault("eob_skip_intro", false);
+	ConfMan.registerDefault("eob_load_menu_autosave", false);
 }
 
 void EoBCoreEngine::readSettings() {
@@ -750,6 +752,7 @@ void EoBCoreEngine::readSettings() {
 	_configTouchRepeatDelayMs = MAX(ConfMan.getInt("eob_touch_repeat_delay_ms"), 1);
 	_configTouchRepeatStepMs = MAX(ConfMan.getInt("eob_touch_repeat_step_ms"), 1);
 	_configTouchRepeatTurnMs = MAX(ConfMan.getInt("eob_touch_repeat_turn_ms"), 1);
+	_configLoadMenuAutosave = ConfMan.getBool("eob_load_menu_autosave");
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
 	_configMusic = (_flags.platform == Common::kPlatformPC98 || _flags.platform == Common::kPlatformSegaCD) ? (ConfMan.getBool("music_mute") ? 0 : 1) : (_configSounds ? 1 : 0);
 
