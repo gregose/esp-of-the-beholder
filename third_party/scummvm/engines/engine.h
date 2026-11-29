@@ -739,6 +739,9 @@ public:
 	 */
 	void saveAutosaveIfEnabled();
 
+	// non-original (#68): change the period and restart its timer; zero disables autosaving.
+	void setAutosaveInterval(int seconds);
+
 	/**
 	 * Indicate whether an autosave can currently be done.
 	 */

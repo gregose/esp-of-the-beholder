@@ -159,8 +159,9 @@ diagnostic was removed after the test; see the
 [#67 evidence comment](https://github.com/gregose/esp-of-the-beholder/issues/67#issuecomment-7249566664).
 Brownout settings remain at their defaults; do not disable protection
 or modify the hardware as a workaround. Greg chose autosave and
-resume-on-boot (#68) as a separately tracked mitigation, not a way to
-prevent the electrical reset.
+resume-on-boot (#68; see "Autosave, resume on boot and quit to title"
+below) as a separately tracked mitigation, not a way to prevent the
+electrical reset.
 
 **Icon-spacing device check (2026-11-28).** The spacing fix was
 app-only flashed in debug revision
@@ -771,6 +772,232 @@ Troubleshooting:
   `CONFIG_I2S_ISR_IRAM_SAFE=y`. The mixer task itself still runs from flash
   and stalls during writes, so a longer DMA queue is the next lever.
 
+### Autosave, resume on boot and quit to title (#68)
+
+With a battery fitted, the Waveshare restarts whenever USB is plugged in or
+unplugged (#67). The POWER button cuts power, so the firmware gets no
+clean-shutdown signal. Every boot is therefore treated as a possible power
+loss, and the goal is to make a restart cheap.
+
+Resume on boot. This is `CONFIG_BEHOLDER_RESUME_ON_BOOT`, set to `y` only in
+the Waveshare defaults; the Sunton is unchanged (#37).
+
+- Camp → Preferences → `Game auto save: On/Off` controls both autosave and
+  automatic loading on boot. It defaults to On and persists as
+  `game_autosave` in the application section of `/scummvm-data/scummvm.ini`.
+  Off immediately disables the autosave timer and its success messages,
+  ignores save targets at boot and opens EOB's title without the intro.
+  Existing autosaves and manual saves are not deleted, and manual Save/Load
+  remain available. Each toggle replaces the resume marker with `title`;
+  switching back On starts a fresh autosave period and resumes only after a
+  new save is committed, never by resurrecting the old marker.
+  The row uses the native Preferences buttons and On/Off labels; DOS EOB
+  targets have it only when the backend offers the setting, with or without
+  the Volume row. Sunton does not offer it.
+- ScummVM's own autosave writes Kyra/EOB slot 999. The default period is
+  `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` (Waveshare: 120 s; upstream: 300 s).
+  An explicit `autosave_period` in `scummvm.ini` overrides it.
+- EOB only allows saving in its main loop, not in Camp, menus, dialogues or
+  the title. Upstream ScummVM then postpones the autosave by 5 minutes. The
+  backend sets the transient key `autosave_retry_when_allowed` (vendored,
+  see `docs/scummvm-downstream.md`), so a due autosave instead runs on the
+  first event poll after saving is allowed again.
+- Every file written directly in the save directory goes to
+  `<name>.tmp` and is then renamed over the old file. An interrupted write
+  keeps the previous autosave and manual saves; a stale `.tmp` is harmless.
+- After every successful EOB autosave, including repeated writes to slot 999,
+  the player message window shows `Game autosaved`. The backend enables the
+  transient `eob_autosave_message` option only with resume on boot. The message
+  uses EOB's existing scrolling message renderer, not a serial log or popup;
+  manual saves, deferred attempts and failed writes do not show it. Focused
+  SBX tests exercise success, repeat, failure, deferral and option-off paths;
+  Greg observed the message on the Waveshare in the EOB1 play check below.
+- After each save is committed during gameplay, the backend records its
+  file name in `/scummvm-data/resume-save` (tmp + fsync + rename, skipped when
+  unchanged). Writes made before the engine first allows saving, such as
+  EOB's import of original saves, are ignored.
+- At boot, if the record names a save that the engine still lists under that
+  slot, the backend sets the transient `save_slot`. Kyra then skips the intro
+  and main menu and loads it.
+- The record is not used after a panic or watchdog reset (to avoid a crash
+  loop); it is kept, so the next normal power cycle resumes. A fatal error
+  removes it.
+- Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
+  LittleFS partition is negligible with wear levelling.
+
+Autosave in the Load menu. The backend also sets the transient
+`eob_load_menu_autosave`. When slot 999 holds a readable save, EOB's title
+Load and Camp → Load list an "Autosave" row first (the slot counter shows
+`AUT/989`); manual saves keep their slot numbers and order below it. Before
+the first autosave there is no row, and the Save menu never shows it, so a
+manual slot is never consumed or overwritten.
+
+Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
+the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
+backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
+launcher. With the option on, the backend sets the transient
+`eob_quit_to_title` (vendored), and EOB Camp → Quit Game → Yes ends the main
+loop and returns to EOB's main menu in-process: no restart, launcher, intro
+or splash. The engine stops sound, restores the title font and cursor, skips
+the intro (also for a session that was resumed from a save at start-up) and
+sets the transient `eob_returned_to_title`; the backend's event poll then
+writes `title` to the resume record and disarms resume until gameplay allows
+saving again. Load from that menu restores the full game state, as an
+in-game load does; Start a New Party (or a party transfer) first releases
+level data, reloads item definitions and clears the characters and party
+state. Other ways the engine ends with a quit or a return-to-launcher request
+(`Engine::shouldQuit()`, which includes an engine's own `quitGame()` request
+as well as the event manager's flags) still make `engineDone()` write `title`
+and restart the device: the main menu's Quit, cancelling the load menu after
+the party dies, and the global menu's Return to Launcher. Boots with a `title` record set the transient
+`eob_skip_intro` (vendored), so EoB/Darkmoon open at the main menu without
+the intro; this also applies to a power cycle at the title. The autosave
+stays on flash and can be loaded from the "Autosave" row; loading it (or any
+save) and reaching gameplay makes the next committed save the resume target
+again. Engine start-up errors still show ScummVM's error dialog, so a bad
+game path cannot cause a restart loop. For those other quits a device restart
+is used rather than an in-process engine relaunch because ScummVM clears the transient domain
+(game path and options) between engine runs, and a restart gives a fresh
+heap through the proven boot path.
+
+Limits:
+
+- Loss is bounded by the period only while saving is allowed. Time in Camp,
+  menus or dialogues postpones the autosave until play resumes, so a restart
+  while inside Camp loses everything since the last autosave.
+- After loading an older manual save, resume still points at the newest
+  committed save until the next autosave.
+- LittleFS rename-over-existing is relied on to replace atomically.
+
+Device loop: build the P4 and flash app-only to keep saves. Serial checks
+(`tools.host_device`, an EN reset stands in for a power cut), then one human
+check:
+
+1. Play for more than 2 minutes outside menus; reset. The game resumes there.
+2. Camp → Quit Game → Yes reaches EOB's main menu in-process (serial uptime
+   continues, no boot banner, `resume: returned to the title in-process`);
+   reset and it still opens at the main menu.
+3. Load at the title shows "Autosave" first; loading it resumes play.
+4. Human: unplug or replug USB during play and confirm it resumes nearby;
+   note any audio or display hitch during an autosave.
+
+Status: built for both boards and host-tested (`tests/test_resume_state.py`,
+`tests/test_eob_save_slots.py`). Serial checks on the Waveshare (2026-11-29,
+app-only flash, RTS/EN reset as the power cut, EOB1 DOS/English):
+
+- Every gameplay reset logged `resume: reset reason 1; resuming eob.999
+  (slot 999)` at about 3.9 s and reopened the game at the autosaved position.
+- Period: a turn made 17 s after a resume was lost by a reset at 60 s; a turn
+  made 27 s after a resume survived a reset at 140 s.
+- Saving disallowed at the due time: with Camp open from 93 s to 169 s after
+  a resume, the turn made before Camp was saved on leaving Camp and survived
+  a reset 26 s later. After minutes in the title, character generation and
+  Camp, the first autosave ran within 5 s of leaving Camp.
+- Camp → Quit Game → Yes originally restarted the device to EOB's main menu,
+  about 18 s after the tap (screenshot polling, about 2 s resolution); Greg
+  saw a teal screen, bars and the ScummVM splash first, so the quit was made
+  in-process (below). A reset at the title logged `resume: last session quit to the
+  title; skipping the intro` and reopened the main menu.
+- Title Load and Camp → Load listed "Autosave" first, then the manual saves
+  in slot order; the Save menu had no Autosave row. Loading "Autosave" after
+  a quit restored the autosaved position.
+- Found during these checks: EOB's Camp Quit originally reached the launcher
+  because `engineDone()` checked only the event manager's flags; it now uses
+  `Engine::shouldQuit()`.
+
+Greg's play check (Waveshare, 2026-11-29): unplugging or replugging USB
+during play resumed near where he was, and Load at the title listed and
+restored "Autosave" first. Both passed.
+
+In-process Camp Quit, serial checks (2026-11-29, app-only flash, SCREENSHOT
+PARTY): nine Camp → Quit Game → Yes taps from gameplay (loaded from SCREENSHOT
+PARTY, from "Autosave", or resumed at boot) reached the main menu. Each logged
+`resume: returned to the title in-process` 0.4-0.5 s after the tap, with ESP
+log uptime continuing across the quit (for example 80.6 s before, 88.0 s at
+the tap, 101.4 s after) and no ROM or `boot:` banner, reset reason or start-up
+`resume:` line in the captures. Title Load → SCREENSHOT PARTY or "Autosave"
+then reached gameplay and turning worked, for several consecutive cycles;
+heap checkpoints stayed flat (internal free unchanged, PSRAM free within
+1 KB). An RTS reset at the returned title logged `resume: last session quit
+to the title; skipping the intro`; after loading and an autosave, a gameplay
+reset resumed `eob.999` again. Start a New Party after a return opened
+character generation with all four boxes empty. Found during these checks:
+a session resumed from a save at start-up had not played the intro, so its
+first return played it (one cycle's following taps then missed the menu);
+the return now skips it. The visible transition is
+EOB's own fade to black and back to the title. **Play check passed (Greg,
+2026-11-29):** direct Camp → Quit to the title, then loading "Autosave"
+from the title.
+
+Still unverified: the intro fix on a resumed-at-start-up session (fixed after
+the serial cycles above; Greg's play check did not record which kind of
+session he quit from), creating and playing a complete new party after a
+return, Return-to-title for EOB2/Darkmoon, the absent row before the first autosave (code path only;
+the device already had one), audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
+
+Troubleshooting: each boot logs one `resume:` line. It reports a missing
+record (intro), a quit to the title (intro skipped), a crash reset, a save
+that no longer matches its slot, or the save being resumed. Delete
+`/scummvm-data/resume-save` to stop resuming; Camp → Quit Game returns to the
+title without deleting the autosave and logs `resume: returned to the title
+in-process` (no boot lines follow). If a Camp Quit shows boot output instead,
+the image was built without `CONFIG_BEHOLDER_QUIT_TO_TITLE` or for a SegaCD
+target, which keeps the restart.
+
+Autosave preference follow-up: focused SBX checks exercise the production
+setting setter, boot selection, marker updates and autosave scheduler with
+stub config/engine interfaces, including persistence, Off with an existing
+manual-save resume target, re-enable and continued manual saves. Greg's
+Waveshare EOB1 play check passed on 2026-11-28 CST with app-only firmware
+`0d94110ea9b` (app SHA-256
+`2400cf941df68a187cbbf556f20e80d834e7b789e38e354b72196994dbd82e07`):
+with the setting Off, a restart opened the title and the setting remained
+Off after manual load; after switching On, `Game autosaved` appeared in the
+player message window and a restart resumed the autosaved position.
+
+To repeat the check, use SCREENSHOT PARTY, toggle Off, make a manual save in
+an unused slot (never slot 3), reset and confirm the title, load manually,
+toggle On, play for a full period and confirm the message and resumed
+position after another reset. If the row is missing, confirm the Waveshare
+resume-enabled firmware and a DOS EOB target; other engines/platforms do
+not expose this native EOB preference.
+
+### Screenshot save (neutral party)
+
+Gameplay, party and save-menu screenshots must come from this save. Greg's
+own saves hold personal character names; never capture, publish or commit
+screenshots of them. The save is a manual EOB save on the Waveshare's
+LittleFS, created and reload-checked on 2026-11-29:
+
+- Game target `eob` (Eye of the Beholder, DOS/English), manual slot 3, file
+  `/scummvm-data/saves/eob.003`, label `SCREENSHOT PARTY`.
+- Party: FIGHTER (human male fighter), CLERIC (human female cleric), MAGE (elf
+  male mage), THIEF (human male thief), at the level 1 start, facing north.
+- It is not the "Autosave" row (slot 999, `eob.999`). Play overwrites the
+  autosave every 2 minutes, and it can hold any party.
+
+Select it by its label, not by row position:
+
+1. From EOB's title: Load Game In Progress → `SCREENSHOT PARTY`.
+2. During play: Camp → Game Options → Load Game → `SCREENSHOT PARTY`.
+
+Then capture with the shared commands: `tools.host_device screenshot` on the
+host and `tools.decode_screenshot` in SBX (see the screenshot loop below).
+Navigate freely, but never save over slot 3 or rename it. Loading it makes the
+next autosave, and so the next boot's resume, this party; reload Greg's game
+or tell him before handing the device back. Load menus also show Greg's save
+labels, so crop or avoid them in published images.
+
+If the save is missing, for example after a full merged-image flash
+overwrote LittleFS or on the Sunton (which never had it), recreate it:
+
+1. Start a New Party with the four role names above.
+2. Camp → Game Options → Save Game → the first "Empty Slot", labelled
+   `SCREENSHOT PARTY`.
+3. Update the slot number here.
+
+Never copy names from Greg's saves, and never commit save files.
+
 ### Opt-in performance profile (#40)
 
 `bash tools/build.sh` (or `BUILD_PROFILE=debug`) remains the default:
@@ -1030,7 +1257,7 @@ Logs report free bytes, largest free block and summed per-heap minimum-free byte
 
 Off-device checks cover one-shot execution before ACK, malformed/unavailable requests, log capture and older-firmware rejection using the portable endpoint and mocked serial transport. Physical timing and gameplay impact remain unverified; Greg will check a short play session later. No device access, soak test or strict multi-phase scenario is required for this change.
 
-Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics:
+Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics. For gameplay or party scenes, first load the neutral [screenshot save](#screenshot-save-neutral-party):
 
 ```sh
 python -m tools.host_device screenshot --port "$PORT" \
@@ -1111,6 +1338,7 @@ The full spec, choices and verification status are in [touch-controls.md](touch-
 | Face | Tap | Open the inventory |
 | Face or name strip | Long-press | Start a place swap; tap another character to complete it, or the same one or empty panel to cancel |
 | Movement arrow | Tap / hold | Move once; holding repeats after 350 ms, every 250 ms (steps) or 400 ms (turns) |
+| Compass | Tap | Open the full-screen automap (when ScummVM's `automap` option is on); Up, Down and Back buttons on its left; see [Compass automap check](#compass-automap-check-70) |
 | Anywhere | Extra fingers | Ignored; only the first finger counts, and there is no two-finger right click |
 
 The arrows answer in invisible areas covering the whole compass block (game x 0–67, y 121–175), including the panel's left border. In touch mode there is no pointer unless an item is held. Movement beyond 8 game pixels cancels a tap or long-press.
@@ -1275,9 +1503,30 @@ Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7
 
 **Device evidence (2026-11-28).** Greg play-checked a local, unpushed combined integration of this feature (functional commits through `5d984cfb4b8`) and the #52 Yes/No fix: source `7a55b71b999fcc0964d72def4cbbaf663045daad`, app SHA-256 `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`. He reported that both "look great". Which steps above he exercised individually, and the visible row count, were not reported. No serial log was captured.
 
+### Compass automap check (#70)
+
+**Status: flashed and booted on the Waveshare; Greg confirmed touch Back and accepted the clearer disabled-button appearance on 2026-11-28. Floor switching remains unverified on hardware and will be checked later by Greg.** Built for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only; host coverage is `tests/test_eob_touch.py` and `tests/test_eob_automap_touch.py` in SBX. Behaviour and limits are in [touch-controls.md](touch-controls.md). Flash the candidate app-only (preserves LittleFS saves). Remaining checks, about two minutes, EOB1 (and EOB2 if available), with a party in the dungeon:
+
+1. Note the party's square and facing, and pick up an item so it is held. Tap the compass: the full-screen map opens on the current floor with a stone column on its left holding **Up**, **Down** and **Back**. Check they read as part of the map's stone frame and are easy to hit.
+2. If more than one floor has been visited, tap Up/Down: the map changes floor; a button is drawn as a flat, darker slot with a carved stone arrow and label (no gold, no bevel) and does nothing when no visited floor lies that way. Press a button and slide off before lifting: nothing happens.
+3. Tap **Back**: play resumes on the same square and facing, the held item is still held, and the party neither moved nor attacked.
+4. Open the spellbook and tap the compass area: the spellbook handles the tap and no map opens. Drag from a movement arrow onto the compass and lift: no map. Tab/Esc on a keyboard (serial) still open and close the map.
+
+With `--debugflags=Touch` the serial log shows `eob-touch: automap open level=N`, `automap up|down|back tap|cancel` and `automap close level=N block=N dir=N`. Any capture for the issue must use the SCREENSHOT PARTY save, not Greg's own party. If the compass does nothing, check that touch mode is on, that the `automap` option is not off, and that the spellbook is closed.
+
+Off-device evidence (2026-11-28, pinned SBX): engine commit `20e483014f6`, tests `15f6041a309`, `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` debug build: app 0x428020 bytes, 65% of the smallest app partition free; no new warnings in the changed files. The full host suite passed. The Sunton was not built.
+
+Device evidence (2026-11-28, after merging `main` with #68 autosave): source `e84c04f5259`, debug build, 170 host tests passed in SBX. Host esptool 5.6.0 identified an ESP32-P4 v3.2; the installed partition table matched the build byte for byte (read at 115200; 921600 corrupted the read). The 4,366,528-byte app (SHA-256 `be893dd347758de5fe34230e1c1e009e2a471e1da9773c3d9a779b20266022b5`) was written app-only at 921600, erasing `0x10000`-`0x43afff` below LittleFS at `0xc10000`, and esptool verified its hash. The boot log reported that source, mounted the SD read-only and LittleFS (2,297,856 bytes used), passed the `kyra.dat` checksum and showed about 19.9 MB of free PSRAM before opening EOB1, with no panic or allocation failure. The compass tap, map buttons and Back were not exercised on the device.
+
+Greg then found that touch Back inverted but did not close the map; Escape over serial closed it. Cause: `checkInput(nullptr, ...)` returns 0 for a left-button release, because `GUI_EoB::processButtonList` drops releases flagged `0x800` when it has no button list. The map loop therefore saw only presses. The fix (source `828592cdba3`) detects the lift from `EventManager::getButtonState()`; `tests/test_eob_automap_touch.py` now models the dropped release and fails without it. Device evidence (2026-11-28, source `c794ee00116`, all host tests passed in SBX): esptool 5.6.0 identified an ESP32-P4 v3.2, the partition table matched at 115200, and the app (SHA-256 `0772dab2dd55b01fad94d3f0200199e41f459ef80927855eec58a6d9a7060a2c`) was written app-only at 921600 with the hash verified. Boot reported that source and mounted LittleFS; the autosave resumed play. Injected `--button left` taps logged `automap open level=1` for the compass at (496,540), and `automap back tap` then `automap close level=1 block=656 dir=0` for Back at (91,629), with no further input. Up (91,91) and Down (91,222) logged nothing; on level 1 with no other visited floor both are dimmed, so floor browsing on the device is unverified. Greg has not yet re-checked by finger.
+
+Greg confirmed Back by finger but did not notice that Up/Down were disabled: dimmed gold was too subtle. They are now drawn as flat, darker slots with carved stone markings (source `a4acbb63b02`); `tests/test_eob_automap_touch.py` checks the drawn states and fails with the old look. Device evidence (2026-11-28, source `94d05e071be`, 173 host tests passed in SBX): esptool 5.6.0 identified an ESP32-P4 v3.2, the partition table matched at 115200, and the app (SHA-256 `5ce89a8f87e3634b4b342dd9cc55b9735505d7febd8a795a2dd1c9fcf9a444b7`) was written app-only at 921600 with the hash verified. Boot reported that source, mounted LittleFS and resumed `eob.999`. Injected taps logged `automap open level=1`, nothing for Up at (91,91), and `automap back tap` then `automap close level=1 block=490 dir=0`. The new look was checked only in a host render of the real drawing code with a stand-in font, not a device capture; Greg has not yet seen it on the panel.
+
+Final acceptance (2026-11-28): after the checks recorded above, Greg confirmed Back works by finger, accepted the updated appearance ("this looks good"), and requested a ready PR. This acceptance does not establish floor switching, held-item preservation by a manual test, EOB2 hardware behaviour, or the other remaining checks above; floor switching is explicitly deferred to a later play test.
+
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_simple_menu.py` for `simpleMenu_process`, and `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons. These do not cover drawing or the backend event path.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_simple_menu.py` for `simpleMenu_process`, `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons, and `tests/test_eob_automap_touch.py` for the automap screen's touch buttons. These do not cover drawing or the backend event path.
 
 ### Troubleshooting
 

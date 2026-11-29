@@ -55,6 +55,16 @@ public:
 	void draw(int level, uint16 partyBlock, int8 partyDirection);
 	void drawPartyIcon(uint16 partyBlock, int8 partyDirection);
 
+	// Downstream (ESP of the Beholder #70): touch buttons (floor up, floor
+	// down, Back; see EoBTouch::AutomapButton) in a stone column left of the
+	// map. setTouchControls() takes effect on the next draw().
+	void setTouchControls(bool enable);
+	int touchButtonAt(int x, int y) const;
+	// Sets which buttons are enabled (bit per button) and which one is drawn
+	// pressed (-1 for none). With redraw set, a change is pushed to the
+	// overlay immediately; otherwise the next draw() shows it.
+	void setTouchButtonState(uint enabledMask, int pressed, bool redraw);
+
 private:
 	// Geometry shared by drawing and click hit-testing.
 	struct AutomapLayout {
@@ -65,6 +75,8 @@ private:
 		int sideX, sideY, sideW, sideH; // stone side panel (plaque, legend, keys)
 		int plX, plY, plW, plH;         // level/coords plaque inside the side panel
 		int footY;                      // top of the selected-note footer strip
+		int colX, colY, colW, colH;     // downstream #70: touch button column (colW 0 without touch)
+		int btnX[3], btnY[3], btnSize;  // downstream #70: touch buttons inside the column
 	};
 
 	enum {
@@ -118,6 +130,7 @@ private:
 	void releaseIcons();
 	void drawBackground(int width, int height);
 	void drawLegend(int level, uint flags);
+	void drawTouchButtons(Graphics::Surface &surf);
 
 	enum IconAlignment : int {
 		kAlignTopLeft = -1,
@@ -169,6 +182,7 @@ private:
 	int _numSpecialBlockIDs;
 
 	static const TranslateableStrings _stringTable[];
+	static const char *const _touchLabels[]; // downstream #70, English only
 	const char *const *_legendStrings;
 	const char *const *_controlStrings;
 	const char *const *_levelNames;
@@ -188,6 +202,12 @@ private:
 	int _reduceSpace;
 	int _levelStrY;
 	int _coordStrY;
+
+	// Downstream #70: touch button state.
+	bool _touch;
+	uint _touchEnabled;
+	int _touchPressed;
+	int _touchLabelScl;
 
 	OSystem *_system;
 	Graphics::Surface *_background;

@@ -51,6 +51,7 @@ idf_component_register(
         "posixesp-fs-factory.cpp"
         "protocol_frame.c"
         "protocol_endpoint.c"
+        "resume_state.c"
         ${board_sources}
         "device_input.c"
     INCLUDE_DIRS "."

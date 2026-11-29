@@ -25,6 +25,8 @@
 #include "kyra/resource/resource.h"
 #include "kyra/sound/sound.h"
 
+#include "common/config-manager.h"
+
 namespace Kyra {
 
 DarkMoonEngine::DarkMoonEngine(OSystem *system, const GameFlags &flags) : EoBCoreEngine(system, flags) {
@@ -52,6 +54,10 @@ Common::Error DarkMoonEngine::init() {
 	Common::Error err = EoBCoreEngine::init();
 	if (err.getCode() != Common::kNoError)
 		return err;
+
+	// non-original: start at the title menu instead of the intro (ESP of the Beholder #68)
+	if (ConfMan.getBool("eob_skip_intro"))
+		_menuChoiceInit = 0;
 
 	initStaticResource();
 
