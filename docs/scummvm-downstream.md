@@ -7,6 +7,16 @@ remain in `third_party/scummvm`.
 
 ## 2026-11-29
 
+- Backend-only #68/#71 feature separation: `CONFIG_BEHOLDER_GAME_AUTOSAVE`
+  registers the periodic-save preference/interval and enables retry, messages
+  and the load-menu autosave row. `CONFIG_BEHOLDER_CONTINUE_LAST_SAVE`
+  independently attaches gameplay-save recording and selects a last-save slot.
+  Neither depends on the other. The existing vendored interval setter,
+  `game_autosave` key, save hooks and `resume-*` format remain unchanged;
+  this separation makes no further vendor edits. See the separate
+  [periodic-saving](build.md#periodic-game-auto-save-68) and
+  [continuation](build.md#selector-last-save-continuation-71) guides.
+
 - `third_party/scummvm/base/commandLine.cpp`: on ESP, apply the selected
   `--game` filter to matches in the scanned directory itself as well as child
   directories, so the #71 selector cannot start a different game when several
@@ -127,7 +137,9 @@ Each group is a separate `scummvm:` commit.
   opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
   player message window after a successful autosave. The save result and
   manual-save paths remain unchanged; failed and deferred autosaves do not
-  print success. The backend enables it only with resume on boot.
+  print success. The original #68 backend enabled it with the combined
+  resume-on-boot switch; since 2026-11-29 it is enabled solely by
+  `CONFIG_BEHOLDER_GAME_AUTOSAVE`, independently of selector continuation.
 - `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`
   (#40): pass the IDF-selected optimization level and disabled-assertion
   `NDEBUG` flag to both external C and C++ compilation. Disable ScummVM
@@ -219,8 +231,9 @@ Speaker volume in EOB Camp → Preferences (#64); see "Waveshare P4 audio" in
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: add the
   `_prefMenuDeviceVolume` layout flag.
 
-Autosave and resume on the Waveshare (#68); see "Autosave, resume on boot and
-quit to title" in `docs/build.md`. Every change is inactive unless the ESP
+The original Waveshare autosave/resume work (#68), now described in the
+separate periodic-saving, selector-continuation and quit-to-title sections
+in `docs/build.md`. Every change is inactive unless the ESP
 backend sets its transient key.
 
 - `third_party/scummvm/engines/kyra/engine/eob.cpp`,

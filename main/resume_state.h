@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// Resume records (#68, #71): one small file per game naming the save file
+// Selector last-save records (#71): one small file per game naming the save file
 // most recently written during that game's gameplay (manual or autosave, any
 // slot). Every boot shows the game selector; tapping a game continues that
 // save (see resume_decide), holding it starts the game normally. Pure POSIX
 // so host tests can run it; the ScummVM glue lives in scummvm_backend.cpp.
+// The resume_* API and on-disk names preserve the earlier #68 format; this
+// module neither creates periodic autosaves nor reads their On/Off preference.
 //
 // Format, one "key=value" per line in this order:
 //   game=<scummvm game id>

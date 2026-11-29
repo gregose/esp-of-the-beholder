@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check the resume-on-boot record helpers in ``main/resume_state.c`` (#68, #71).
+"""Check selector last-save records in ``main/resume_state.c`` (#71).
 
 The production C file is compiled as a host shared library. The tests cover
 save-name, game-id and path validation, slot parsing, legacy single-line

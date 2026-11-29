@@ -21,6 +21,82 @@ from test_eob_memorize_menu import extract  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
+FEATURE_STUB = r"""
+#include <string>
+static int effects;
+static bool lastSaveRecordingArmed;
+namespace Common { struct ConfigManager { enum { kTransientDomain }; }; }
+struct Path {
+    std::string toString(char) { return "/scummvm-data/saves"; }
+};
+struct Config {
+    Path getPath(const char *) { return {}; }
+    void registerDefault(const char *key, int) {
+        effects |= std::string(key) == "autosave_period" ? 4 : 8;
+    }
+    void setBool(const char *key, bool, int) {
+        std::string name(key);
+        if (name == "autosave_retry_when_allowed") effects |= 16;
+        else if (name == "eob_autosave_message") effects |= 32;
+        else if (name == "eob_load_menu_autosave") effects |= 64;
+    }
+} ConfMan;
+void memory_checkpoint(const char *) {}
+void gameplaySaveCommitted(const std::string &) {}
+void posixesp_watch_saves(const std::string &, void (*)(const std::string &)) {
+    effects |= 1;
+}
+struct Base { virtual void engineInit() {} };
+struct Backend : Base {
+    void selectLastSaveSlot() { effects |= 2; }
+    %(init)s
+    void initDefaults() {
+        %(defaults)s
+    }
+} backend;
+extern "C" int setup() {
+    effects = 0;
+    lastSaveRecordingArmed = false;
+    backend.initDefaults();
+    backend.engineInit();
+    return effects;
+}
+"""
+
+
+class IndependentFeatureTests(unittest.TestCase):
+    def test_build_feature_combinations_setup_only_their_own_paths(self):
+        backend = (ROOT / "main/scummvm_backend.cpp").read_text()
+        start = backend.index("#if CONFIG_BEHOLDER_GAME_AUTOSAVE")
+        end = backend.index("#endif", start) + len("#endif")
+        source = FEATURE_STUB % {
+            "init": extract(backend, "void engineInit() override {"),
+            "defaults": backend[start:end],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "features.cpp"
+            path.write_text(source)
+            for autosave in (0, 1):
+                for continuation in (0, 1):
+                    with self.subTest(autosave=autosave, continuation=continuation):
+                        library = root / f"features-{autosave}-{continuation}.so"
+                        subprocess.run([
+                            shutil.which("c++") or "c++", "-std=c++11", "-Wall",
+                            "-Wextra", "-Werror", "-shared", "-fPIC",
+                            f"-DCONFIG_BEHOLDER_GAME_AUTOSAVE={autosave}",
+                            f"-DCONFIG_BEHOLDER_CONTINUE_LAST_SAVE={continuation}",
+                            "-DCONFIG_BEHOLDER_AUTOSAVE_PERIOD_S=120",
+                            "-DCONFIG_BEHOLDER_QUIT_TO_TITLE=0",
+                            str(path), "-o", str(library),
+                        ], check=True)
+                        lib = ctypes.CDLL(str(library))
+                        effects = lib.setup()
+                        # Watcher and selection are separate from autosave
+                        # defaults, retry, message and load-menu setup.
+                        self.assertEqual(effects & 3, 3 if continuation else 0)
+                        self.assertEqual(effects & 124, 124 if autosave else 0)
+
 
 def record(save, game="eob", attempt=False):
     path = "/sdcard/games/EOB2" if game == "eob2" else "/sdcard/games/EOB"
@@ -92,8 +168,8 @@ struct ResumeEngine {
     MetaEngine *getMetaEngine() { return &meta; }
 } engine, *g_engine = &engine;
 static std::string recordDir, legacyPath;
-static const char *resumeDir, *resumeLegacy;
-static bool resumeArmed = false, launchContinue = true;
+static const char *lastSaveDir, *legacyLastSave;
+static bool lastSaveRecordingArmed = false, launchContinue = true;
 static char activeGame[RESUME_GAME_MAX] = "eob";
 static char activePath[RESUME_PATH_MAX] = "/sdcard/games/EOB";
 %(write)s
@@ -136,8 +212,8 @@ struct EoBCoreEngine : Engine {
 extern "C" void start(const char *dir, int enabled) {
     recordDir = dir;
     legacyPath = recordDir + "/resume-save";
-    resumeDir = recordDir.c_str();
-    resumeLegacy = legacyPath.c_str();
+    lastSaveDir = recordDir.c_str();
+    legacyLastSave = legacyPath.c_str();
     readable.clear();
     ConfMan = Config();
     ConfMan.enabled = ConfMan.persisted = enabled;
@@ -154,18 +230,18 @@ extern "C" void select_game(const char *game, int tap) {
     snprintf(activePath, sizeof(activePath), "%%s",
              strcmp(game, "eob2") ? "/sdcard/games/EOB" : "/sdcard/games/EOB2");
     launchContinue = tap;
-    resumeArmed = false;
+    lastSaveRecordingArmed = false;
     noticeCount = 0;
-    backend.selectResumeSlot();
+    backend.selectLastSaveSlot();
     vm = EoBCoreEngine();
     vm.readSettings();
 }
 /* The engine allows saving (pollEvent). */
-extern "C" void gameplay() { resumeArmed = true; }
+extern "C" void gameplay() { lastSaveRecordingArmed = true; }
 /* Camp -> Quit Game reached the title in-process (pollEvent). */
-extern "C" void camp_exit() { resumeArmed = false; }
+extern "C" void camp_exit() { lastSaveRecordingArmed = false; }
 extern "C" void toggle(int enabled) { vm.setGameAutosaveEnabled(enabled); }
-extern "C" void committed(const char *name) { resumeSaveCommitted(Common::String(name)); }
+extern "C" void committed(const char *name) { gameplaySaveCommitted(Common::String(name)); }
 extern "C" int slot() { return ConfMan.slot; }
 extern "C" int skip_intro() { return ConfMan.skipIntro; }
 extern "C" int notices() { return noticeCount; }
@@ -183,10 +259,10 @@ class AutosavePreferenceTests(unittest.TestCase):
         engine = (ROOT / "third_party/scummvm/engines/kyra/engine/eobcommon.cpp").read_text()
         base = (ROOT / "third_party/scummvm/engines/engine.cpp").read_text()
         shim = STUB % {
-            "write": extract(backend, "static resume_write_t resumeWrite("),
-            "save": extract(backend, "static void resumeSaveCommitted("),
+            "write": extract(backend, "static resume_write_t writeLastSaveRecord("),
+            "save": extract(backend, "static void gameplaySaveCommitted("),
             "usable": extract(backend, "static bool saveUsable("),
-            "select": extract(backend, "void selectResumeSlot() {"),
+            "select": extract(backend, "void selectLastSaveSlot() {"),
             "set": extract(engine, "void EoBCoreEngine::setGameAutosaveEnabled("),
             "read": extract(engine, "void EoBCoreEngine::readSettings() {"),
             "interval": extract(base, "void Engine::setAutosaveInterval("),

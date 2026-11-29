@@ -104,32 +104,47 @@ menu "ESP of the Beholder battery"
 
 endmenu
 
-menu "ESP of the Beholder resume"
+menu "ESP of the Beholder periodic autosaving"
 
-    config BEHOLDER_RESUME_ON_BOOT
-        bool "Autosave and resume the last save on boot"
+    config BEHOLDER_GAME_AUTOSAVE
+        bool "Offer Game auto save for periodic gameplay saves"
         default n
         help
-            Treat every boot as a possible power loss (#68). Saves in the
-            ScummVM save directory are written atomically, and the backend
-            records the save last committed during each game's gameplay in
-            /scummvm-data/resume-<game>, manual or autosave, whatever the Game
-            auto save setting (which only controls periodic autosaving). Every
-            boot shows the game selector (#71): a tap continues that last
-            save (or an existing autosave when there is no record), a hold
-            starts the game with its intro. An unusable last save shows a
-            notice and opens the title. Quits keep the record and saves.
-            Enabled only in the Waveshare profile.
+            Offer the persistent Game auto save On/Off preference (#68).
+            It controls only the periodic autosave timer, retry and success
+            messages, never selector loading or last-save recording.
+            Existing saves and manual Save/Load remain unchanged.
+            Independent of BEHOLDER_CONTINUE_LAST_SAVE; Waveshare enables both.
 
     config BEHOLDER_AUTOSAVE_PERIOD_S
         int "Autosave interval (seconds)"
         default 120
         range 30 3600
-        depends on BEHOLDER_RESUME_ON_BOOT
+        depends on BEHOLDER_GAME_AUTOSAVE
         help
             Default for ScummVM's autosave_period (normally 300 s). A value in
             scummvm.ini overrides it. An autosave that falls due while the game
             does not allow saving runs as soon as saving is allowed again.
+
+endmenu
+
+menu "ESP of the Beholder selector continuation"
+
+    config BEHOLDER_CONTINUE_LAST_SAVE
+        bool "Continue the last written save when tapping a game"
+        default n
+        help
+            Record every successfully committed gameplay save, manual or
+            autosave, in /scummvm-data/resume-<game> (#71). Every boot waits
+            at the selector: tap continues the last save; hold starts normally.
+            An unusable record shows a notice and opens the title. Quits keep
+            records and saves. Existing autosaves are a migration fallback.
+            Independent of BEHOLDER_GAME_AUTOSAVE and its On/Off preference.
+            Enabled only in the Waveshare profile.
+
+endmenu
+
+menu "ESP of the Beholder game exit"
 
     config BEHOLDER_QUIT_TO_TITLE
         bool "Return to the game title instead of the ScummVM launcher on quit"

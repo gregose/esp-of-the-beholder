@@ -160,10 +160,10 @@ size_t boot_screen_select(const game_presence_t *presence, bool *continue_save)
                  presence[i].found ? presence[i].path : "not found on SD card");
     }
     if (!any) ESP_LOGW(TAG, "no supported game found under the SD card games directory");
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-    const char *tip = BOOT_UI_TIP_RESUME;
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+    const char *tip = BOOT_UI_TIP_CONTINUE;
 #else
-    const char *tip = BOOT_UI_TIP_START; /* no resume: tap and hold both start normally */
+    const char *tip = BOOT_UI_TIP_START; /* continuation off: both start normally */
 #endif
 
     device_input_event_t input;

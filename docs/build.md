@@ -14,7 +14,9 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 ## Feature guides
 
-- [Boot splash and game selector](boot-ux.md) (#71): no boot colour bars, splash with build info, EOB1/EOB2 selector, asset spec and converter, resume/quit semantics and the hands-on check.
+- [Boot splash and game selector](boot-ux.md) (#71): no boot colour bars, splash with build info, EOB1/EOB2 selector, asset spec and converter, continuation/quit semantics and the hands-on check.
+- [Periodic Game auto save](#periodic-game-auto-save-68) (#68): independent game preference, timer, retry and save safety.
+- [Selector last-save continuation](#selector-last-save-continuation-71) (#71): independent tap/hold decision and tracking of manual saves and autosaves.
 - [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
 
 ### Muted battery estimate (#66)
@@ -160,8 +162,9 @@ diagnostic was removed after the test; see the
 [#67 evidence comment](https://github.com/gregose/esp-of-the-beholder/issues/67#issuecomment-7249566664).
 Brownout settings remain at their defaults; do not disable protection
 or modify the hardware as a workaround. Greg chose autosave and
-resume-on-boot (#68; see "Autosave, resume on boot and quit to title"
-below) as a separately tracked mitigation, not a way to prevent the
+resume-on-boot (#68, the original design; now the separate periodic autosave
+and selector continuation guides below) as a separately tracked mitigation,
+not a way to prevent the
 electrical reset.
 
 **Icon-spacing device check (2026-11-28).** The spacing fix was
@@ -773,15 +776,24 @@ Troubleshooting:
   `CONFIG_I2S_ISR_IRAM_SAFE=y`. The mixer task itself still runs from flash
   and stalls during writes, so a longer DMA queue is the next lever.
 
-### Autosave, resume on boot and quit to title (#68)
+### Periodic Game auto save (#68)
 
 With a battery fitted, the Waveshare restarts whenever USB is plugged in or
 unplugged (#67). The POWER button cuts power, so the firmware gets no
 clean-shutdown signal. Every boot is therefore treated as a possible power
 loss, and the goal is to make a restart cheap.
 
-Resume on boot. This is `CONFIG_BEHOLDER_RESUME_ON_BOOT`, set to `y` only in
-the Waveshare defaults; the Sunton is unchanged (#37).
+`CONFIG_BEHOLDER_GAME_AUTOSAVE` enables the preference and its periodic-save
+setup. It is independent of `CONFIG_BEHOLDER_CONTINUE_LAST_SAVE`: autosaving
+does not require selector continuation, and continuation does not require
+autosaving. Waveshare enables both; Sunton keeps both off (#37).
+The retired `CONFIG_BEHOLDER_RESUME_ON_BOOT` bundled them; custom defaults
+should replace it with both new switches to preserve the old configuration.
+Normal builds use a fresh sdkconfig, not a stale generated configuration.
+When the project autosave feature is off, the port leaves ScummVM's upstream
+autosave defaults and any existing ini value alone (the maintained Sunton
+behavior); it does not force the upstream timer off. The feature control
+governs the project's native preference and timer/retry/message customization.
 
 - Camp → Preferences → `Game auto save: On/Off` controls periodic autosaving
   only (#71 v3). It defaults to On and persists as `game_autosave` in the
@@ -807,11 +819,36 @@ the Waveshare defaults; the Sunton is unchanged (#37).
   keeps the previous autosave and manual saves; a stale `.tmp` is harmless.
 - After every successful EOB autosave, including repeated writes to slot 999,
   the player message window shows `Game autosaved`. The backend enables the
-  transient `eob_autosave_message` option only with resume on boot. The message
+  transient `eob_autosave_message` option only with the periodic-autosave
+  feature. The message
   uses EOB's existing scrolling message renderer, not a serial log or popup;
   manual saves, deferred attempts and failed writes do not show it. Focused
   SBX tests exercise success, repeat, failure, deferral and option-off paths;
   Greg observed the message on the Waveshare in the EOB1 play check below.
+
+The persistent `game_autosave` key is kept for settings compatibility. It
+never changes last-save records or chooses which save to load. The only
+interaction with continuation is that a successful periodic autosave is
+an ordinary gameplay save, just like a manual save.
+
+Autosave in the Load menu. The periodic-autosave feature also sets the transient
+`eob_load_menu_autosave`. When slot 999 holds a readable save, EOB's title
+Load and Camp → Load list an "Autosave" row first (the slot counter shows
+`AUT/989`); manual saves keep their slot numbers and order below it. Before
+the first autosave there is no row, and the Save menu never shows it, so a
+manual slot is never consumed or overwritten.
+
+Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
+LittleFS partition is negligible with wear levelling.
+
+### Selector last-save continuation (#71)
+
+`CONFIG_BEHOLDER_CONTINUE_LAST_SAVE` enables gameplay-save tracking and the
+selector's tap-to-continue decision. It never reads `game_autosave` and does
+not set the autosave timer, retry or messages. Disabling project autosave
+customization at build time or periodic saving in the game's preferences
+leaves this feature unchanged.
+
 - After each save is committed during gameplay (manual, any slot, or the
   autosave), the backend records its file name in that game's `/scummvm-data/resume-<game id>` (tmp + fsync +
   rename, skipped when unchanged). Writes made before the engine first allows
@@ -829,15 +866,14 @@ the Waveshare defaults; the Sunton is unchanged (#37).
   is no automatic skip after a failed load or crash; hold is the escape. The
   decision table and the expected-versus-observed matrix are in
   [boot-ux.md](boot-ux.md#last-save-and-quit-semantics).
-- Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
-  LittleFS partition is negligible with wear levelling.
 
-Autosave in the Load menu. The backend also sets the transient
-`eob_load_menu_autosave`. When slot 999 holds a readable save, EOB's title
-Load and Camp → Load list an "Autosave" row first (the slot counter shows
-`AUT/989`); manual saves keep their slot numbers and order below it. Before
-the first autosave there is no row, and the Save menu never shows it, so a
-manual slot is never consumed or overwritten.
+`main/resume_state.c` keeps the compatible `resume_*` API and disk filenames
+from #68; it is now solely the selector's last-save policy and record format,
+not a periodic-save scheduler. Current backend logs use `last-save:`.
+Atomic save replacement in the filesystem remains independent of both
+features and applies to manual saves too.
+
+### Quit to title (#68) and selector (#71)
 
 Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
 the Waveshare defaults; on the Sunton, Camp → Quit Game restarts into the
@@ -868,13 +904,27 @@ is used rather than an in-process engine relaunch because ScummVM clears the tra
 (game path and options) between engine runs, and a restart gives a fresh
 heap through the proven boot path.
 
+### Saving and continuation validation and limits
+
+In SBX, run `python -m unittest -v tests.test_eob_autosave_preference
+tests.test_resume_state tests.test_boot_ui` and then both sequential debug
+board builds. The preference fixtures run the actual backend default setup
+and `engineInit` with all four build-switch combinations; only periodic-save
+setup registers the timer/preference and enables retry/messages, and only
+continuation attaches gameplay-save tracking and selects a last-save slot.
+Runtime fixtures cover manual and autosave recording, tap and hold with
+Game auto save Off and On, and toggling without modifying the record.
+These off-device checks do not establish EOB2 hardware execution or every
+save/restart edge case. Historical device evidence below describes the
+firmware tested then, not the current selector policy.
+
 Limits:
 
 - Loss is bounded by the period only while saving is allowed. Time in Camp,
   menus or dialogues postpones the autosave until play resumes, so a restart
   while inside Camp loses everything since the last autosave.
-- After loading an older manual save, resume still points at the newest
-  committed save until the next autosave.
+- After loading an older manual save, continuation still points at the newest
+  committed save until the next gameplay save (manual or autosave).
 - LittleFS rename-over-existing is relied on to replace atomically.
 
 Device loop: build the P4 and flash app-only to keep saves. Serial checks
@@ -943,11 +993,11 @@ session he quit from), creating and playing a complete new party after a
 return, Return-to-title for EOB2/Darkmoon, the absent row before the first autosave (code path only;
 the device already had one), audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
 
-Troubleshooting: each tap in the selector logs one `resume: <game>:` line
+Troubleshooting: each tap in the selector logs one `last-save: <game>:` line
 giving the reason it continued a save or started normally (see the table in
 [boot-ux.md](boot-ux.md#last-save-and-quit-semantics)). Hold the game's tile
 to start without loading a save; Camp → Quit Game returns to the
-title without deleting the autosave and logs `resume: returned to the title
+title without deleting the autosave and logs `last-save: returned to the title
 in-process` (no boot lines follow). If a Camp Quit shows boot output instead,
 the image was built without `CONFIG_BEHOLDER_QUIT_TO_TITLE` or for a SegaCD
 target, which keeps the restart.

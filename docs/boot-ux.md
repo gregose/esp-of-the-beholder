@@ -96,7 +96,7 @@ backgrounds that contrast with them:
   the tiles plain enough for the gold frame to read.
 - **Caption band: y 186–199.** The firmware centres one 8 px line across the
   whole width at y 189: `Tap to continue last save. Hold to start from title.` (or
-  `Tap to start` on a board without resume on boot). It is omitted when no
+  `Tap to start` on a board without selector continuation). It is omitted when no
   game is available. Keep this band dark and plain.
 - **Unavailable banner:** a black band 14 px high across the middle of a
   greyed tile (y 99–112) with `Not found on SD card` centred in parchment.
@@ -209,7 +209,7 @@ Selector controls:
 | Return, keypad Enter, Space | Like touch on the highlighted game: a quick press taps, holding the key holds. |
 | `1` / `2` | Like touch on that game, if it is available. |
 
-Without `CONFIG_BEHOLDER_RESUME_ON_BOOT` (the Sunton default) the tip reads
+Without `CONFIG_BEHOLDER_CONTINUE_LAST_SAVE` (the Sunton default) the tip reads
 "Tap to start" and tap and hold both start the game normally.
 
 The highlight starts on the first available game. With no game found, the
@@ -217,7 +217,17 @@ selector stays up showing both games greyed out; insert the card and reset.
 
 ## Last save and quit semantics
 
-With `CONFIG_BEHOLDER_RESUME_ON_BOOT` (Waveshare), each game has its own
+### Selector continuation (#71)
+
+`CONFIG_BEHOLDER_CONTINUE_LAST_SAVE` enables last-save tracking and selector
+continuation, independently of periodic autosaving
+(`CONFIG_BEHOLDER_GAME_AUTOSAVE`). Neither switch depends on the other.
+Waveshare enables both; Sunton keeps both off. When migrating custom defaults,
+replace the retired `CONFIG_BEHOLDER_RESUME_ON_BOOT=y` with both new switches
+to preserve its old feature set. The fresh-config build helper does not reuse
+an older generated sdkconfig.
+
+With selector continuation enabled, each game has its own
 record, `/scummvm-data/resume-<game id>`, with the lines `game=`, `path=` and
 `save=`. The backend rewrites it whenever a save is committed during
 gameplay, that is, after the engine first allows saving: manual saves in any
@@ -235,7 +245,7 @@ firmware when Game auto save was toggled) counts as no record.
 A **hold** always starts the game normally. A **tap** runs `resume_decide()`
 (`main/resume_state.c`) between engine construction and `Engine::run()`:
 
-| Situation | Log (`resume: <game>: ...`) | Result |
+| Situation | Log (`last-save: <game>: ...`) | Result |
 | --- | --- | --- |
 | Record names a readable save of this game | `continuing the last save (<save>)` | Loads it |
 | Record names a save that is missing, unreadable (not listed by the engine) or for another target | `last save is missing or unreadable; opening the title (<save>)` | 2 s notice on the splash, then the title menu (no intro); record kept |
@@ -248,10 +258,21 @@ player does not want. A present but unusable record shows the notice rather
 than falling back to the autosave, so the player knows the last save was not
 the one loaded.
 
-Game auto save (EOB Options) only controls periodic autosaving: On (default)
+### Periodic Game auto save (#68)
+
+`CONFIG_BEHOLDER_GAME_AUTOSAVE` offers the Game auto save preference and
+configures its interval, retry and success messages. It does not enable
+last-save tracking or selector loading. Game auto save (EOB Options) only
+controls periodic autosaving: On (default)
 autosaves every `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S`; Off stops it. Either way,
 manual saves are recorded and a tap continues the last one. Toggling the
-setting no longer changes the record.
+setting no longer changes the record. The features interact only through
+ordinary saves: an autosave, like a manual save, becomes the last written
+gameplay save when continuation is enabled. Selector continuation still
+works with the autosave feature disabled; periodic autosaving still works
+with continuation disabled. Existing autosaves remain manually loadable.
+See [the independent feature guides](build.md#periodic-game-auto-save-68)
+for save safety, configuration, host checks and hardware limits.
 
 ### Expected and observed behaviour
 
@@ -372,7 +393,7 @@ panel stability or physical touch. The board was left at the selector.
 | --- | --- |
 | Black screen, backlight off | The first present failed. Look for `boot splash:` and `present failed` in the log. |
 | A game you have is greyed | Its marker file must be within two directory levels of `/sdcard/games`, and must be a file, not a directory. Check the `game scan` log line. |
-| A tap starts the intro instead of continuing | Read the `resume: <game>: ...` log line: `no save to continue` means no gameplay save has been written for that game yet, and a hold also starts normally (look for `by hold` in the `selected` line). |
+| A tap starts the intro instead of continuing | Read the `last-save: <game>: ...` log line: `no save to continue` means no gameplay save has been written for that game yet, and a hold also starts normally (look for `by hold` in the `selected` line). |
 | A tap shows "Last save not found or unreadable" | The record names a save the engine no longer lists. Load another save from the title's Load menu; the next gameplay save fixes the record. |
 | A tap loads a save that then fails to start | Every tap retries it; hold the tile to start normally and load another save from the menu. |
 | The battery gauge never appears on the selector | No genuine reading yet: the sampler logs `level=` once ready. The selector shows nothing rather than "?". |

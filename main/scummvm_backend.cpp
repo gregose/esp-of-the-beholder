@@ -63,21 +63,21 @@ static char activeGame[RESUME_GAME_MAX] = RESUME_LEGACY_GAME;
 static char activePath[RESUME_PATH_MAX] = "";
 // Tap in the selector: continue the last save. Hold: start normally.
 static bool launchContinue = false;
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 // Each game has a record naming the save most recently written during its
 // gameplay, manual or autosave, whatever Game auto save says (#68, #71).
 // Tapping the game in the selector loads that save (resume_decide); holding
 // it starts the game normally. Saves and autosaves are never removed.
-static const char *resumeDir = RESUME_RECORD_DIR;
-static const char *resumeLegacy = RESUME_LEGACY_PATH;
+static const char *lastSaveDir = RESUME_RECORD_DIR;
+static const char *legacyLastSave = RESUME_LEGACY_PATH;
 // Saves written before the engine first allows saving (e.g. EOB's import of
 // the original "Quick Start Party") are not gameplay and are not recorded.
-static bool resumeArmed = false;
+static bool lastSaveRecordingArmed = false;
 
-static resume_write_t resumeWrite(const char *save) {
+static resume_write_t writeLastSaveRecord(const char *save) {
 	resume_record_t record = {};
 	char file[256];
-	if (!resume_record_file(file, sizeof(file), resumeDir, activeGame))
+	if (!resume_record_file(file, sizeof(file), lastSaveDir, activeGame))
 		return RESUME_WRITE_ERROR;
 	snprintf(record.game, sizeof(record.game), "%s", activeGame);
 	snprintf(record.path, sizeof(record.path), "%s", activePath);
@@ -85,11 +85,11 @@ static resume_write_t resumeWrite(const char *save) {
 	return resume_record_write(file, &record);
 }
 
-static void resumeSaveCommitted(const Common::String &path) {
+static void gameplaySaveCommitted(const Common::String &path) {
 	const char *slash = strrchr(path.c_str(), '/');
 	const char *name = slash ? slash + 1 : path.c_str();
-	if (resumeArmed && resumeWrite(name) == RESUME_WRITE_ERROR)
-		ESP_LOGW("resume", "cannot record last save %s errno=%d", name, errno);
+	if (lastSaveRecordingArmed && writeLastSaveRecord(name) == RESUME_WRITE_ERROR)
+		ESP_LOGW("last-save", "cannot record last save %s errno=%d", name, errno);
 }
 
 static bool saveUsable(const char *name, int slot, void *) {
@@ -152,10 +152,10 @@ public:
 		_mixerManager->init();
 
 		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_GAME_AUTOSAVE
 		// Overrides ScummVM's 300 s default; an ini value still wins.
 		ConfMan.registerDefault("autosave_period", CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S);
-		// Only controls periodic autosaving; every gameplay save is recorded.
+		// Only controls periodic autosaving, never selector tracking or loading.
 		ConfMan.registerDefault("game_autosave", true);
 #endif
 		// The boot loading splash (Torchgate art with "Powered by ScummVM")
@@ -183,16 +183,20 @@ public:
 
 	void engineInit() override {
 		memory_checkpoint("engine-start");
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeArmed = false;
-		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), resumeSaveCommitted);
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+		lastSaveRecordingArmed = false;
+		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), gameplaySaveCommitted);
+#endif
+#if CONFIG_BEHOLDER_GAME_AUTOSAVE
 		// Read by the engine (vendored, #68): list the autosave first in EOB's
 		// load menu, and retry a disallowed autosave as soon as saving is
 		// allowed instead of 5 minutes later.
 		ConfMan.setBool("eob_load_menu_autosave", true, Common::ConfigManager::kTransientDomain);
 		ConfMan.setBool("eob_autosave_message", true, Common::ConfigManager::kTransientDomain);
 		ConfMan.setBool("autosave_retry_when_allowed", true, Common::ConfigManager::kTransientDomain);
-		selectResumeSlot();
+#endif
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+		selectLastSaveSlot();
 #endif
 #if CONFIG_BEHOLDER_QUIT_TO_TITLE
 		// Read by the engine (vendored, #68): EOB's Camp -> Quit Game returns
@@ -209,9 +213,9 @@ public:
 	// returns to its title menu (see pollEvent). Engine start-up errors keep
 	// ScummVM's error dialog.
 	void engineDone() override {
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 		posixesp_watch_saves(Common::String(), nullptr);
-		resumeArmed = false;
+		lastSaveRecordingArmed = false;
 #endif
 		// Engine::quitGame() (EOB's Camp Quit) only queues EVENT_QUIT; the
 		// engine can exit before it is polled, so check Engine::shouldQuit(),
@@ -224,18 +228,18 @@ public:
 
 	bool pollEvent(Common::Event &event) override {
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		// The engine allows saving: gameplay was reached, so saves are recorded.
-		if (!resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently())
-			resumeArmed = true;
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+		// Saving capability, not the autosave timer/preference: gameplay was reached.
+		if (!lastSaveRecordingArmed && g_engine && g_engine->canSaveAutosaveCurrently())
+			lastSaveRecordingArmed = true;
 		// Set by the engine when Camp -> Quit Game reached the title menu
 		// in-process. The record is kept; saves written before gameplay is
 		// reached again (e.g. a Quick Start Party import) are not recorded.
 		if (ConfMan.hasKey("eob_returned_to_title", Common::ConfigManager::kTransientDomain) &&
 		    ConfMan.getBool("eob_returned_to_title", Common::ConfigManager::kTransientDomain)) {
 			ConfMan.setBool("eob_returned_to_title", false, Common::ConfigManager::kTransientDomain);
-			resumeArmed = false;
-			ESP_LOGI("resume", "returned to the title in-process");
+			lastSaveRecordingArmed = false;
+			ESP_LOGI("last-save", "returned to the title in-process");
 		}
 #endif
 		event.type = Common::EVENT_INVALID;
@@ -351,17 +355,17 @@ protected:
 	}
 
 private:
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 	// Runs between engine construction and Engine::run(), where Kyra reads
 	// save_slot, so the target and its save naming are known (#71).
-	void selectResumeSlot() {
+	void selectLastSaveSlot() {
 		ConfMan.setInt("save_slot", -1, Common::ConfigManager::kTransientDomain);
 		if (!launchContinue) {
-			ESP_LOGI("resume", "%s: held in the selector; starting normally", activeGame);
+			ESP_LOGI("last-save", "%s: held in the selector; starting normally", activeGame);
 			return;
 		}
 		resume_record_t record;
-		const bool haveRecord = resume_record_load(resumeDir, resumeLegacy, activeGame, &record);
+		const bool haveRecord = resume_record_load(lastSaveDir, legacyLastSave, activeGame, &record);
 		const int autosaveSlot = g_engine ? g_engine->getAutosaveSlot() : -1;
 		const Common::String autosave =
 			autosaveSlot >= 0 ? g_engine->getSaveStateName(autosaveSlot) : Common::String();
@@ -372,7 +376,7 @@ private:
 		const char *save = decision == RESUME_LOAD_AUTOSAVE ? autosave.c_str()
 		                   : haveRecord                     ? record.save
 		                                                    : "-";
-		ESP_LOGI("resume", "%s: %s (%s)", activeGame, resume_decision_name(decision), save);
+		ESP_LOGI("last-save", "%s: %s (%s)", activeGame, resume_decision_name(decision), save);
 		if (decision == RESUME_LOAD_RECORD || decision == RESUME_LOAD_AUTOSAVE) {
 			ConfMan.setInt("save_slot", slot, Common::ConfigManager::kTransientDomain);
 		} else if (decision == RESUME_START_UNUSABLE) {

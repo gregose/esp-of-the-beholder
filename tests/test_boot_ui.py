@@ -56,7 +56,7 @@ class BootUiTest(unittest.TestCase):
         generated = out / "boot_assets_data.c"
         generated.write_text(boot_assets.generate_c(ROOT / "assets/boot", FONT) +
                              '\n#include "boot_ui.h"\n'
-                             'const char *test_selector_tip(void) { return BOOT_UI_TIP_RESUME; }\n')
+                             'const char *test_selector_tip(void) { return BOOT_UI_TIP_CONTINUE; }\n')
         library = out / "libbootui.so"
         subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L",
                         "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",

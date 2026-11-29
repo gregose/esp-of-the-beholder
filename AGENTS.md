@@ -93,6 +93,14 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
 
 ## Change workflow
 
+- Periodic Game auto save (`CONFIG_BEHOLDER_GAME_AUTOSAVE`, #68) and boot-selector
+  continuation (`CONFIG_BEHOLDER_CONTINUE_LAST_SAVE`, #71) are independent
+  features. The game preference controls only periodic save creation.
+  Continuation records every committed gameplay save, manual or autosave,
+  and never reads that preference. Keep their code gates and doc sections
+  separate; they interact only through ordinary save files. Preserve the
+  compatible `game_autosave` setting and `resume-*` record filenames.
+
 - Use the GitHub issues roadmap (#22); make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. Greg reviews and merges PRs; never merge or enable auto-merge.
 - For screenshots, use the shared helpers: `tools.host_device screenshot` to capture, `tools.decode_screenshot <capture.frames> <image.png|image.bmp>` in SBX to validate and convert, and `tools.bmp_to_png <project.bmp> <image.png>` in SBX for existing project BMPs (see `docs/build.md`). BMP conversion does not revalidate capture CRCs. Do not write ad-hoc BMP/PNG converters or frame decoders. Extend `tools/` with host tests and docs when a reusable helper is missing.
 - Take gameplay, party and save-menu screenshots only from the neutral `SCREENSHOT PARTY` save (EOB target `eob`, Waveshare manual slot 3, `/scummvm-data/saves/eob.003`; see "Screenshot save" in `docs/build.md`). It is not the rolling Autosave (slot 999). Greg's own saves contain personal names: never capture, publish or commit them. Never save over or rename slot 3, and never commit save files.
