@@ -113,6 +113,41 @@ explicit sensing limitation. No icon on a full-panel overlay or a
 source with insufficient right margin is intentional. Do not add
 STAT wiring or USB-sense circuitry while investigating this stock path.
 
+**Bounded device evidence (2026-11-28).** Debug firmware at
+`a43b39ec5903b90570c098709b8b1ed6d6eaed6e` built in the pinned SBX.
+The 4,356,608-byte app SHA-256 was
+`69ccf97b8f7318f00e7759ad330464dec28e1f8aa2206404733a009f229c916b`.
+The exclusively assigned USB-UART port was identified as ESP32-P4
+revision v3.2 with host esptool 5.6.0 (the system esptool 4.7.0 did
+not identify it reliably). The installed 0x8000 partition sector
+matched the P4 table and erased padding. Only the app at 0x10000 was
+written and digest-verified at 115200 baud; erase ended at 0x438000,
+well before LittleFS at 0xc10000. High-baud read attempts were corrupt;
+no reliable rollback-app backup was acquired, and no layout/NVS/LittleFS
+write was performed.
+
+Boot logs identified that revision, mounted LittleFS and read-only SD,
+passed `kyra.dat` checksum, and restored the same volume level 6/10
+observed immediately before flashing (the older level-8 assumption was
+not current). GPIO20 sampling initialized and transitioned from unknown
+to four bars at about 10 s with filtered voltage 4089 mV. This is a
+USB-attached voltage observation, **not** proof of SOC or charge completion.
+A preserved existing save loaded, an injected left turn and Camp entry/exit
+worked without saving, and CRC-validated 1280×720 captures showed the
+static muted right-border icon in gameplay and the unchanged Camp menu.
+Early boot display windows recorded zero frame-sync timeouts; the
+check does not establish sustained performance or physical-panel stability.
+
+Normal Sunton and disabled-P4 builds succeeded, with battery sampler/
+renderer symbols absent; forced Sunton enablement failed with the
+explicit unsupported-sensor error. Battery, scanout, rotation and build-tool
+tests passed. Device low/critical/error states, unplugged calibration,
+full-screen ScummVM overlay execution, EOB2/Kyrandia execution, physical
+legibility and audio listening remain unverified; host tests cover
+classifier and composed-buffer behavior, not those physical checks.
+Local ignored evidence is in `captures/battery66-*`; the state-matrix
+artwork is labelled a design rendering, not running firmware.
+
 ## 1. Prepare an isolated SBX
 
 Use your session's worktree, never the primary checkout. Keep Git operations on the host. SBX is the `sbx` CLI connected to its own local `sandboxd` daemon; it is not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. Never invoke those alternatives. If SBX fails, stop and report instead of switching runtimes. Check `sbx daemon status`; if stopped, start it with `sbx daemon start`. Ask Greg before widening SBX network policy.
