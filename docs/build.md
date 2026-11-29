@@ -1338,15 +1338,13 @@ The full spec, choices and verification status are in [touch-controls.md](touch-
 | Face | Tap | Open the inventory |
 | Face or name strip | Long-press | Start a place swap; tap another character to complete it, or the same one or empty panel to cancel |
 | Movement arrow | Tap / hold | Move once; holding repeats after 350 ms, every 250 ms (steps) or 400 ms (turns) |
-| 3D view | Swipe up / down | One step forward / back (no repeat); see [Dungeon swipe check](#dungeon-swipe-check-33) |
-| 3D view | Swipe left / right | Turn one quarter-turn in place |
-| 3D view | Tap | As before (doors, floor items, throwing a held item), but acts when the finger lifts |
+| Swipe pad (optional) | Swipe up / down / left / right | One step forward / back or one quarter-turn, with a brief flash (Camp → Preferences → Movement: Swipe pad); see [Swipe pad check](#swipe-pad-check-33) |
 | Compass | Tap | Open the full-screen automap (when ScummVM's `automap` option is on); Up, Down and Back buttons on its left; see [Compass automap check](#compass-automap-check-70) |
 | Anywhere | Extra fingers | Ignored; only the first finger counts, and there is no two-finger right click |
 
 The arrows answer in invisible areas covering the whole compass block (game x 0–67, y 121–175), including the panel's left border. In touch mode there is no pointer unless an item is held. Movement beyond 8 game pixels cancels a tap or long-press.
 
-Tunable ConfMan keys (compiled-in defaults; device persistence is #11): `eob_touch_longpress_ms` 450, `eob_touch_move_tolerance` 8, `eob_touch_repeat_delay_ms` 350, `eob_touch_repeat_step_ms` 250, `eob_touch_repeat_turn_ms` 400, `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000.
+Tunable ConfMan keys (compiled-in defaults; device persistence is #11): `eob_touch_longpress_ms` 450, `eob_touch_move_tolerance` 8, `eob_touch_repeat_delay_ms` 350, `eob_touch_repeat_step_ms` 250, `eob_touch_repeat_turn_ms` 400, `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000, `eob_touch_pad_flash_ms` 250; `eob_touch_move_pad` (false) is set from Preferences and saved.
 
 ### Touch controls device loop
 
@@ -1546,32 +1544,32 @@ Greg confirmed Back by finger but did not notice that Up/Down were disabled: dim
 
 Final acceptance (2026-11-28): after the checks recorded above, Greg confirmed Back works by finger, accepted the updated appearance ("this looks good"), and requested a ready PR. This acceptance does not establish floor switching, held-item preservation by a manual test, EOB2 hardware behaviour, or the other remaining checks above; floor switching is explicitly deferred to a later play test.
 
-### Dungeon swipe check (#33)
+### Swipe pad check (#33)
 
-**Status: implemented and built; not yet run on either board.** Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe on the 3D view"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_scene_swipe -v` in SBX (the pure helpers plus the real `touch_updateSceneSwipe` in a scripted stub main loop; it does not draw, run the real scene buttons or run the backend gesture path).
+**Status: implemented and built; not yet run on either board.** Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe pad movement option"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_move_pad -v` in SBX (classifier, layout and rendering on a synthetic panel, and the real pad functions in a scripted stub main loop; it does not run the real button list, menus, drawing or backend gesture path).
 
-- **Inputs:** a one-finger stroke that starts in the 176×120 game-pixel 3D view (Waveshare logical x 64–697, y 0–431; panel = (64 + 3.6·gx, 3.6·gy)). Tunables: `eob_touch_move_tolerance` 8, `eob_touch_longpress_ms` 450, `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000.
-- **Outputs:** at most one stock arrow command per stroke, and `eob-touch: view tap|swipe …` lines with `--debugflags=Touch`.
-- **Safety gates:** touch mode on, not SegaCD, movement arrows in the active button list, spellbook closed, no place swap, no touch keyboard. Moving the party changes game state in memory only; nothing is saved.
-- **Limits:** taps on the view act on release; strokes that never stray 20 game px are taps. Intermediate positions are sampled per frame. Serial `drag` sends down, one move and up back to back, so it exercises the engine decision, not the GT911 recogniser or stroke feel.
+- **Inputs:** Camp → Preferences → **Movement: Arrows** row (tap to toggle to **Swipe pad**; applies when the camp menu closes). Then one-finger strokes starting on the pad (game x 0–67, y 121–175; Waveshare logical x 64–305, y 436–633; panel = (64 + 3.6·gx, 3.6·gy)). Tunables: `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000, `eob_touch_pad_flash_ms` 250.
+- **Outputs:** at most one stock arrow command per stroke with a brief pressed flash of its glyph, the saved `eob_touch_move_pad` setting, and `eob-touch: movement …`, `pad …` lines with `--debugflags=Touch`.
+- **Safety gates:** touch mode on, low-res EOB (not SegaCD, hi-res or hi-colour), arrow art recognised at play-field load, arrow buttons in the active list, no touch keyboard; no command during a place swap. Toggling writes only the ScummVM config; moving the party changes game state in memory only.
+- **Limits:** EOB2 layout, the Sunton and physical size/feel are unverified. Serial `drag` sends down, one move and up back to back, so it exercises the engine decision, not the GT911 recogniser or stroke feel.
 
-Optional serial check (Waveshare, party in the dungeon, from the `SCREENSHOT PARTY` save if any capture is taken):
+Optional serial check (Waveshare, Swipe pad selected, party in the dungeon, from the `SCREENSHOT PARTY` save if any capture is taken):
 
 ```sh
-python -m tools.host_device drag --port "$PORT" --log-output captures/swipe-up.raw   381 216 381 72
-python -m tools.host_device drag --port "$PORT" --log-output captures/swipe-left.raw 381 216 208 216
+python -m tools.host_device drag --port "$PORT" --log-output captures/pad-up.raw   186 540 186 450
+python -m tools.host_device drag --port "$PORT" --log-output captures/pad-left.raw 250 522 100 522
 sbx exec -w "$PWD" "$SBX" bash -lc \
-  'grep -aq "swipe up -> forward" captures/swipe-up.raw &&
-   grep -aq "swipe left -> turn-left" captures/swipe-left.raw'
+  'grep -aq "pad up -> forward" captures/pad-up.raw &&
+   grep -aq "pad left -> turn-left" captures/pad-left.raw'
 ```
 
-Greg's play check (about two minutes, by finger): swipe up, down, left and right from the middle of the view, then from near its edges, from a door and from a floor item, and once ending off the view: each moves or turns exactly once with nothing opened or picked up, also into a wall. Tap a door and a floor item with a slightly unsteady finger, and tap the view with an item held: they work as before. Check that arrow taps, strafe and holding an arrow still behave as before, and that swiping in the camp menu or with the spellbook open does nothing.
+Greg's play check (about two minutes, by finger): in Camp → Preferences switch Movement to Swipe pad and close the camp menu; the arrows become one panel showing forward, back and the two turn glyphs. Swipe up, down, left and right on it, including once into a wall: each moves or turns once with a short pressed flash of that glyph. Tap the pad and make a diagonal stroke: nothing, no flash. Tap a door and a floor item in the view: they react on touch-down. Open and close the spellbook and the compass map: the pad redraws cleanly. Switch back to Arrows: six arrows, strafe and hold-repeat return. Optionally reboot in Swipe pad mode to check it is remembered.
 
-Troubleshooting: `swipe … -> none` with `dx`/`dy` means the stroke reached the swipe distance but ended short of it or too diagonal, or the arrows were gated at release; `swipe timeout` means it took longer than `eob_touch_swipe_max_ms`; `view tap … -> press` for an intended swipe means the finger never strayed `eob_touch_swipe_distance` from the start before lifting, or held within the tolerance for the long-press time first. No line at all means the stroke started outside the view or a gate was active at the press.
+Troubleshooting: `pad unavailable` means the arrow art was not recognised and the arrows stay; `pad tap|ambiguous|timeout … -> none` means the stroke was too short, too diagonal or too slow; `-> none (busy)` means a command was still waiting; `(swap)` or `(modal)` means it was gated; no `pad` line means the stroke started outside the pad, Arrows is selected, or another button list was active.
 
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_simple_menu.py` for `simpleMenu_process`, `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons, `tests/test_eob_automap_touch.py` for the automap screen's touch buttons, and `tests/test_eob_scene_swipe.py` for 3D-view swipes. These do not cover drawing or the backend event path.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_simple_menu.py` for `simpleMenu_process`, `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons, `tests/test_eob_automap_touch.py` for the automap screen's touch buttons, and `tests/test_eob_move_pad.py` for the swipe pad. These do not cover drawing or the backend event path.
 
 ### Troubleshooting
 

@@ -92,7 +92,7 @@ struct EoBCoreEngine : Engine {
         _configEnhancedReload, _configNPCPatch, _configAutomap, _configTouchControls,
         _configTouchLongPressMs, _configTouchMoveTolerance, _configTouchRepeatDelayMs,
         _configTouchRepeatStepMs, _configTouchRepeatTurnMs, _configTouchSwipeDistance,
-        _configTouchSwipeMaxMs, _configLoadMenuAutosave,
+        _configTouchSwipeMaxMs, _configTouchPadFlashMs, _configTouchMovePad, _configLoadMenuAutosave,
         _configQuitToTitle, _configSounds, _configMusic;
     void setGameAutosaveEnabled(bool enabled);
     void readSettings();
