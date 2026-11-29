@@ -1469,7 +1469,7 @@ Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7
 
 ### Compass automap check (#70)
 
-**Status: not yet checked on hardware.** Built for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only; host coverage is `tests/test_eob_touch.py` and `tests/test_eob_automap_touch.py` in SBX. Behaviour and limits are in [touch-controls.md](touch-controls.md). Flash the candidate app-only (preserves LittleFS saves). Greg's check, about two minutes, EOB1 (and EOB2 if available), with a party in the dungeon:
+**Status: flashed and booted on the Waveshare; touch behaviour not yet play-checked.** Built for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only; host coverage is `tests/test_eob_touch.py` and `tests/test_eob_automap_touch.py` in SBX. Behaviour and limits are in [touch-controls.md](touch-controls.md). Flash the candidate app-only (preserves LittleFS saves). Greg's check, about two minutes, EOB1 (and EOB2 if available), with a party in the dungeon:
 
 1. Note the party's square and facing, and pick up an item so it is held. Tap the compass: the full-screen map opens on the current floor with a stone column on its left holding **Up**, **Down** and **Back**. Check they read as part of the map's stone frame and are easy to hit.
 2. If more than one floor has been visited, tap Up/Down: the map changes floor; a button is dimmed and does nothing when no visited floor lies that way. Press a button and slide off before lifting: nothing happens.
@@ -1478,7 +1478,9 @@ Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7
 
 With `--debugflags=Touch` the serial log shows `eob-touch: automap open level=N`, `automap up|down|back tap|cancel` and `automap close level=N block=N dir=N`. Any capture for the issue must use the SCREENSHOT PARTY save, not Greg's own party. If the compass does nothing, check that touch mode is on, that the `automap` option is not off, and that the spellbook is closed.
 
-Off-device evidence (2026-11-28, pinned SBX): engine commit `20e483014f6`, tests `15f6041a309`, `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` debug build: app 0x428020 bytes, 65% of the smallest app partition free; no new warnings in the changed files. The full host suite passed. Not flashed; the Sunton was not built.
+Off-device evidence (2026-11-28, pinned SBX): engine commit `20e483014f6`, tests `15f6041a309`, `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` debug build: app 0x428020 bytes, 65% of the smallest app partition free; no new warnings in the changed files. The full host suite passed. The Sunton was not built.
+
+Device evidence (2026-11-28, after merging `main` with #68 autosave): source `e84c04f5259`, debug build, 170 host tests passed in SBX. Host esptool 5.6.0 identified an ESP32-P4 v3.2; the installed partition table matched the build byte for byte (read at 115200; 921600 corrupted the read). The 4,366,528-byte app (SHA-256 `be893dd347758de5fe34230e1c1e009e2a471e1da9773c3d9a779b20266022b5`) was written app-only at 921600, erasing `0x10000`-`0x43afff` below LittleFS at `0xc10000`, and esptool verified its hash. The boot log reported that source, mounted the SD read-only and LittleFS (2,297,856 bytes used), passed the `kyra.dat` checksum and showed about 19.9 MB of free PSRAM before opening EOB1, with no panic or allocation failure. The compass tap, map buttons and Back were not exercised on the device.
 
 ### Desktop SBX harness
 
