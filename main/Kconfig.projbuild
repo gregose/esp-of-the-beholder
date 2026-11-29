@@ -131,12 +131,14 @@ menu "ESP of the Beholder resume"
             does not allow saving runs as soon as saving is allowed again.
 
     config BEHOLDER_QUIT_TO_TITLE
-        bool "Restart to the game title instead of the ScummVM launcher on quit"
+        bool "Return to the game title instead of the ScummVM launcher on quit"
         default n
         help
-            When the engine ends with a quit or Return to Launcher request,
+            EOB's Camp -> Quit Game returns to the game's title menu in-process,
+            without restarting (#68). When the engine itself ends with a quit or
+            Return to Launcher request (e.g. main-menu Quit, party death),
             restart the device so the next boot shows the game's title instead
-            of the ScummVM launcher (#68). Engine start-up errors still show
+            of the ScummVM launcher. Engine start-up errors still show
             ScummVM's error dialog. Enabled only in the Waveshare profile.
 
 endmenu

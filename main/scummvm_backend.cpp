@@ -174,12 +174,18 @@ public:
 		ConfMan.setBool("autosave_retry_when_allowed", true, Common::ConfigManager::kTransientDomain);
 		selectResumeSlot();
 #endif
+#if CONFIG_BEHOLDER_QUIT_TO_TITLE
+		// Read by the engine (vendored, #68): EOB's Camp -> Quit Game returns
+		// to the title menu in-process instead of ending the engine.
+		ConfMan.setBool("eob_quit_to_title", true, Common::ConfigManager::kTransientDomain);
+#endif
 	}
 
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT || CONFIG_BEHOLDER_QUIT_TO_TITLE
-	// kFeatureNoQuit keeps scummvm_main running, so a quit (EOB Camp -> Quit
-	// Game, main-menu Quit, party death) or Return to Launcher would open the
-	// ScummVM launcher. With BEHOLDER_QUIT_TO_TITLE, restart instead so the
+	// kFeatureNoQuit keeps scummvm_main running, so a quit (main-menu Quit,
+	// party death, other engines) or Return to Launcher would open the
+	// ScummVM launcher. EOB's Camp -> Quit Game stays in the engine and
+	// returns to its title menu (see pollEvent). With BEHOLDER_QUIT_TO_TITLE, restart instead so the
 	// next boot shows the game's title. Engine start-up errors keep ScummVM's
 	// error dialog.
 	void engineDone() override {
@@ -213,6 +219,15 @@ public:
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		if (!resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently())
 			resumeArmed = true;
+		// Set by the engine when Camp -> Quit Game reached the title menu
+		// in-process; boot at the title until gameplay saves again.
+		if (ConfMan.hasKey("eob_returned_to_title", Common::ConfigManager::kTransientDomain) &&
+		    ConfMan.getBool("eob_returned_to_title", Common::ConfigManager::kTransientDomain)) {
+			ConfMan.setBool("eob_returned_to_title", false, Common::ConfigManager::kTransientDomain);
+			resumeArmed = false;
+			resumeAtTitle();
+			ESP_LOGI("resume", "returned to the title in-process");
+		}
 #endif
 		event.type = Common::EVENT_INVALID;
 		if (nextTextEvent(event)) return true;
