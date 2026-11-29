@@ -1554,6 +1554,13 @@ int EoBCoreEngine::clickedAutomap(Button *button) {
 
 		int lvl = _currentLevel;
 
+		// With no button list, GUI_EoB::processButtonList turns a button
+		// release into 0. checkInput() still moves the pointer to the release
+		// point, so detect the lift from the button state instead.
+		if (touch && touchPressed != EoBTouch::kAutomapButtonNone && inputFlag != 199 &&
+		        !(_eventMan->getButtonState() & Common::EventManager::LBUTTON))
+			inputFlag = 200;
+
 		if (touch && (inputFlag == 199 || inputFlag == 200)) {
 			const int hit = _automap->touchButtonAt(_mouseX, _mouseY);
 			if (inputFlag == 199) {
