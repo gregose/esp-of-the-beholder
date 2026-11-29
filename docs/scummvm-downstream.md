@@ -5,6 +5,13 @@ the vendored source so source archives retain the notices. Each entry names
 the affected paths and reason; upstream notices and bundled-component terms
 remain in `third_party/scummvm`.
 
+## 2026-11-29
+
+- `third_party/scummvm/base/commandLine.cpp`: on ESP, apply the selected
+  `--game` filter to matches in the scanned directory itself as well as child
+  directories, so the #71 selector cannot start a different game when several
+  are detected in the same folder.
+
 ## 2026-11-23
 
 - `third_party/scummvm/configure`,
