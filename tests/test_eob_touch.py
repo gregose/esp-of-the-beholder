@@ -45,10 +45,47 @@ bool page_button(int rows, int counterRight, int zh, int dir, int *out) {
 	out[0] = b.x; out[1] = b.y; out[2] = b.w; out[3] = b.h;
 	return true;
 }
+void compass(int *out) {
+	Area a;
+	compassArea(a);
+	out[0] = a.x; out[1] = a.y; out[2] = a.w; out[3] = a.h;
+}
+int compass_flags() { return kCompassButtonFlags; }
+int column_width(int w) { return automapColumnWidth(w); }
+void map_buttons(int x, int y, int w, int h, int *out) {
+	Area b[kNumAutomapButtons];
+	automapButtons(x, y, w, h, b);
+	for (int i = 0; i < kNumAutomapButtons; ++i) {
+		out[4 * i] = b[i].x; out[4 * i + 1] = b[i].y; out[4 * i + 2] = b[i].w; out[4 * i + 3] = b[i].h;
+	}
+}
+int map_button_at(int x, int y, int w, int h, int px, int py) {
+	Area b[kNumAutomapButtons];
+	automapButtons(x, y, w, h, b);
+	return automapButtonAt(b, px, py);
+}
+int step_level(int level, int dir, unsigned flags, int n) { return automapStepLevel(level, dir, flags, n); }
+int tap_action(int pressed, int released, unsigned mask) { return automapTapAction(pressed, released, mask); }
 }
 """
 
 PENDING, TAP, LONG, CANCEL = range(4)
+NONE, FLOOR_UP, FLOOR_DOWN, BACK = -1, 0, 1, 2
+# Compass art bounds (inclusive) from gui_drawCompass and the compass shapes:
+# EOB1 shapes at (112,127), (77,154), (149,154); EOB2 offset by (+2,+4).
+COMPASS_ART = {"eob1": (77, 127, 172, 163), "eob2": (79, 131, 174, 167)}
+
+
+def upstream_step(level, key_up, flags, n):
+    """The automap loop's own Up/Down browsing (automap_eob.cpp)."""
+    lvl = level
+    rng = range(level, n + 1) if key_up else range(level, 0, -1)
+    for i in rng:
+        if lvl != level:
+            break
+        if flags & (1 << (i - 1)):
+            lvl = i
+    return lvl
 
 
 class EoBTouchTests(unittest.TestCase):
@@ -158,6 +195,88 @@ class EoBTouchTests(unittest.TestCase):
         self.assertFalse(self.lib.page_button(6, 70, 0, 1, out))
         self.assertEqual(self.lib.page_at(6, 70, 100, 130), 0)
         self.assertFalse(self.lib.page_button(6, 47, 0, 0, out))
+
+
+    def area(self, fn, *args):
+        out = (ctypes.c_int * 4)()
+        fn(*args, out)
+        return tuple(out)
+
+    def test_compass_area_covers_both_games_art_and_avoids_arrows(self):
+        x, y, w, h = self.area(self.lib.compass)
+        for x0, y0, x1, y1 in COMPASS_ART.values():
+            self.assertLessEqual(x, x0)
+            self.assertLessEqual(y, y0)
+            self.assertGreaterEqual(x + w, x1)
+            self.assertGreaterEqual(y + h, y1)
+        # Inside the 176x56 bottom-left panel, clear of the arrows and the
+        # dead strip right of them.
+        self.assertGreaterEqual(x, 72)
+        self.assertLessEqual(x + w, 176)
+        self.assertGreaterEqual(y, 120)
+        self.assertLessEqual(y + h, 176)
+        for px in range(x, x + w + 1):
+            for py in range(y, y + h + 1):
+                self.assertEqual(self.lib.arrow_at(px, py), -1, (px, py))
+        for px in range(68, 72):
+            for py in range(121, 176):
+                self.assertEqual(self.lib.arrow_at(px, py), -1, (px, py))
+
+    def test_compass_fires_on_left_release_only(self):
+        self.assertEqual(self.lib.compass_flags(), 0x400)
+
+    def test_map_buttons_are_large_separate_and_inside_column(self):
+        for ow, oh in ((1280, 720), (800, 480), (320, 200)):
+            frame = 20
+            cw = self.lib.column_width(ow)
+            self.assertGreaterEqual(cw, 64)
+            col = (frame, frame, cw, oh - 2 * frame)
+            out = (ctypes.c_int * 12)()
+            self.lib.map_buttons(*col, out)
+            rects = [tuple(out[4 * i:4 * i + 4]) for i in range(3)]
+            for bx, by, bw, bh in rects:
+                self.assertEqual(bw, bh)
+                self.assertGreaterEqual(bx, col[0])
+                self.assertGreaterEqual(by, col[1])
+                self.assertLessEqual(bx + bw, col[0] + col[2])
+                self.assertLessEqual(by + bh, col[1] + col[3])
+            up, down, back = rects
+            self.assertLess(up[1] + up[3], down[1])
+            self.assertLess(down[1] + down[3], back[1])
+        self.lib.map_buttons(20, 20, self.lib.column_width(1280), 680, out)
+        self.assertEqual(self.lib.column_width(1280), 142)
+        self.assertGreaterEqual(out[2], 110)  # roughly 1 cm targets on the P4 panel
+
+    def test_map_button_hit_test_is_half_open(self):
+        out = (ctypes.c_int * 12)()
+        col = (20, 20, 142, 680)
+        self.lib.map_buttons(*col, out)
+        for i in range(3):
+            bx, by, bw, bh = out[4 * i:4 * i + 4]
+            self.assertEqual(self.lib.map_button_at(*col, bx, by), i)
+            self.assertEqual(self.lib.map_button_at(*col, bx + bw - 1, by + bh - 1), i)
+            self.assertEqual(self.lib.map_button_at(*col, bx + bw, by), NONE)
+            self.assertEqual(self.lib.map_button_at(*col, bx - 1, by), NONE)
+        self.assertEqual(self.lib.map_button_at(*col, 600, 360), NONE)
+
+    def test_floor_step_matches_upstream_keyboard_browsing(self):
+        for n in (12, 16):
+            for flags in (0, 1, 0b101, 0b1000000001, (1 << n) - 1, 0b0110110010010110 & ((1 << n) - 1)):
+                for level in range(1, n + 1):
+                    # FloorUp is the upstream Down key; FloorDown is Up.
+                    self.assertEqual(self.lib.step_level(level, -1, flags, n),
+                                     upstream_step(level, False, flags, n))
+                    self.assertEqual(self.lib.step_level(level, 1, flags, n),
+                                     upstream_step(level, True, flags, n))
+
+    def test_tap_acts_only_on_release_over_same_enabled_button(self):
+        every = 0b111
+        self.assertEqual(self.lib.tap_action(BACK, BACK, every), BACK)
+        self.assertEqual(self.lib.tap_action(FLOOR_UP, FLOOR_UP, every), FLOOR_UP)
+        self.assertEqual(self.lib.tap_action(FLOOR_UP, FLOOR_DOWN, every), NONE)
+        self.assertEqual(self.lib.tap_action(BACK, NONE, every), NONE)
+        self.assertEqual(self.lib.tap_action(NONE, BACK, every), NONE)
+        self.assertEqual(self.lib.tap_action(FLOOR_DOWN, FLOOR_DOWN, 1 << BACK), NONE)
 
 
 if __name__ == "__main__":
