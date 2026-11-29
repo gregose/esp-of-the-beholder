@@ -81,6 +81,7 @@ where it lives:
 - `eob-touch: confirm tap x=N y=M` (game coordinates of a click in a Yes/No prompt; a tap outside both buttons is ignored)
 - `eob-touch: saveslot page up|down press offset=N`, `repeat n=N offset=N`, `stop n=N offset=N` (`offset` is the first listed slot before the page is applied, or after it for `stop`)
 - `eob-touch: automap open level=N`, `automap up|down|back tap`, `automap up|down|back cancel` (released off the button), `automap close level=N block=N dir=N` (#70)
+- `eob-touch: view tap x=N y=M -> press` (a 3D-view press passed on as a normal click), `swipe up|down|left|right -> forward|back|turn-left|turn-right`, `swipe up|down|left|right|ambiguous dx=N dy=M -> none` (too short, diagonal or gated at release), `swipe timeout -> none`, `swipe lost release -> none` (#33)
 
 **Memorize/pray spell list (#34).** Stock code adds the *highlighted* spell on a list click and moves the highlight to the pointer only on the next frame, after a hover. A tap has no hover, so it counted the previously tapped spell. In touch mode a list tap now selects and counts the spell under the finger (`EoBTouch::memorizeTapRow`); taps on empty rows or the 8-pixel left margin do nothing. Keyboard `+`/`-`/arrows, page tabs, CLEAR and EXIT are unchanged. `tests/test_eob_memorize_menu.py` compiles the real `runMemorizePrayMenu` and `mapPointToEntry` from `gui_eob.cpp` against a stub engine and scripts each frame's input and pointer position. It shows stock code counting the previous spell for the reported taps, the touch path counting the tapped spells, off-list taps doing nothing, and identical results with touch mode on and off for mouse hover-then-click, keys, page tabs, CLEAR, EXIT/ESC and SegaCD. The stub does not run the backend's touch-to-event path or draw the menu. Greg reported that physical taps worked in both menus on the combined candidate; see the [device evidence](build.md#memorize-and-pray-touch-check-34). Other list menus remain unverified on hardware.
 
@@ -99,6 +100,19 @@ where it lives:
 - **Unchanged:** Tab/Esc/Up/Down keys; the map's own drawing, legend and fog; the live minimap, side bands and settings are not part of this change. With touch mode off the map is exactly upstream.
 - **Limits:** the labels are English only (the map's other strings have EN/DE). While the map is open the game cursor, including a held item, may still be drawn by the backend at its last overlay position, as in stock. The same engine code runs on the Sunton (800×480 overlay: 88 px column, 74 px buttons), but only the Waveshare was built; neither board has been checked on hardware.
 - `tests/test_eob_touch.py` covers the compass area (both games' art, no arrow overlap), button geometry, hit tests, floor stepping against the upstream loop and tap resolution. `tests/test_eob_automap_touch.py` compiles the real `clickedAutomap` loop against a stub engine with scripted taps and keys: releases return 0 as in Kyra's real `checkInput`; Back closes with level, block and facing restored and no input left over; Back waits for the finger to lift; floor buttons browse only visited floors and are disabled at the ends; releases off a button and taps on the map do nothing; keys behave the same with touch on and off; touch off is stock. A second test compiles the real `drawTouchButtons` onto a pixel buffer and checks that unavailable buttons have no gold and no raised bevel while available and pressed ones keep gold. Neither draws the map nor runs the backend touch path; the font is stubbed.
+
+**Swipe on the 3D view (#33).** In touch mode (not SegaCD), a one-finger swipe that *starts* in the 3D view moves the party like one tap on the matching arrow: **up** = one step forward, **down** = one step back, **left/right** = one quarter-turn in place. There is no swipe strafe, no repeat and no queue: one stroke sends at most one stock arrow command, even into a wall (the game bumps as usual).
+- **Where:** `EoBCoreEngine::touch_updateSceneSwipe`, called from `runLoop` before `checkInput()`, with the pure decisions in `eob_touch.h` (`sceneViewport`, `classifySwipe`, `swipeDirection`, `swipeArrowDef`). Engine-side was chosen over the backend gesture layer because only the engine knows the viewport, which button list is live and whether a modal is open, and it can reuse the arrow buttons' own callbacks; see D-020 in [decisions.md](decisions.md).
+- **Start area:** game x `_sceneXoffset`–+175, y 0–119 inclusive, the 176×120 view drawn by `drawVcnBlocks`. A stroke may cross scene targets (floor items, doors, the wall/throw areas) and may end anywhere, including outside the view or over the arrows. Presses that start elsewhere (arrows, portraits, compass, message area) are untouched.
+- **How a press is held back:** EOB buttons act on the press, so a 3D-view left press is taken off the event queue and tracked each frame without blocking the game (unlike the hand poll in §2.2, timers, monsters and drawing keep running). The press is put back unchanged, so the stock scene buttons handle it at its original position, when:
+  - the finger lifts having moved no more than `eob_touch_move_tolerance` (8 game px) from the start at any sampled frame (a jittery tap still opens a door, picks up a floor item or throws/drops a held item), or
+  - it is held still for `eob_touch_longpress_ms` (450 ms): the press then acts while still held, as before #33. There is no new long-press meaning on the view.
+  - Cost: a view tap now acts on release instead of on touch-down (at most 450 ms later for a still hold).
+- **Swipe decision:** once the finger has moved past the tolerance the stroke can never become a tap. At release, the start-to-release displacement must be at least `eob_touch_swipe_distance` (20 game px: 48 panel px on the Sunton's 2.4× scale and 72 on the Waveshare's 3.6×, roughly 6 mm on both 5-inch panels; never below the tolerance + 1) along its major axis, with that axis at least 1.5× the other. Shorter or more diagonal strokes, strokes that went out and came back, and strokes longer than `eob_touch_swipe_max_ms` (1000 ms) do nothing, and their release is discarded, so no click fires either. Intermediate positions are sampled once per frame, so a movement spike shorter than a frame can be missed; the release position always counts.
+- **Gating:** swipes only start, and only fire, while the movement arrows themselves are live: arrow buttons in the active list (not camp menu, NPC dialogue or swap lists), spellbook closed (`_updateFlags`), no party swap in progress, no touch keyboard. The automap, camp menu, dialogues and text entry run their own input loops, so the hook does not run there. When gated, the press is left to the stock code exactly as before.
+- **Unchanged:** arrow taps, strafe, enlarged areas and hold-repeat (a swipe calls the arrow callback directly, so hold-repeat never starts from it); hands, faces and name strips; mouse and keyboard input (a real mouse click on the view is also a press-then-release, so it acts on release in touch mode; with touch mode off everything is stock).
+- If another input loop consumes the release (for example a dialogue opened by a timer mid-stroke), the stroke is dropped (`swipe lost release`) and the next press starts fresh.
+- `tests/test_eob_scene_swipe.py` checks the pure helpers (directions, thresholds, diagonals, viewport edges) and runs a loop harness. The harness compiles the real `touch_findActiveButton`, `touch_sceneSwipeAllowed` and `touch_updateSceneSwipe` from `gui_eob.cpp` against a stub main loop whose `checkInput` stand-in fires scene clicks and arrow presses on the press, as the stock buttons do. It checks one command per direction, jitter and quick taps passing through at the start point, long-press acting while held, strokes crossing scene targets or ending outside the view or over the arrows, starts outside the view, diagonals/short/out-and-back strokes, a blocked move, no repeat or backlog, timeout, gating by inactive arrows, spellbook, swap and keyboard, touch mode off, keys during a stroke and a lost release. The stub does not draw, model the hand item or run the backend touch path. **Hardware: not yet verified on either board.**
 
 **Verification**
 - **Verified:**
@@ -322,6 +336,8 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 | `eob_touch_repeat_delay_ms` | 350 | Hold time before arrows start repeating |
 | `eob_touch_repeat_step_ms` | 250 | Repeat interval for forward, back and strafe |
 | `eob_touch_repeat_turn_ms` | 400 | Repeat interval for turns |
+| `eob_touch_swipe_distance` | 20 | Minimum 3D-view swipe length in game px (#33) |
+| `eob_touch_swipe_max_ms` | 1000 | Longest 3D-view swipe; slower strokes do nothing (#33) |
 
 ## 7. Testing
 
@@ -359,6 +375,14 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 - [ ] Taps 1–2 mm outside the drawn arrows (inside the areas in §4.1) work, including in the left border.
 - [ ] No stolen taps in the camp menu, NPC dialogue boxes, the spell menu, the inventory, floor clicks at the bottom of the 3D view, or the message area.
 
+**3D-view swipes (#33)** (not yet verified on hardware)
+- [ ] From the view centre: swipe up steps forward once, down steps back once, left/right turn once; holding at the end never repeats.
+- [ ] Swipes starting at the view's edges, on a door or on a floor item, or ending outside the view or over the arrows, move once and open/pick up nothing.
+- [ ] A swipe into a wall bumps once and does nothing else.
+- [ ] A slightly jittery tap still opens a door and picks up a floor item; with an item in hand it still throws/drops it.
+- [ ] Short, diagonal and very slow strokes do nothing.
+- [ ] No swipe movement in the camp menu, spellbook, automap, NPC dialogue, swap mode or text entry. Arrow taps, strafe and hold-repeat are unchanged.
+
 **Cursor** (EOB1 on device and desktop; EOB2 on desktop)
 - [ ] In touch mode, no pointer is visible when nothing is held: in the dungeon, the inventory, the camp menu, character creation and the main menu.
 - [ ] Picking up an item shows its icon as the cursor. Placing it hides the cursor again.
@@ -388,7 +412,7 @@ ConfMan keys, per game. The defaults are compiled in and are starting points to 
 ## 9. Out of scope for v1
 
 - Dragging items out of hands and between slots (picking up is long-press for now).
-- Swipe movement on the 3D view.
+- Swipe movement on the 3D view (since added by #33; see "Swipe on the 3D view" above).
 - Attack-all, quick-cast and any other new helpers.
 - The on-screen keyboard (#9).
 - Remaining touch audit after v1 (#10): spell menus, the camp flow, character creation and other modal screens.

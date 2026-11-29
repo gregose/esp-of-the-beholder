@@ -244,3 +244,21 @@ off the automap is unchanged.
 - `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
   compass area, button geometry, hit tests, floor stepping and tap
   resolution, used by the host tests.
+
+Swipe to move or turn in the EOB 3D view (#33); see "Swipe on the 3D view" in
+`docs/touch-controls.md` and D-020 in `docs/decisions.md`. Touch mode only
+(not SegaCD); with touch mode off input is unchanged.
+
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: add
+  `touch_sceneSwipeAllowed` and `touch_updateSceneSwipe`. A left press that
+  starts in the 3D view is held off the event queue and tracked per frame;
+  a still tap or long-press is put back for the stock scene buttons, and a
+  swipe replaces press and release with one call of the forward, back or turn
+  arrow's own callback, only while the arrows are live (no spellbook, swap,
+  touch keyboard or modal list).
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: stroke state,
+  the `eob_touch_swipe_distance` (20) and `eob_touch_swipe_max_ms` (1000)
+  settings, and the call from `runLoop` before `checkInput()`.
+- `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
+  viewport, stroke classification and direction-to-arrow mapping, used by the
+  host tests.
