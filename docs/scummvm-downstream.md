@@ -178,3 +178,22 @@ Speaker volume in EOB Camp → Preferences (#64); see "Waveshare P4 audio" in
   calls `OSystem::applyBackendSettings()`. "Bar Graphs" moves to the next row.
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: add the
   `_prefMenuDeviceVolume` layout flag.
+
+## 2026-11-28
+
+Open the EOB automap from the compass, with touch controls on the map (#70);
+see "Compass map" in `docs/touch-controls.md`. Touch mode only; with touch mode
+off the automap is unchanged.
+
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: in touch mode (not
+  SegaCD, spellbook closed) give the live automap button (index 99, stock
+  0x0) the compass-plate rectangle and left-release flags. `_buttonDefs`
+  stay stock.
+- `third_party/scummvm/engines/kyra/gui/automap_eob.{h,cpp}`: in touch mode
+  lay out a stone button column left of the map with Up, Down and Back
+  buttons in the map's palette; translate completed taps into the existing
+  Down/Up/Escape key branches; dim floor buttons with no visited floor that
+  way; return the game pointer to the compass on exit. English-only labels.
+- `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
+  compass area, button geometry, hit tests, floor stepping and tap
+  resolution, used by the host tests.

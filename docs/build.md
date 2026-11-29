@@ -1111,6 +1111,7 @@ The full spec, choices and verification status are in [touch-controls.md](touch-
 | Face | Tap | Open the inventory |
 | Face or name strip | Long-press | Start a place swap; tap another character to complete it, or the same one or empty panel to cancel |
 | Movement arrow | Tap / hold | Move once; holding repeats after 350 ms, every 250 ms (steps) or 400 ms (turns) |
+| Compass | Tap | Open the full-screen automap (when ScummVM's `automap` option is on); Up, Down and Back buttons on its left; see [Compass automap check](#compass-automap-check-70) |
 | Anywhere | Extra fingers | Ignored; only the first finger counts, and there is no two-finger right click |
 
 The arrows answer in invisible areas covering the whole compass block (game x 0–67, y 121–175), including the panel's left border. In touch mode there is no pointer unless an item is held. Movement beyond 8 game pixels cancels a tap or long-press.
@@ -1239,9 +1240,22 @@ Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7
 
 **Device evidence (2026-11-28).** Greg play-checked a local, unpushed combined integration of this feature (functional commits through `5d984cfb4b8`) and the #52 Yes/No fix: source `7a55b71b999fcc0964d72def4cbbaf663045daad`, app SHA-256 `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`. He reported that both "look great". Which steps above he exercised individually, and the visible row count, were not reported. No serial log was captured.
 
+### Compass automap check (#70)
+
+**Status: not yet checked on hardware.** Built for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only; host coverage is `tests/test_eob_touch.py` and `tests/test_eob_automap_touch.py` in SBX. Behaviour and limits are in [touch-controls.md](touch-controls.md). Flash the candidate app-only (preserves LittleFS saves). Greg's check, about two minutes, EOB1 (and EOB2 if available), with a party in the dungeon:
+
+1. Note the party's square and facing, and pick up an item so it is held. Tap the compass: the full-screen map opens on the current floor with a stone column on its left holding **Up**, **Down** and **Back**. Check they read as part of the map's stone frame and are easy to hit.
+2. If more than one floor has been visited, tap Up/Down: the map changes floor; a button is dimmed and does nothing when no visited floor lies that way. Press a button and slide off before lifting: nothing happens.
+3. Tap **Back**: play resumes on the same square and facing, the held item is still held, and the party neither moved nor attacked.
+4. Open the spellbook and tap the compass area: the spellbook handles the tap and no map opens. Drag from a movement arrow onto the compass and lift: no map. Tab/Esc on a keyboard (serial) still open and close the map.
+
+With `--debugflags=Touch` the serial log shows `eob-touch: automap open level=N`, `automap up|down|back tap|cancel` and `automap close level=N block=N dir=N`. Any capture for the issue must use the SCREENSHOT PARTY save, not Greg's own party. If the compass does nothing, check that touch mode is on, that the `automap` option is not off, and that the spellbook is closed.
+
+Off-device evidence (2026-11-28, pinned SBX): engine commit `20e483014f6`, tests `15f6041a309`, `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` debug build: app 0x428020 bytes, 65% of the smallest app partition free; no new warnings in the changed files. The full host suite passed. Not flashed; the Sunton was not built.
+
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, and `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons. These do not cover drawing or the backend event path.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons, and `tests/test_eob_automap_touch.py` for the automap screen's touch buttons. These do not cover drawing or the backend event path.
 
 ### Troubleshooting
 
