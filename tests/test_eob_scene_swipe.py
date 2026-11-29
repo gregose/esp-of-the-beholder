@@ -33,6 +33,9 @@ extern "C" {
 int classify(unsigned e, int m, int dx, int dy, bool rel) {
 	return classifySwipe(e, m, dx, dy, rel, 450, 8, 20, 1000);
 }
+int classify_min(int m, int dy, int minDistance) {
+	return classifySwipe(100, m, 0, dy, true, 450, 8, minDistance, 1000);
+}
 int direction(int dx, int dy, int minDistance) { return swipeDirection(dx, dy, minDistance); }
 int arrow_def(int r) { return swipeArrowDef((SwipeResult)r); }
 bool in_view(int x, int y) {
@@ -119,6 +122,7 @@ struct EoBCoreEngine {
 	Button *_activeButtons = nullptr;
 	bool blocked = false;
 	int block = 100;
+	int _itemInHand = 0;
 	std::vector<int> moves;   // arrow defs, in order
 	std::vector<int> taps;    // x, y of each scene click
 	int arrowPresses = 0;
@@ -183,6 +187,7 @@ struct EoBCoreEngine {
 				if (x < 176 && y >= 8 && y <= 120) {
 					taps.push_back(x);
 					taps.push_back(y);
+					_itemInHand = 0;  // thrown or dropped, as the stock scene buttons do
 				}
 				return;
 			}
@@ -216,9 +221,9 @@ int Callback::operator()(Button *) { return vm->move(def); }
 }
 
 // out: number of moves, moves..., number of taps, taps..., queued events,
-// stroke still active, arrow presses
+// stroke still active, arrow presses, item in hand
 extern "C" void run(const int *script, int frames, int touch, int arrows, int updateFlags, int exchange,
-                    int keyboard, int blocked, int *out) {
+                    int keyboard, int blocked, int hand, int *out) {
 	using namespace Kyra;
 	EoBCoreEngine vm;
 	vm._configTouchControls = touch != 0;
@@ -227,6 +232,7 @@ extern "C" void run(const int *script, int frames, int touch, int arrows, int up
 	vm._exchangeCharacterId = exchange;
 	vm.gui._touchKb = keyboard ? &vm : nullptr;
 	vm.blocked = blocked != 0;
+	vm._itemInHand = hand;
 	vm.script = script;
 	vm.frames = frames;
 	while (vm.frame < frames)
@@ -241,6 +247,7 @@ extern "C" void run(const int *script, int frames, int touch, int arrows, int up
 	out[n++] = (int)vm._eventList.size();
 	out[n++] = vm._touchSwipeActive;
 	out[n++] = vm.arrowPresses;
+	out[n++] = vm._itemInHand;
 }
 """
 
@@ -325,14 +332,21 @@ class SwipeClassifierTests(unittest.TestCase):
         self.assertEqual(self.lib.classify(449, 3, 3, 0, False), PENDING)
         self.assertEqual(self.lib.classify(450, 3, 3, 0, False), TAP)
 
-    def test_past_tolerance_never_taps(self):
-        # Moved 9 px then came back: neither tap nor swipe.
-        self.assertEqual(self.lib.classify(100, 9, 0, 0, True), AMBIGUOUS)
-        self.assertEqual(self.lib.classify(5000, 9, 9, 0, False), TIMEOUT)
+    def test_jitter_below_the_swipe_distance_is_a_tap_on_release(self):
+        for move, dx, dy in ((9, 9, 0), (12, -5, 12), (19, 0, -19), (19, 3, 0)):
+            self.assertEqual(self.lib.classify(100, move, dx, dy, True), TAP, (move, dx, dy))
+        # Past the tolerance it waits for the release, however long it is held.
+        self.assertEqual(self.lib.classify(450, 9, 9, 0, False), PENDING)
+        self.assertEqual(self.lib.classify(5000, 19, 0, 19, False), PENDING)
+        self.assertEqual(self.lib.classify(5000, 19, 0, 19, True), TAP)
 
     def test_distance_threshold(self):
-        self.assertEqual(self.lib.classify(100, 19, 0, -19, True), AMBIGUOUS)
+        self.assertEqual(self.lib.classify(100, 19, 0, -19, True), TAP)
         self.assertEqual(self.lib.classify(100, 20, 0, -20, True), FORWARD)
+        # Reached the swipe distance, then came back or ended short: nothing.
+        self.assertEqual(self.lib.classify(100, 20, 0, 0, True), AMBIGUOUS)
+        self.assertEqual(self.lib.classify(100, 25, 0, -19, True), AMBIGUOUS)
+        self.assertEqual(self.lib.classify(1001, 20, 0, -20, False), TIMEOUT)
 
     def test_diagonals_are_ambiguous(self):
         self.assertEqual(self.lib.direction(30, 20, 20), TURN_RIGHT)  # exactly 1.5:1
@@ -345,9 +359,8 @@ class SwipeClassifierTests(unittest.TestCase):
         self.assertEqual(self.lib.classify(1001, 30, 0, -30, True), TIMEOUT)
 
     def test_min_distance_never_below_tolerance(self):
-        self.assertEqual(self.lib.classify(100, 9, 0, -9, True), AMBIGUOUS)
-        lib = self.lib
-        self.assertEqual(lib.direction(0, -9, 9), FORWARD)
+        self.assertEqual(self.lib.classify_min(8, -8, 5), TAP)
+        self.assertEqual(self.lib.classify_min(9, -9, 5), FORWARD)
 
     def test_viewport_is_the_176x120_scene(self):
         for x, y, inside in ((0, 0, True), (175, 119, True), (176, 60, False), (60, 120, False),
@@ -372,17 +385,18 @@ class SceneSwipeLoopTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def run_loop(self, frames, touch=True, arrows=True, update_flags=0, exchange=-1, keyboard=False,
-                 blocked=False):
+                 blocked=False, hand=0):
         flat = (ctypes.c_int * (4 * len(frames) + 1))(*[v for f in frames for v in f])
         out = (ctypes.c_int * 256)()
         self.lib.run(flat, len(frames), int(touch), int(arrows), update_flags, exchange, int(keyboard),
-                     int(blocked), out)
+                     int(blocked), hand, out)
         n = out[0]
         moves = list(out[1:1 + n])
         t = out[1 + n]
         taps = [tuple(out[2 + n + 2 * i:4 + n + 2 * i]) for i in range(t)]
-        rest = out[2 + n + 2 * t:5 + n + 2 * t]
-        return {"moves": moves, "taps": taps, "queued": rest[0], "active": rest[1], "arrow_presses": rest[2]}
+        rest = out[2 + n + 2 * t:6 + n + 2 * t]
+        return {"moves": moves, "taps": taps, "queued": rest[0], "active": rest[1], "arrow_presses": rest[2],
+                "hand": rest[3]}
 
     def assert_only_moves(self, r, moves):
         self.assertEqual(r["moves"], moves)
@@ -399,6 +413,18 @@ class SceneSwipeLoopTests(unittest.TestCase):
         self.assertEqual(r["moves"], [])
         self.assertEqual(r["taps"], [(60, 110)])
         self.assertEqual((r["queued"], r["active"]), (0, 0))
+
+    def test_jitter_short_of_the_swipe_distance_still_clicks_the_scene(self):
+        # Door/wall area, floor item area, and the throw area with an item in hand.
+        for start, end in (((88, 50), (100, 42)), ((40, 110), (40, 96)), ((60, 30), (72, 30))):
+            r = self.run_loop(stroke(start, end) + idle(), hand=7)
+            self.assertEqual((r["moves"], r["taps"], r["hand"]), ([], [start], 0), start)
+            self.assertEqual((r["queued"], r["active"]), (0, 0))
+
+    def test_swipe_with_an_item_in_hand_keeps_it(self):
+        r = self.run_loop(stroke((60, 30), (60, 100)) + idle(), hand=7)
+        self.assert_only_moves(r, [50])
+        self.assertEqual(r["hand"], 7)
 
     def test_quick_tap_released_on_the_next_frame(self):
         frames = [(DOWN, 100, 50, FRAME_MS), (UP, 100, 50, 0)]
@@ -433,12 +459,12 @@ class SceneSwipeLoopTests(unittest.TestCase):
         r = self.run_loop(stroke((30, 135), (30, 40)) + idle())
         self.assertEqual((r["moves"], r["arrow_presses"], r["taps"]), ([49], 1, []))
 
-    def test_diagonal_and_short_strokes_do_nothing(self):
-        for end in ((118, 30), (100, 55), (88, 46)):
+    def test_diagonal_and_out_and_back_strokes_do_nothing(self):
+        for end in ((118, 30), (60, 88), (110, 38)):
             r = self.run_loop(stroke((88, 60), end) + idle())
             self.assert_only_moves(r, [])
-        # Out past the tolerance and back again is not a tap.
-        frames = [(DOWN, 88, 60, FRAME_MS), (MOVE, 100, 60, FRAME_MS), (UP, 88, 60, FRAME_MS)]
+        # Out to the swipe distance and back again is neither a tap nor a swipe.
+        frames = [(DOWN, 88, 60, FRAME_MS), (MOVE, 110, 60, FRAME_MS), (UP, 90, 60, FRAME_MS)]
         self.assert_only_moves(self.run_loop(frames + idle()), [])
 
     def test_blocked_move_consumes_the_swipe(self):

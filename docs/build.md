@@ -1493,12 +1493,12 @@ Final acceptance (2026-11-28): after the checks recorded above, Greg confirmed B
 
 ### Dungeon swipe check (#33)
 
-**Status: implemented and built; not yet run on either board.** Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe on the 3D view"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_scene_swipe -v` in SBX (the pure helpers plus the real `touch_updateSceneSwipe` in a scripted stub main loop; it does not draw, model the hand item or run the backend gesture path).
+**Status: implemented and built; not yet run on either board.** Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe on the 3D view"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_scene_swipe -v` in SBX (the pure helpers plus the real `touch_updateSceneSwipe` in a scripted stub main loop; it does not draw, run the real scene buttons or run the backend gesture path).
 
 - **Inputs:** a one-finger stroke that starts in the 176×120 game-pixel 3D view (Waveshare logical x 64–697, y 0–431; panel = (64 + 3.6·gx, 3.6·gy)). Tunables: `eob_touch_move_tolerance` 8, `eob_touch_longpress_ms` 450, `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000.
 - **Outputs:** at most one stock arrow command per stroke, and `eob-touch: view tap|swipe …` lines with `--debugflags=Touch`.
 - **Safety gates:** touch mode on, not SegaCD, movement arrows in the active button list, spellbook closed, no place swap, no touch keyboard. Moving the party changes game state in memory only; nothing is saved.
-- **Limits:** taps on the view act on release. Intermediate positions are sampled per frame. Serial `drag` sends down, one move and up back to back, so it exercises the engine decision, not the GT911 recogniser or stroke feel.
+- **Limits:** taps on the view act on release; strokes that never stray 20 game px are taps. Intermediate positions are sampled per frame. Serial `drag` sends down, one move and up back to back, so it exercises the engine decision, not the GT911 recogniser or stroke feel.
 
 Optional serial check (Waveshare, party in the dungeon, from the `SCREENSHOT PARTY` save if any capture is taken):
 
@@ -1512,7 +1512,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
 
 Greg's play check (about two minutes, by finger): swipe up, down, left and right from the middle of the view, then from near its edges, from a door and from a floor item, and once ending off the view: each moves or turns exactly once with nothing opened or picked up, also into a wall. Tap a door and a floor item with a slightly unsteady finger, and tap the view with an item held: they work as before. Check that arrow taps, strafe and holding an arrow still behave as before, and that swiping in the camp menu or with the spellbook open does nothing.
 
-Troubleshooting: `swipe … -> none` with `dx`/`dy` means the stroke was too short, too diagonal or the arrows were gated at release; `swipe timeout` means it took longer than `eob_touch_swipe_max_ms`; `view tap … -> press` for an intended swipe means the finger moved no more than the tolerance before lifting or held still for the long-press time first. No line at all means the stroke started outside the view or a gate was active at the press.
+Troubleshooting: `swipe … -> none` with `dx`/`dy` means the stroke reached the swipe distance but ended short of it or too diagonal, or the arrows were gated at release; `swipe timeout` means it took longer than `eob_touch_swipe_max_ms`; `view tap … -> press` for an intended swipe means the finger never strayed `eob_touch_swipe_distance` from the start before lifting, or held within the tolerance for the long-press time first. No line at all means the stroke started outside the view or a gate was active at the press.
 
 ### Desktop SBX harness
 

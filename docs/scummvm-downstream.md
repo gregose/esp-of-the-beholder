@@ -252,8 +252,8 @@ Swipe to move or turn in the EOB 3D view (#33); see "Swipe on the 3D view" in
 - `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: add
   `touch_sceneSwipeAllowed` and `touch_updateSceneSwipe`. A left press that
   starts in the 3D view is held off the event queue and tracked per frame;
-  a still tap or long-press is put back for the stock scene buttons, and a
-  swipe replaces press and release with one call of the forward, back or turn
+  a tap (any stroke that never strays the swipe distance) or still long-press
+  is put back for the stock scene buttons, and a swipe replaces press and release with one call of the forward, back or turn
   arrow's own callback, only while the arrows are live (no spellbook, swap,
   touch keyboard or modal list).
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: stroke state,
