@@ -73,6 +73,16 @@ menu "ESP of the Beholder audio"
         help
             Keep it above the ScummVM game task (4).
 
+    config BEHOLDER_RESET_HISTORY
+        bool "Persist recent reset reasons in NVS"
+        default n
+        help
+            Diagnostic: record each boot's esp_reset_reason() and ROM reset
+            cause in an 8-entry NVS ring (one write per boot, one more after
+            60 s), and log it at boot and on the serial diagnostic request.
+            Reads back resets that happen while no host is attached, such as
+            USB plug/unplug on battery. Never erases NVS on error.
+
 endmenu
 
 menu "ESP of the Beholder battery"

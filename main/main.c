@@ -8,6 +8,7 @@
 
 #include "board.h"
 #include "device_input.h"
+#include "reset_history.h"
 
 #ifndef PROJECT_SOURCE_REV
 #error "PROJECT_SOURCE_REV must be supplied by the reproducible build"
@@ -25,6 +26,7 @@ void app_main(void)
              (unsigned)(esp_psram_is_initialized() ? esp_psram_get_size() : 0),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    reset_history_record();
     esp_err_t err = board_display_init();
     ESP_LOGI(TAG, "display initialization: %s", esp_err_to_name(err));
     if (err != ESP_OK) {

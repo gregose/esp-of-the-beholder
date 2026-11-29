@@ -18,6 +18,7 @@
 #include "freertos/task.h"
 #include "protocol_endpoint.h"
 #include "memory_diagnostics.h"
+#include "reset_history.h"
 
 static const char *TAG = "device";
 
@@ -175,6 +176,7 @@ static void diagnose_memory(void *context)
 {
     (void)context;
     memory_checkpoint("requested");
+    reset_history_log();
 }
 
 static void serial_task(void *arg)

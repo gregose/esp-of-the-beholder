@@ -37,6 +37,7 @@ idf_component_register(
     SRCS
         "main.c"
         "memory_diagnostics.c"
+        "reset_history.c"
         "text_input.c"
         "touch_gesture.c"
         "panel_map.c"
@@ -61,6 +62,7 @@ idf_component_register(
         esp_lcd
         esp_psram
         esp_timer
+        nvs_flash
         espressif__zlib
         fatfs
         sdmmc
