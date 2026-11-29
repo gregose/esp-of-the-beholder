@@ -489,17 +489,17 @@ and 15,500 at 8 (+6.5 dB). The mixer applies no level-dependent gain, so the
 same mixer peak would clear 7 and 8 by more than it clears 9.
 
 Greg's listening check (2026-11-28): each step from level 7 to 8 to 9 is
-audibly louder.
+audibly louder. In a later play session Greg reported that level 9 "in
+combat is fine": no audible distortion during loud combat.
 
-Level 10 (+9 dB, 0xD8) was added afterwards and has not yet run on the
-device. Its computed headroom of about 7,770 sits above the level-9 intro
-peak of 4,957, but that is about 3.9 dB of margin on a quiet passage, not
-evidence that loud combat will stay clean.
+Level 10 (+9 dB, 0xD8) was added afterwards and has not been heard. Its
+computed headroom of about 7,770 sits above the level-9 intro peak of 4,957,
+but that is about 3.9 dB of margin on a quiet passage, not evidence that
+loud combat will stay clean.
 
-**Unverified:** level 10 on the device and its loudness; whether the
-amplifier or speaker distorts at 9 or 10 during loud combat; and whether
-loud combat over music exceeds the measured peaks or reaches `over` at 10.
-Serial stats cannot judge analogue distortion.
+**Unverified:** how level 10 sounds, including distortion during loud
+combat, and whether loud combat over music exceeds the measured peaks or
+reaches `over` at 10. Serial stats cannot judge analogue distortion.
 
 Every 10 s the log prints
 `audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=... codec_gain_half_db=... headroom=... over=...`.
