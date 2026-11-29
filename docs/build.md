@@ -1253,6 +1253,14 @@ the rows); idle frames log nothing. Screenshots of character creation are
 acceptable evidence; never capture Greg's own party. The camp menu's separate
 hover scan was not changed and remains an audit candidate under #10.
 
+Off-device evidence (2026-11-28, pinned SBX, debug profile): source
+`2fdcfa7d219d585d5db3f42ba71a6b679abd6fbe` (clean vendor tree). Sunton merged
+image SHA-256
+`9e0a364b8000eaf65c501fc6b23b039e957c918dfe696b1a5cfd3185b66daba8`; Waveshare
+ESP32-P4-WIFI6-Touch-LCD-5 merged image SHA-256
+`5fb7bf94b56e8d4a7938b0354f3a11e5e9355b4fca34b2bace6aae69333ea6d8`. All 143
+host tests passed. Neither image was flashed.
+
 ### Save/load slot page buttons check (#53)
 
 **Status: play check passed (Greg, 2026-11-28).** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
