@@ -151,6 +151,16 @@ tip, build versions, loading ellipses and notices; glyph width, spacing,
 centring and every other glyph stay unchanged. The vendored font and
 ScummVM's own console rendering are not modified.
 
+Checked on 2026-11-29: 24 focused converter/UI tests passed in SBX, including
+the period override, unchanged other glyphs and exact centred tip. Host renders
+also checked version numbers, loading ellipses and the unusable-save notice.
+Waveshare debug source `ea816b16382c7823ba9a28c8fac22e60d392debf` was
+app-only flashed after comparing partition tables; the write was verified and
+LittleFS saves were preserved. The CRC-valid 1280x720 device selector capture
+(`captures/period/selector.png`) shows normal periods in the unchanged tip.
+The board was left at the selector with the serial port released. Loading and
+notice text were checked off-device only; no game or save was altered.
+
 Build info comes from the build, not the source tree, so it never dirties
 provenance: `PROJECT_SOURCE_REV` (as for the manifest), `BOOT_VENDOR_DIRTY`
 (1 when `PROJECT_VENDOR_DIRTY_PATHS_JSON` lists vendor paths), the ScummVM tag
