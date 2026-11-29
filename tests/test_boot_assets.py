@@ -21,9 +21,18 @@ def chunk(kind, body):
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
 
-def encode_png(width, height, rows, color=2, filters=(0,), interlace=0, extra=b""):
-    """Encode RGB(A) rows, cycling through the given PNG filter types."""
-    channels = 4 if color == 6 else 3
+def encode_png(width, height, rows, color=3, filters=(0,), interlace=0, extra=b"",
+               palette=None):
+    """Encode rows of 8-bit samples, cycling through the given PNG filter types.
+
+    Colour type 3 rows hold palette indices (ints); types 2/6 hold RGB(A) tuples.
+    """
+    channels = {2: 3, 3: 1, 6: 4}[color]
+    if color == 3:
+        rows = [[(v,) for v in row] for row in rows]
+        if palette is None:
+            palette = [(i, i, i) for i in range(256)]
+        extra = chunk(b"PLTE", b"".join(bytes(c) for c in palette)) + extra
     raw = bytearray()
     previous = bytes(width * channels)
     for y, row in enumerate(rows):
@@ -56,11 +65,13 @@ class BootAssetTests(unittest.TestCase):
         path.write_bytes(data)
         return path
 
-    def test_rgb_filters_decode_exactly(self):
-        rows = [[((x * 37 + y * 11) & 255, (x * y) & 255, (200 - x) & 255) for x in range(7)]
-                for y in range(10)]
-        path = self.write("f.png", encode_png(7, 10, rows, filters=(0, 1, 2, 3, 4)))
-        self.assertEqual(boot_assets.read_png(path), (7, 10, rows))
+    def test_indexed_filters_decode_exactly(self):
+        palette = [(i, 255 - i, (i * 7) & 255) for i in range(256)]
+        rows = [[(x * 37 + y * 11) & 255 for x in range(7)] for y in range(10)]
+        path = self.write("f.png", encode_png(7, 10, rows, filters=(0, 1, 2, 3, 4),
+                                              palette=palette))
+        self.assertEqual(boot_assets.read_png(path),
+                         (7, 10, [[palette[i] for i in row] for row in rows]))
 
     def test_indexed_round_trip_and_rgb565_palette(self):
         palette = [(0, 0, 0), (255, 255, 255), (240, 224, 176)]
@@ -74,27 +85,26 @@ class BootAssetTests(unittest.TestCase):
         self.assertEqual(list(pixels), indices)
 
     def test_spec_violations_are_rejected(self):
-        opaque = [[(1, 2, 3)] * 4] * 4
+        indexed = [[1] * 4] * 4
         cases = {
-            "size": (encode_png(4, 4, opaque), (5, 4)),
-            "interlace": (encode_png(4, 4, opaque, interlace=1), (4, 4)),
-            "alpha": (encode_png(4, 4, [[(1, 2, 3, 128)] * 4] * 4, color=6), (4, 4)),
-            "trns": (encode_png(4, 4, opaque, extra=chunk(b"tRNS", b"\x00\x00\x00\x00\x00\x00")),
-                     (4, 4)),
+            "size": (encode_png(4, 4, indexed), (5, 4)),
+            "interlace": (encode_png(4, 4, indexed, interlace=1), (4, 4)),
+            "rgb": (encode_png(4, 4, [[(1, 2, 3)] * 4] * 4, color=2), (4, 4)),
+            "rgba": (encode_png(4, 4, [[(1, 2, 3, 255)] * 4] * 4, color=6), (4, 4)),
+            "trns": (encode_png(4, 4, indexed, extra=chunk(b"tRNS", b"\xff\x80")), (4, 4)),
+            "index": (encode_png(4, 4, indexed, palette=[(0, 0, 0)]), (4, 4)),
+            "palette": (encode_png(4, 4, indexed, palette=[(0, 0, 0)] * 257), (4, 4)),
         }
         for name, (data, size) in cases.items():
             with self.subTest(name), self.assertRaises(boot_assets.AssetError):
                 boot_assets.index_image(self.write(name + ".png", data), size)
-        many = [[(x << 3, y << 2, 0) for x in range(32)] for y in range(16)]
-        with self.assertRaisesRegex(boot_assets.AssetError, "256"):
-            boot_assets.index_image(self.write("many.png", encode_png(32, 16, many)), (32, 16))
 
-    def test_rgba_opaque_is_accepted(self):
-        rows = [[(9, 8, 7, 255)] * 2] * 2
-        palette, pixels = boot_assets.index_image(self.write("a.png", encode_png(2, 2, rows, 6)),
-                                                  (2, 2))
-        self.assertEqual(len(palette), 1)
-        self.assertEqual(pixels, bytes(4))
+    def test_opaque_trns_is_accepted(self):
+        data = encode_png(2, 2, [[0, 1]] * 2, palette=[(9, 8, 7), (1, 2, 3)],
+                          extra=chunk(b"tRNS", b"\xff\xff"))
+        palette, pixels = boot_assets.index_image(self.write("a.png", data), (2, 2))
+        self.assertEqual(len(palette), 2)
+        self.assertEqual(pixels, bytes([0, 1, 0, 1]))
 
     def test_console_font_glyphs(self):
         glyphs = boot_assets.parse_console_font(FONT)

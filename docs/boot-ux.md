@@ -35,10 +35,11 @@ the build converts them (see [Tooling](#tooling)).
 
 ### Pixel format and palette rules
 
-- Exact sizes above, non-interlaced PNG, 8-bit depth.
-- Either indexed colour (PNG colour type 3, at most 256 palette entries) or
-  RGB/RGBA with at most 256 distinct colours. Alpha, if present, must be 255
-  everywhere: no transparency.
+- Exact sizes above, non-interlaced PNG.
+- **Indexed colour only:** PNG colour type 3 with a `PLTE` of at most 256
+  entries (bit depth 1, 2, 4 or 8). RGB, RGBA and greyscale PNGs are rejected;
+  export with an indexed/palette mode. No transparency: a `tRNS` chunk is
+  allowed only if every entry is 255.
 - Each PNG has its own palette; files do not need to share one.
 - The build converts every colour to RGB565 (5/6/5 bits). Colours that differ
   only in their low bits merge, so avoid subtle gradients that rely on them.
@@ -120,7 +121,7 @@ Replacing a placeholder with final art needs no code change.
 | `python3 -m tools.boot_assets placeholders --out-dir assets/boot` | Rewrites the placeholder PNGs. |
 
 The converter fails, naming the file and the reason, on a wrong size, more than
-256 colours, a non-indexed or interlaced PNG, a missing file or an unknown
+256 palette entries, a non-indexed (RGB, RGBA or greyscale) or interlaced PNG, a missing file or an unknown
 tile name. Tile PNGs are matched to games by name: `tile-<game id>.png`, where
 `<game id>` is the id in `main/game_catalog.c`. A game without a tile shows a
 plain framed panel with its name.

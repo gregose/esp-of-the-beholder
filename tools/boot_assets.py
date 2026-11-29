@@ -40,7 +40,7 @@ def _paeth(a, b, c):
 
 
 def read_png(path):
-    """Decode a PNG into (width, height, rows of (r, g, b) tuples)."""
+    """Decode an indexed PNG into (width, height, rows of (r, g, b) tuples)."""
     data = Path(path).read_bytes()
     if not data.startswith(PNG_SIGNATURE):
         raise AssetError(f"{path}: not a PNG")
@@ -57,6 +57,8 @@ def read_png(path):
         if kind == b"IHDR":
             header = struct.unpack(">IIBBBBB", body)
         elif kind == b"PLTE":
+            if not body or len(body) % 3 or len(body) > 256 * 3:
+                raise AssetError(f"{path}: palette must have 1-256 RGB entries")
             palette = [tuple(body[i:i + 3]) for i in range(0, len(body), 3)]
         elif kind == b"tRNS":
             if any(b != 255 for b in body):
@@ -70,16 +72,15 @@ def read_png(path):
     width, height, depth, color, _, _, interlace = header
     if interlace:
         raise AssetError(f"{path}: interlaced PNGs are not supported")
-    channels = {2: 3, 3: 1, 6: 4}.get(color)
-    if channels is None:
-        raise AssetError(f"{path}: use indexed, RGB or RGBA colour (type {color})")
-    if depth != 8 and not (color == 3 and depth in (1, 2, 4)):
+    if color != 3:
+        raise AssetError(f"{path}: must be an indexed PNG (colour type 3), got type {color}")
+    if depth not in (1, 2, 4, 8):
         raise AssetError(f"{path}: unsupported bit depth {depth}")
-    if color == 3 and not palette:
+    if not palette:
         raise AssetError(f"{path}: indexed PNG without a palette")
     raw = zlib.decompress(bytes(idat))
-    stride = (width * channels * depth + 7) // 8
-    bpp = max(1, channels * depth // 8)
+    stride = (width * depth + 7) // 8
+    bpp = 1
     if len(raw) != height * (stride + 1):
         raise AssetError(f"{path}: image data size mismatch")
     rows = []
@@ -104,21 +105,14 @@ def read_png(path):
                 raise AssetError(f"{path}: bad filter {kind}")
         previous = line
         row = []
-        if color == 3:
-            per_byte = 8 // depth
-            mask = (1 << depth) - 1
-            for x in range(width):
-                byte = line[x // per_byte]
-                index = (byte >> (8 - depth * (x % per_byte + 1))) & mask
-                if index >= len(palette):
-                    raise AssetError(f"{path}: palette index {index} out of range")
-                row.append(palette[index])
-        else:
-            for x in range(width):
-                px = line[x * channels:(x + 1) * channels]
-                if channels == 4 and px[3] != 255:
-                    raise AssetError(f"{path}: transparency is not supported")
-                row.append(tuple(px[:3]))
+        per_byte = 8 // depth
+        mask = (1 << depth) - 1
+        for x in range(width):
+            byte = line[x // per_byte]
+            index = (byte >> (8 - depth * (x % per_byte + 1))) & mask
+            if index >= len(palette):
+                raise AssetError(f"{path}: palette index {index} out of range")
+            row.append(palette[index])
         rows.append(row)
     return width, height, rows
 
