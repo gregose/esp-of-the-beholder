@@ -989,6 +989,7 @@ protected:
 	bool _enableHiResDithering;
 
 	Common::Error loadGameState(int slot) override;
+	Common::Error saveGameState(int slot, const Common::String &desc, bool isAutosave = false) override;
 	Common::Error saveGameStateIntern(int slot, const char *saveName, const Graphics::Surface *thumbnail) override;
 	virtual void makeNameShapes(int charId = -1) {}
 	virtual void makeFaceShapes(int charId = -1);

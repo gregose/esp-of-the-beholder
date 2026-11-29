@@ -811,6 +811,7 @@ void EoBCoreEngine::registerDefaultSettings() {
 	// non-original: resume after restarts (ESP of the Beholder #68); set by the backend
 	ConfMan.registerDefault("eob_skip_intro", false);
 	ConfMan.registerDefault("eob_load_menu_autosave", false);
+	ConfMan.registerDefault("eob_autosave_message", false);
 	ConfMan.registerDefault("eob_quit_to_title", false);
 	ConfMan.registerDefault("eob_returned_to_title", false);
 }
