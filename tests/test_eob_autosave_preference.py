@@ -268,6 +268,27 @@ class AutosavePreferenceTests(unittest.TestCase):
         self.commit("eob.003")
         self.assertEqual(self.tap(), (3, 0, 0))
 
+    def test_selector_loading_is_the_same_with_game_auto_save_off_or_on(self):
+        # The setting only changes the periodic autosave interval.
+        for enabled, interval in ((0, 0), (1, 120)):
+            with self.subTest(game_auto_save=enabled):
+                self.eob.unlink(missing_ok=True)
+                self.lib.start(str(self.dir).encode(), enabled)
+                for name in ("eob.999", "eob.003"):
+                    self.lib.set_readable(name.encode())
+                self.assertEqual(self.hold(), (-1, 0, 0))
+                self.assertEqual(self.lib.interval(), interval)
+                self.lib.gameplay()
+                self.commit("eob.003")
+                self.assertEqual(self.eob.read_text(), record("eob.003"))
+                self.assertEqual(self.tap(), (3, 0, 0))
+                self.assertEqual(self.lib.interval(), interval)
+                self.lib.gameplay()
+                self.commit("eob.999")
+                self.assertEqual(self.tap(), (999, 0, 0))
+                self.assertEqual(self.hold(), (-1, 0, 0))
+                self.assertEqual(self.eob.read_text(), record("eob.999"))
+
     def test_toggling_game_auto_save_keeps_the_last_save(self):
         self.eob.write_text(record("eob.003"))
         self.tap()
