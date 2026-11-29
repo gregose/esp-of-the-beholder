@@ -213,7 +213,7 @@ struct EoBCoreEngine {
 	bool _touchPadReady = false;
 	uint8 _touchPadArt[kTouchPadArtW * kTouchPadArtH];
 	uint8 _touchPadBuf[kTouchPadArtW * kTouchPadArtH];
-	bool _touchPadStroke = false;
+	bool _touchPadStroke = false, _touchPadStrokeMain = false, _isSaveAllowed = false;
 	int _touchPadX = 0, _touchPadY = 0, _touchPadMaxMove = 0;
 	uint32 _touchPadStart = 0;
 	EoBTouch::SwipeResult _touchPadCommand = EoBTouch::kSwipePending;
@@ -235,6 +235,9 @@ struct EoBCoreEngine {
 	int count = 0, next = 0;
 	bool pollAllowed = false;
 	int nestedAt = -1;
+	// prompt: events from promptFrom to promptTo are polled by a nested
+	// non-main loop (textPageBreak's checkInput(0, false)) with the arrows active.
+	int promptFrom = -1, promptTo = -1;
 	uint8 refs[6][68 * 55];  // stock, idle, flash 0-3
 
 	EoBCoreEngine() {
@@ -320,9 +323,20 @@ struct EoBCoreEngine {
 	static bool in(const int *r, int x, int y) {
 		return x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
 	}
-	// Stand-in for checkInput() + processButtonList().
+	// textPageBreak: polls checkInput(0, false) until a click outside the pad.
+	void pageBreak() {
+		while (next < promptTo) {
+			sys.ms += script[next * 4 + 3] < 0 ? 0 : script[next * 4 + 3];
+			pollAllowed = true;
+			updateInput();
+			_eventList.clear();
+		}
+	}
+	// Stand-in for checkInput(_activeButtons, true) + processButtonList().
 	void checkInput() {
+		_isSaveAllowed = true;
 		updateInput();
+		_isSaveAllowed = false;
 		if (_eventList.empty())
 			return;
 		const Common::Event &e = _eventList.front().event;
@@ -349,6 +363,8 @@ struct EoBCoreEngine {
 		}
 	}
 	void runFrame() {
+		if (next == promptFrom)
+			pageBreak();
 		sys.ms += script[next * 4 + 3] < 0 ? 0 : script[next * 4 + 3];
 		pollAllowed = true;
 		if (_configTouchControls)
@@ -381,7 +397,7 @@ int Callback::operator()(Button *) { return vm->move(def); }
 // out: moves n, moves..., flashes..., states n, states..., taps, arrow presses,
 // compass releases, leaked, queued, stroke open, ready
 extern "C" void run(const int *script, int count, int padMode, int arrows, int exchange, int keyboard,
-                    int updateFlags, int art, int nestedAt, int *out) {
+                    int updateFlags, int art, int nestedAt, int promptFrom, int promptTo, int *out) {
 	using namespace Kyra;
 	EoBCoreEngine vm;
 	vm._configTouchMovePad = padMode != 0;
@@ -394,6 +410,8 @@ extern "C" void run(const int *script, int count, int padMode, int arrows, int e
 	vm.script = script;
 	vm.count = count;
 	vm.nestedAt = nestedAt;
+	vm.promptFrom = promptFrom;
+	vm.promptTo = promptTo;
 	vm.states.push_back(vm.padState(0));
 	for (int guard = 0; vm.next < count && guard < 10000; ++guard)
 		vm.runFrame();
@@ -629,11 +647,11 @@ class MovePadLoopTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def run_loop(self, frames, pad=True, arrows=True, exchange=-1, keyboard=False, update_flags=0, art=True,
-                 nested_at=-1):
+                 nested_at=-1, prompt=(-1, -1)):
         flat = (ctypes.c_int * (4 * len(frames) + 1))(*[v for f in frames for v in f])
         out = (ctypes.c_int * 512)()
         self.lib.run(flat, len(frames), int(pad), int(arrows), exchange, int(keyboard), update_flags, int(art),
-                     nested_at, out)
+                     nested_at, prompt[0], prompt[1], out)
         n = out[0]
         moves = list(out[1:1 + n])
         flashes = list(out[1 + n:1 + 2 * n])
@@ -686,16 +704,38 @@ class MovePadLoopTests(unittest.TestCase):
         self.assertEqual(r["moves"], [49])
         self.assert_clean(r)
 
-    def test_flick_during_a_move_animation_is_kept_once_without_backlog(self):
-        # The second flick is polled inside the first move's own loop.
+    def test_flick_during_a_move_animation_is_dropped_not_replayed(self):
+        # The second flick is polled inside the first move's own loop: no backlog.
         first = stroke(CENTRE, (64, 148))
         r = self.run_loop(first + flick(CENTRE, (34, 125)) + idle(), nested_at=len(first))
-        self.assertEqual(r["moves"], [54, 49])
+        self.assertEqual((r["moves"], r["flashes"]), ([54], [G_RIGHT]))
+        self.assertEqual(r["states"], [IDLE, G_RIGHT, IDLE])
         self.assert_clean(r)
-        # Three flicks inside one move: one is kept, the rest are dropped.
-        r = self.run_loop(first + flick(CENTRE, (34, 125)) + flick(CENTRE, (34, 125))[:1] +
-                          [(MOVE, 34, 172, SAME), (UP, 34, 172, SAME)] + idle(), nested_at=len(first))
-        self.assertEqual(r["moves"], [54, 49])
+        # Several flicks inside one move, and a press there lifted after it.
+        for tail in (flick(CENTRE, (34, 125)) + [(DOWN, *CENTRE, SAME), (MOVE, 34, 172, SAME), (UP, 34, 172, SAME)],
+                     [(DOWN, *CENTRE, FRAME_MS)] + [(MOVE, 34, 125, FRAME_MS), (UP, 34, 125, FRAME_MS)]):
+            r = self.run_loop(first + tail + idle(), nested_at=len(first))
+            self.assertEqual(r["moves"], [54])
+            self.assert_clean(r)
+        # A fresh swipe afterwards still works at once.
+        r = self.run_loop(first + flick(CENTRE, (34, 125)) + idle(1) + stroke(CENTRE, (5, 148)) + idle(),
+                          nested_at=len(first))
+        self.assertEqual(r["moves"], [54, 53])
+        self.assert_clean(r)
+
+    def test_strokes_during_a_text_prompt_are_dropped(self):
+        # textPageBreak polls checkInput(0, false) while the arrow list is active.
+        for during in (stroke(CENTRE, (34, 125)), flick(CENTRE, (5, 148)),
+                       [(DOWN, *CENTRE, FRAME_MS), (MOVE, 34, 125, FRAME_MS)]):  # lifted after the prompt
+            lead = idle(2)
+            frames = lead + during + [(UP, 34, 125, FRAME_MS)] * (during[-1][0] != UP) + idle()
+            r = self.run_loop(frames, prompt=(len(lead), len(lead) + len(during)))
+            self.assertEqual((r["moves"], r["states"]), ([], [IDLE]), during[:2])
+            self.assert_clean(r)
+        lead = idle(2)
+        r = self.run_loop(lead + stroke(CENTRE, (34, 125)) + stroke(CENTRE, (34, 172)) + idle(),
+                          prompt=(len(lead), len(lead) + 5))
+        self.assertEqual(r["moves"], [50])
         self.assert_clean(r)
 
     def test_blocked_step_still_flashes(self):

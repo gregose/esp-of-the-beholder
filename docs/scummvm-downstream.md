@@ -264,7 +264,8 @@ touch mode off are unchanged. Replaces an unmerged 3D-view swipe attempt.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: the pad (owned area and
   live gates, setup from the PLAYFLD arrow art in `gui_drawPlayField`, idle and
   flash drawing, stroke capture, one-command dispatch through the stock arrow
-  callbacks, lost-release handling), a redraw after the camp menu, and the
+  callbacks, lost-release handling, dropping strokes polled by nested loops,
+  i.e. with `_isSaveAllowed` clear), a redraw after the camp menu, and the
   Preferences "Movement: Arrows / Swipe pad" row (cases 0x8011/0x8012,
   `updateOptionsStrings`, `getMenuString`).
 - `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp`: one extra
