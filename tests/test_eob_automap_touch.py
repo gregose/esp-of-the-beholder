@@ -37,6 +37,11 @@ typedef unsigned int uint;
 namespace Common {
 enum Platform { kPlatformDOS, kPlatformSegaCD };
 enum KeyCode { %(keycodes)s };
+struct EventManager {
+	enum { LBUTTON = 1 };
+	int buttons = 0;
+	int getButtonState() const { return buttons; }
+};
 }
 
 namespace Kyra {
@@ -113,6 +118,8 @@ struct EoBCoreEngine {
 	uint32 _hasTempDataFlags = 0;
 	uint32 _restPartyElapsedTime = 0;
 	int _mouseX = 0, _mouseY = 0;
+	Common::EventManager events;
+	Common::EventManager *_eventMan = &events;
 	int loads = 0, scenes = 0, mouseSets = 0, mouseSetX = -1, mouseSetY = -1;
 	const int *script = nullptr;
 	int frames = 0, frame = 0, extraFrames = 0;
@@ -137,15 +144,21 @@ struct EoBCoreEngine {
 	void setMousePos(int x, int y) { ++mouseSets; mouseSetX = x; mouseSetY = y; }
 	bool shouldQuit() const { return extraFrames > 0; }
 	// One scripted (input, x, y) triple per map frame; the pointer follows it.
+	// Like KyraEngine_v1::checkInput() with no button list, a left-button
+	// release moves the pointer but returns 0: GUI_EoB::processButtonList
+	// drops releases flagged 0x800 when it has no buttons to test.
 	int checkInput(void *, bool, int) {
 		if (frame >= frames) {
 			++extraFrames;
 			return 0;
 		}
 		const int *f = script + frame++ * 3;
-		_mouseX = f[1];
-		_mouseY = f[2];
-		return f[0];
+		if (f[0] == 199 || f[0] == (200 | 0x800)) {
+			_mouseX = f[1];
+			_mouseY = f[2];
+			events.buttons = f[0] == 199 ? Common::EventManager::LBUTTON : 0;
+		}
+		return f[0] == (200 | 0x800) ? 0 : f[0];
 	}
 	int clickedAutomap(Button *button);
 };
@@ -259,6 +272,11 @@ class AutomapTouchTests(unittest.TestCase):
         self.assertEqual(s["loads"], 0)
         # The game pointer goes back to where the compass was tapped.
         self.assertEqual((s["mouse_sets"], s["mouse_x"], s["mouse_y"]), (1, 120, 140))
+
+    def test_back_waits_for_the_finger_to_lift(self):
+        held = [(LDOWN,) + BACK, (0,) + MAP, (0,) + MAP]
+        self.assertFalse(self.run_map(held)["closed"])
+        self.assert_restored(self.run_map(held + [(LUP,) + BACK]))
 
     def test_floor_buttons_browse_visited_floors_then_back_restores(self):
         s = self.run_map(tap(DOWN) + tap(DOWN) + tap(UP) + tap(UP) + tap(UP), visited=0b1011)

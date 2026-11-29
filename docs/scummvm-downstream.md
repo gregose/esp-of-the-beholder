@@ -235,6 +235,10 @@ off the automap is unchanged.
   buttons in the map's palette; translate completed taps into the existing
   Down/Up/Escape key branches; dim floor buttons with no visited floor that
   way; return the game pointer to the compass on exit. English-only labels.
+  Because `GUI_EoB::processButtonList` returns 0 for a button release when
+  there is no button list, the map loop detects the lift of a pressed touch
+  button from `EventManager::getButtonState()` (fixed 2026-11-28 after Back
+  did not close the map on the Waveshare).
 - `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
   compass area, button geometry, hit tests, floor stepping and tap
   resolution, used by the host tests.
