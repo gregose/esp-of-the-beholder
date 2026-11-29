@@ -1261,6 +1261,7 @@ protected:
 	const EoBMenuButtonDef *_menuButtonDefs;
 
 	int _prefMenuPlatformOffset;
+	bool _prefMenuDeviceVolume;
 	bool _configMouse;
 	bool _config2431;
 	int _mouseSpeed;

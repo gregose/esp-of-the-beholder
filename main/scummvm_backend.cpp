@@ -30,7 +30,11 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "audio_pcm.h"
+#include "board.h"
 #include "device_input.h"
+#include "esp-mixer.h"
+#include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
@@ -38,6 +42,11 @@
 
 static const char *TAG = "scummvm";
 static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
+// Backend-owned speaker volume. The EOB Camp -> Preferences row shows when
+// these defaults exist, cycles 1..levels in the application domain and calls
+// applyBackendSettings().
+static const char *const DEVICE_VOLUME_KEY = "device_volume";
+static const char *const DEVICE_VOLUME_LEVELS_KEY = "device_volume_levels";
 static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
 extern "C" OSystem *OSystem_esp32_create(void);
 
@@ -68,7 +77,21 @@ public:
 		_graphicsManager = graphics;
 		graphics->init();
 
-		_mixerManager = new NullMixerManager();
+#if CONFIG_BEHOLDER_AUDIO
+		const audio_sink_t *sink = board_audio_open();
+		if (sink) {
+			_mixerManager = new EspMixerManager(sink);
+			if (sink->set_volume_db) {
+				_audioSink = sink;
+				ConfMan.registerDefault(DEVICE_VOLUME_LEVELS_KEY, AUDIO_VOLUME_LEVELS);
+				ConfMan.registerDefault(DEVICE_VOLUME_KEY, AUDIO_VOLUME_DEFAULT_LEVEL);
+				applyBackendSettings();
+			}
+		} else
+			ESP_LOGW(TAG, "board audio unavailable; using the silent mixer");
+#endif
+		if (!_mixerManager)
+			_mixerManager = new NullMixerManager();
 		_mixerManager->init();
 
 		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
@@ -78,6 +101,18 @@ public:
 		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 		         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 		memory_checkpoint("backend-ready");
+	}
+
+	void applyBackendSettings() override {
+		if (!_audioSink)
+			return;
+		int level = CLIP<int>(ConfMan.getInt(DEVICE_VOLUME_KEY), 1, AUDIO_VOLUME_LEVELS);
+		int db = audio_volume_db(level);
+		esp_err_t err = _audioSink->set_volume_db(_audioSink->ctx, db);
+		if (err == ESP_OK)
+			ESP_LOGI(TAG, "device volume level %d/%d (%d dB)", level, AUDIO_VOLUME_LEVELS, db);
+		else
+			ESP_LOGW(TAG, "device volume level %d failed: %s", level, esp_err_to_name(err));
 	}
 
 	void engineInit() override {
@@ -220,6 +255,7 @@ private:
 
 	Common::Point _mousePos;
 	text_input_t _textInput = {};
+	const audio_sink_t *_audioSink = nullptr;
 };
 
 static void scummvm_task(void *argument) {

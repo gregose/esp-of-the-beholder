@@ -23,3 +23,21 @@ CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 CONFIG_DW_GDMA_ISR_IRAM_SAFE=y
 # The vendor BSP owns board I2C; this port never runs the driver's 0x45 sequence.
 CONFIG_ESP_LCD_HX8394_SKIP_I2C_INIT=y
+# Speaker audio (#63): ES8311 codec + NS4150B amplifier via esp_codec_dev,
+# which only needs its ES8311 driver here.
+CONFIG_BEHOLDER_AUDIO=y
+CONFIG_CODEC_ES8311_SUPPORT=y
+# CONFIG_CODEC_ES7210_SUPPORT is not set
+# CONFIG_CODEC_ES7243_SUPPORT is not set
+# CONFIG_CODEC_ES7243E_SUPPORT is not set
+# CONFIG_CODEC_ES8156_SUPPORT is not set
+# CONFIG_CODEC_AW88298_SUPPORT is not set
+# CONFIG_CODEC_ES8389_SUPPORT is not set
+# CONFIG_CODEC_ES8374_SUPPORT is not set
+# CONFIG_CODEC_ES8388_SUPPORT is not set
+# CONFIG_CODEC_TAS5805M_SUPPORT is not set
+# LittleFS saves disable the cache. An IRAM-safe I2S ISR keeps the DMA
+# descriptors cycling (auto-clear silence if the mixer stalls) instead of
+# replaying stale buffers; the underrun callback is IRAM_ATTR with a static
+# internal-RAM context.
+CONFIG_I2S_ISR_IRAM_SAFE=y

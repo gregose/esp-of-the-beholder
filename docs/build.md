@@ -333,8 +333,9 @@ duration of Greg's play test was not recorded. Full-frame fades took roughly
 110 ms in the debug profile; performance-profile timing and any PPA speed-up
 remain unverified. Sustained physical stability has not been documented.
 Greg's overall testing confirmation does not supply details for those
-individual checks. Audio (ES8311), camera, Wi-Fi/C6, microphone and PPA
-acceleration are out of scope for this initial port.
+individual checks. Camera, Wi-Fi/C6, microphone and PPA acceleration are out
+of scope for this initial port; audio is covered in
+[Waveshare P4 audio](#waveshare-p4-audio-63).
 
 Troubleshooting:
 
@@ -362,6 +363,224 @@ Troubleshooting:
 - A blank panel with a successful boot log: check the backlight (GPIO26) and
   the DSI PHY LDO line; on panel/rotation doubts, compare a screenshot (logical
   shadow) with what a human sees on the panel.
+
+### Waveshare P4 audio (#63)
+
+Game audio plays through the onboard ES8311 codec and NS4150B mono amplifier
+to the 2-pin GH1.25 `SPK` header (8 Ω, 2 W). Only the P4 enables it
+(`CONFIG_BEHOLDER_AUDIO=y` in its defaults). The option defaults to off, and
+`main/CMakeLists.txt` rejects it for Sunton, which keeps `NullMixerManager`
+(Sunton audio is parked, see [Sunton audio findings](#sunton-audio-findings-8)).
+
+Signal path: ScummVM `Audio::MixerImpl` (`main/esp-mixer.cpp`,
+`EspMixerManager`) runs on an `audio` task and mixes one block of signed 16-bit
+stereo at a time. The pure-C helpers in `main/audio_pcm.c` (host-tested in
+`tests/test_audio_pcm.py`) downmix it to L=R mono for the single speaker,
+apply gain, collect stats and pace late blocks. The result goes to the board
+sink returned by `board_audio_open()` (`main/board.h`, `main/audio_output.h`).
+The P4 sink (`main/board_waveshare_esp32_p4_wifi6_touch_lcd_5_audio.c`) is
+the only board-specific part:
+
+| Item | Value (vendor BSP 1.0.4 / schematic) |
+| --- | --- |
+| I2S | MCLK GPIO13, BCLK GPIO12, WS GPIO10, DOUT GPIO9; standard Philips, 16-bit stereo, APLL clock, MCLK 256×fs |
+| Codec control | ES8311 at 7-bit 0x18 (0x19 probed as fallback) on the I2C bus shared with GT911 touch (SDA GPIO7, SCL GPIO8), created once by `waveshare_p4_i2c_bus()` |
+| Amplifier | NS4150B enable on GPIO53 (active high, pulled down), switched by `esp_codec_dev` |
+| Codec driver | `espressif/esp_codec_dev` 1.6.2 (P4 only), ES8311 support only; other codecs disabled in the P4 defaults |
+| Cache safety | `CONFIG_I2S_ISR_IRAM_SAFE=y`: the I2S/GDMA ISR stays in IRAM during flash writes; the `on_send_q_ovf` underrun counter is `IRAM_ATTR` with an internal-RAM context |
+
+Settings live in `main/Kconfig.projbuild` (menu "ESP of the Beholder audio").
+Change them in the board's `sdkconfig.defaults`, never in `build/sdkconfig`:
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `BEHOLDER_AUDIO_SAMPLE_RATE` | 44100 | Mixer and I2S rate; 22050 if the mixer CPU cost becomes a problem |
+| `BEHOLDER_AUDIO_BLOCK_FRAMES` | 512 | 11.6 ms per block at 44.1 kHz |
+| `BEHOLDER_AUDIO_DMA_BLOCKS` | 6 | I2S DMA descriptors of one block each (about 70 ms queued) |
+| `BEHOLDER_AUDIO_VOLUME_PERCENT` | 100 | Digital gain before the codec |
+| `BEHOLDER_AUDIO_TEST_TONE_MS` | 0 | A non-zero value plays a quiet triangle tone for this long at start, for wiring checks |
+| `BEHOLDER_AUDIO_TASK_CORE` / `_PRIORITY` | 0 / 6 | ScummVM runs on core 1 at priority 4; touch uses priority 5 |
+
+Speaker volume (#64) is a player setting, not a Kconfig option. EOB's
+**Camp → Preferences** menu gets a "Volume: N of 10" row directly under "Sounds
+are ON/OFF". Each tap steps to the next level and wraps from 10 back to 1.
+"Sounds are ON/OFF" and "Bar Graphs" behave as before.
+
+- **Settings.** The backend registers `device_volume_levels`=10 and
+  `device_volume`=3. The engine shows the row only when those defaults exist,
+  so it doesn't appear on Sunton, on other platforms or in stock ScummVM. It
+  is also limited to DOS and to non-Chinese menus.
+- **Applying a tap.** The engine writes `device_volume` to the application
+  domain of `/scummvm-data/scummvm.ini` and calls
+  `OSystem::applyBackendSettings()`. The backend maps the level with
+  `audio_volume_db()` in `main/audio_pcm.c` and passes it to the sink's
+  `set_volume_db`, which on the P4 is the ES8311 DAC gain over I2C.
+- **Levels.** 1–10 are −24, −18, −12, −9, −6, −3, 0, +3, +6 and +9 dB.
+  Level 3 keeps the −12 dB that passed the listening test. Levels 8 and 9
+  were added after Greg found level 7 quieter than expected, and level 10
+  after he heard 7, 8 and 9 each get louder. Saved levels 1–9 keep their
+  meaning. Out-of-range values clamp to 1 or 10.
+- **Codec mapping.** esp_codec_dev 1.6.2 subtracts the board's declared
+  amplifier/codec gain offset (20·log10(3.3 V / 5 V) ≈ −3.6 dB), then writes
+  ES8311 DAC volume register 0x32 (0x00 = −95.5 dB, 0xBF = 0 dB, 0xFF =
+  +32 dB, 0.5 dB steps). The sink reads the register back and logs
+  `waveshare-p4-audio: volume X dB: DAC register 0xNN, ±G dB digital`.
+  Read-back values on the device:
+
+  | Level | Request | Register | DAC digital gain | Mixer peak limit before DAC clipping |
+  |---|---|---|---|---|
+  | 1 | −24 dB | 0x96 | −20.5 dB | — |
+  | 2 | −18 dB | 0xA2 | −14.5 dB | — |
+  | 3 | −12 dB | 0xAE | −8.5 dB | — |
+  | 4 | −9 dB | 0xB4 | −5.5 dB | — |
+  | 5 | −6 dB | 0xBA | −2.5 dB | — |
+  | 6 | −3 dB | 0xC0 | +0.5 dB | 30,934 |
+  | 7 | 0 dB | 0xC6 | +3.5 dB | 21,899 |
+  | 8 | +3 dB | 0xCC | +6.5 dB | 15,503 |
+  | 9 | +6 dB | 0xD2 | +9.5 dB | 10,975 |
+  | 10 | +9 dB | 0xD8 | +12.5 dB | 7,770 |
+
+  All ten levels were read back on the device and match the driver formula.
+  No register or
+  clamp caps levels 8 to 10, since 0xD8 is well below 0xFF. Level 6 and
+  above add digital gain in the DAC, so a loud enough mixer peak can clip
+  there.
+- **Persistence.** Leaving the camp menu flushes the level with the other
+  settings (`writeSettings()`), and boot applies it before the game starts.
+- **Logging.** Each change logs
+  `scummvm: device volume level N/10 (X dB)`.
+
+Device evidence for the first, seven-level build (2026-11-28, source
+`05ae6f910b5`): the partition table
+matched, so only the app was flashed, with the hash verified; the saves
+were kept.
+
+- Boot logged `device volume level 3/7 (-12 dB)`.
+- In P4 TESTW, Camp → Preferences showed "Sounds are ON", "Volume: 3 of 7"
+  and "Bar Graphs are ON" in the native style.
+- Nine serial taps on the Volume row logged levels 4, 5, 6, 7, 1, 2, 3, 4
+  and 5.
+- After leaving the camp and resetting, boot logged level 5/7 (−6 dB).
+  Level 3 was then restored, and it too persisted across a reset.
+- There were no underruns.
+
+Greg reported that the volume control worked well, but the highest setting
+sounded quieter than expected. No new default was selected, so it remains
+level 3.
+
+Levels 8 and 9 (2026-11-28, source `c6e3608e817`, app SHA-256
+`a56f12802cdf61b12367e23c2c0c24834df3d30edaa8e839f396d0bb490e6084`,
+4,335,472 bytes): the partition table matched, so the app was written app-only
+with the hash verified and the saves were kept. Greg's saved level 4 loaded
+as `4/9`, and Preferences showed "Volume: 4 of 9". Taps logged levels 5 to 9
+with the register values in the table above. After leaving the camp and
+resetting, boot applied 9/9. At level 9 (`headroom=10975`):
+
+- Intro music peaked at 4,957 per 10 s window, which is about 14,800
+  (−6.9 dBFS) after DAC gain.
+- In-dungeon weapon and step effects peaked at about 2,300.
+- `over=0`, `underruns=0` and `late=0` throughout, with `cpu` at 13–26%.
+
+Real monster combat was not reached over serial. Peaks were captured only at
+level 9. No loud passage (combat, or sound effects over music) was captured at
+any level, and levels 7 and 8 have no serial peak capture. Their headroom is
+computed from the register table, not measured: about 21,900 at 7 (+3.5 dB)
+and 15,500 at 8 (+6.5 dB). The mixer applies no level-dependent gain, so the
+same mixer peak would clear 7 and 8 by more than it clears 9.
+
+Greg's listening check (2026-11-28): each step from level 7 to 8 to 9 is
+audibly louder. In a later play session Greg reported that level 9 "in
+combat is fine": no audible distortion during loud combat.
+
+Level 10 (+9 dB, 0xD8) was added afterwards and has not been heard. Device
+evidence (2026-11-28, source `8cf3de7d31c`, app SHA-256
+`a97cf653bc51984cd4ac7e44f2b89a884f1bdd82f677f0795682f0d5d54eacb0`,
+4,335,472 bytes): the partition table matched, so the app was written
+app-only with the hash verified and the saves were kept.
+
+- Greg's saved level 8 loaded as `8/10`, and Preferences showed "Volume: 8
+  of 10". Taps stepped through 9 and 10 ("Volume: 10 of 10"), then wrapped
+  through 1 to 10, reading back every register in the table above.
+- After leaving the camp and resetting, boot applied 10/10. Level 8 was then
+  restored the same way and persisted across a reset.
+- A 90 s intro capture at level 10 (`headroom=7770`) peaked at 4,986, with
+  `over=0`, `underruns=0`, `late=0` and `cpu` at 16–25%. That is about 3.9 dB
+  of margin on a quiet passage, not evidence that loud combat will stay clean.
+- One earlier boot capture at level 10 ended in a brownout reset
+  (`E BOD: Brownout detector was triggered`) about 44 s in. It came during
+  silence (`peak=0`), right after unscripted physical touches on the panel.
+  The cause is unknown, and it did not recur in the 90 s rerun or the other
+  captures. No other capture in this work has shown a brownout.
+
+**Unverified:** how level 10 sounds, including distortion during loud
+combat, and whether loud combat over music exceeds the measured peaks or
+reaches `over` at 10. Serial stats cannot judge analogue distortion. Also
+unverified: the cause of the single brownout.
+
+Every 10 s the log prints
+`audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=... codec_gain_half_db=... headroom=... over=...`.
+`underruns` counts I2S DMA send-queue overflows, meaning the codec replayed
+silence. `late` and `dropped` count blocks the pacer discarded to recover.
+`cpu` is the mixer's share of the block budget. `clipped` counts samples
+the mixer saturated before any gain. `codec_gain_half_db` is the DAC digital
+gain read back from the codec, in 0.5 dB steps. `headroom` is the largest
+mixer sample that gain leaves under full scale (32768 means no positive
+gain), and `over` counts samples above it. A non-zero `over` means the
+DAC clipped. Boot shows
+`waveshare-p4-audio: ES8311 at 0x18, 44100 Hz ...` and `audio: mixer ...`.
+If the codec setup fails, the backend logs a warning and continues silent on
+`NullMixerManager`.
+
+Device loop: build P4 in SBX and flash app-only as described above (the
+partition table is unchanged), then capture
+`python -m tools.host_device monitor --port "$PORT" --seconds 45 --reset ...`.
+Host USB commands for the P4 need esptool 5 (`~/.venvs/esp-beholder-host`);
+host esptool 4.7.0 failed to connect to it with `Serial data stream stopped`.
+A human must judge the sound itself, because the serial stats cannot show
+crackle, volume or speaker wiring.
+
+Device evidence (2026-11-28, MAC e8:f6:0a:e9:7e:ce, source `de76b22221b`,
+debug profile, app SHA-256 `be187a156623e2dc37798c0dec5cf881c3975aa74117f4bb1722408609bad3d1`,
+4,333,216 bytes): the installed partition table matched the build, and the app
+was written app-only at 921600 with the hash verified, so the saves were kept.
+Boot found the ES8311 at 0x18 and enabled the amplifier. During the EOB1 intro
+music (`captures/p4-audio-1/boot.raw`) the stats showed peak about 5000,
+`underruns=0 late=0 dropped=0 short=0 clipped=0`, `mix_avg_us` 1.8–2.5 ms,
+`mix_max_us` at most 4.9 ms against the 11.6 ms budget (15–21% of a block),
+and 7 KB of task stack free. One later boot logged a single 11.3 ms
+`mix_max_us` at music start, still with no late block. Display A/B on the same
+source with `CONFIG_BEHOLDER_AUDIO` off (`boot-noaudio.raw`): intro frames per
+10 s window were unchanged (34), and `compose_avg_us` was about 95 ms off
+versus 100 ms on (shared PSRAM bandwidth), with `timeouts=0` in both.
+
+Greg's listening and play test on that `de76b22221b` install (2026-11-28)
+passed. A speaker is fitted on `SPK`. The intro music was clean, with no
+crackle or dropouts. In-game sound effects played. Saving over a slot
+produced no click or gap, and the picture stayed steady. At −12 dB the output
+was "about as minimal as listenable", which led to the in-game volume control
+below (#64).
+
+**Not yet verified:** the performance profile and long sessions.
+
+Troubleshooting:
+
+- No `waveshare-p4-audio` line and `ES8311 not found`: check the I2C bus (touch
+  shares it). A touch failure at boot also points to the bus.
+- Stats look normal but there is no sound: check the speaker on the `SPK`
+  header and the amplifier line. Set `BEHOLDER_AUDIO_TEST_TONE_MS` to rule
+  out game state, and raise the Camp → Preferences volume towards 10 of 10.
+- Distortion at high levels: check `over` in the stats. If it is non-zero, the
+  DAC clipped digitally, so lower the level. If `over=0` and it still
+  distorts, the amplifier or speaker is the limit.
+- Volume row missing from Preferences: look for the boot line
+  `device volume level ...`. Without it, the sink failed to open or has no
+  volume control.
+- `underruns`/`late` rising: the mixer is missing its budget. Check
+  `mix_max_us` and `cpu`, then consider 22050 Hz or more DMA blocks (this adds
+  latency).
+- Clicks only while saving: confirm the resolved config has
+  `CONFIG_I2S_ISR_IRAM_SAFE=y`. The mixer task itself still runs from flash
+  and stalls during writes, so a longer DMA queue is the next lever.
 
 ### Opt-in performance profile (#40)
 
@@ -920,7 +1139,7 @@ Evidence (2026-11-28, pinned SBX): revision `f3ba41d299644ef99e03f15088185dc52dc
 
 **Sunton wiring:** The provisionally accepted ESP3D v1.1 map uses GPIO0 BCLK, GPIO18 LRCLK and GPIO17 DIN; board continuity is unverified. GPIO0 is also the BOOT/auto-reset net: never press BOOT or toggle DTR/RTS while BCLK is driven. R17 is unpopulated, but GPIO18 isolation from the touch interrupt is inferred, not measured.
 
-**P4 boundary:** The portable concept is ScummVM/OPL -> mixer -> interleaved signed 16-bit stereo PCM -> board-specific output. Start P4 audio only after silent EOB1 bring-up, and verify the codec path for the actual Waveshare SKU. Core affinity, DMA sizing, OPL table placement, MAX98357 rate doubling, pins and gain are Sunton-specific experiments, not P4 defaults.
+**P4 boundary:** The portable concept is ScummVM/OPL -> mixer -> interleaved signed 16-bit stereo PCM -> board-specific output. The Waveshare P4 implements it ([Waveshare P4 audio](#waveshare-p4-audio-63), #63) with the board-neutral mixer and PCM helpers from the parked branch. It carries over none of the Sunton core affinity, DMA sizing, OPL table placement, MAX98357 rate doubling, pins or gain.
 
 **Rollback identification:** The accepted pre-audio app SHA-256 is `3b8d4f9e246bd5f5a66c5eddc7b2ad0bfbaff7164c14674b5d0f708cc58c873b`; the earlier #52 rollback app is `a393a80ec4fc52a767236b5a8e5b3b51041af82212c623328e7502b9449f2236`. These identify app-only images, not tracked firmware artifacts. After the final 44.1 kHz listen, the experimental candidate was left installed and rollback was not performed. Verify the installed app, partition table and image hash before any future authorized flash.
 
