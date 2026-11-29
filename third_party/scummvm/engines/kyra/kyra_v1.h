@@ -220,6 +220,7 @@ protected:
 	// input
 	void setupKeyMap();
 	void updateInput();
+	virtual void beforeInputPoll() {}
 	// Downstream (ESP of the Beholder #33): lets an engine take pointer
 	// events as they arrive, before any input loop can see them.
 	virtual bool interceptPointerEvent(const Common::Event &) { return false; }

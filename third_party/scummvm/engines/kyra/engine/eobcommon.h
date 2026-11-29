@@ -899,6 +899,7 @@ protected:
 	int _configTouchPadFlashMs;
 	bool _configTouchMovePad;
 	void setTouchMovePad(bool enabled);
+	void beforeInputPoll() override;
 	bool interceptPointerEvent(const Common::Event &event) override;
 	bool touch_movePadShown() const;
 	bool touch_movePadOwnsArea();

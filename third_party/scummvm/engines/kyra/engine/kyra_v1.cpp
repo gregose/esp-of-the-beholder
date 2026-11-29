@@ -441,6 +441,7 @@ void KyraEngine_v1::setupKeyMap() {
 }
 
 void KyraEngine_v1::updateInput() {
+	beforeInputPoll();
 	Common::Event event;
 
 	bool updateScreen = false;

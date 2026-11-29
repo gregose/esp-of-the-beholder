@@ -1671,6 +1671,17 @@ void EoBCoreEngine::touch_refreshMovePad() {
 	touch_drawMovePad(0, -1);
 }
 
+void EoBCoreEngine::beforeInputPoll() {
+	if (_isSaveAllowed)
+		return;
+	if (_touchPadStroke)
+		_touchPadStrokeMain = false;
+	if (_touchPadCommand != EoBTouch::kSwipePending) {
+		debugC(kDebugLevelTouch, "eob-touch: pending pad command -> none (nested)");
+		_touchPadCommand = EoBTouch::kSwipePending;
+	}
+}
+
 bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {
 	if (!_touchPadStroke && !touch_movePadShown())
 		return false;
@@ -1766,6 +1777,9 @@ void EoBCoreEngine::touch_updateMovePad() {
 			_touchPadFlashing = true;
 			_touchPadFlashUntil = _system->getMillis() + _configTouchPadFlashMs;
 			(*button->buttonCallback)(button);
+			// A callback may not poll during its work. Drain events accumulated
+			// while it ran as nested input, without discarding other controls.
+			updateInput();
 		}
 	}
 
