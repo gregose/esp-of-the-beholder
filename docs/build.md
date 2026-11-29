@@ -918,6 +918,27 @@ These off-device checks do not establish EOB2 hardware execution or every
 save/restart edge case. Historical device evidence below describes the
 firmware tested then, not the current selector policy.
 
+**Feature separation checked off-device (2026-11-29).** Source
+`db60b338b8ffa8002ffc36e4d8d9d69a4bcad075` passed 253 host tests in the
+pinned SBX, including 46 focused preference/record/selector cases. The
+production default-registration and engine-start fixtures passed with both
+features off, autosave only, continuation only and both on. The actual
+Kconfig parser also accepted all four combinations; the interval resolved
+to 120 only with the project autosave feature on. Sequential normal debug
+Sunton and Waveshare builds succeeded, with clean vendor inputs. Sunton kept
+both features off and its accepted display/performance configuration
+unchanged; Waveshare enabled both and retained the 120 s period.
+Merged image SHA-256: Sunton
+`1f266562847c1539bd3fd5bf010393bd90a39374480fb8dc19cccd3835df2b29`;
+Waveshare
+`81878a861e8f95fb45fa19973c418d9aab064b19702098fa8604941300a37536`.
+App partition headroom was 65% and 64%, respectively.
+Logs are in ignored `captures/issue71-independent-{tests,focused}.log` and
+`captures/issue71-independent-{sunton,waveshare}-build.log`.
+No device interaction or flash was performed for this separation check;
+the new tip wording and refactor are not installed by this check. Greg's
+earlier general hands-on confirmation remains separate from the host matrix.
+
 Limits:
 
 - Loss is bounded by the period only while saving is allowed. Time in Camp,
