@@ -117,6 +117,9 @@ Each group is a separate `scummvm:` commit.
   backend to invalidate the previous resume target; manual saving/loading
   remain unchanged. Optional volume and native keyboard/touch navigation
   are preserved.
+  Since #71 v3 (2026-12-01; backend only, no vendor change) the setting only
+  controls periodic autosaving: the backend's `applyBackendSettings` no longer
+  drops the last-save record, which tracks every gameplay save.
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
   `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#68):
   opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
@@ -222,7 +225,9 @@ backend sets its transient key.
   `third_party/scummvm/engines/kyra/engine/darkmoon.cpp`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: `eob_skip_intro`
   starts at the main menu instead of the intro after a quit-to-title restart.
-  Since #71 v2 the backend no longer sets it, so it is inactive.
+  Since #71 v3 (2026-12-01) the backend sets it only when a tap in the game
+  selector finds the recorded last save missing, unreadable or for another
+  target, so the player lands on the title instead of a loop or the intro.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`:
   `eob_load_menu_autosave` lists a readable autosave (slot 999) as the first

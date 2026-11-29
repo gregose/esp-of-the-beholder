@@ -783,16 +783,14 @@ loss, and the goal is to make a restart cheap.
 Resume on boot. This is `CONFIG_BEHOLDER_RESUME_ON_BOOT`, set to `y` only in
 the Waveshare defaults; the Sunton is unchanged (#37).
 
-- Camp → Preferences → `Game auto save: On/Off` controls both autosave and
-  resuming when the game is chosen in the #71 selector. It defaults to On and
-  persists as `game_autosave` in the application section of
-  `/scummvm-data/scummvm.ini`. Off immediately disables the autosave timer
-  and its success messages; choosing the game then plays its normal intro and
-  title (before #71 v2, Off opened the title without the intro). Existing
-  autosaves and manual saves are not deleted, and manual Save/Load remain
-  available. Each toggle replaces that game's resume target with `title`;
-  switching back On starts a fresh autosave period and resumes only after a
-  new save is committed, never by resurrecting the old marker.
+- Camp → Preferences → `Game auto save: On/Off` controls periodic autosaving
+  only (#71 v3). It defaults to On and persists as `game_autosave` in the
+  application section of `/scummvm-data/scummvm.ini`. Off immediately
+  disables the autosave timer and its success messages. Existing autosaves
+  and manual saves are not deleted, manual Save/Load remain available, and
+  the last-save record still follows every gameplay save. Toggling it no
+  longer changes the record (earlier firmware wrote `save=title`, which now
+  counts as no record).
   The row uses the native Preferences buttons and On/Off labels; DOS EOB
   targets have it only when the backend offers the setting, with or without
   the Volume row. Sunton does not offer it.
@@ -814,23 +812,23 @@ the Waveshare defaults; the Sunton is unchanged (#37).
   manual saves, deferred attempts and failed writes do not show it. Focused
   SBX tests exercise success, repeat, failure, deferral and option-off paths;
   Greg observed the message on the Waveshare in the EOB1 play check below.
-- After each save is committed during gameplay, the backend records its
-  file name in that game's `/scummvm-data/resume-<game id>` (tmp + fsync +
+- After each save is committed during gameplay (manual, any slot, or the
+  autosave), the backend records its file name in that game's `/scummvm-data/resume-<game id>` (tmp + fsync +
   rename, skipped when unchanged). Writes made before the engine first allows
   saving, such as EOB's import of original saves, are ignored. The older
   shared `/scummvm-data/resume-save` is still read for its own game until that
   game has a record of its own.
-- Every boot waits at the game selector (#71). When a game is chosen and its
-  record names a save that the engine still lists under that slot, the
-  backend marks the record `attempt=1` and sets the transient `save_slot`.
-  Kyra then skips the intro and main menu and loads it; the marker is removed
-  once gameplay allows saving. The full decision order and the
-  expected-versus-observed matrix are in
-  [boot-ux.md](boot-ux.md#resume-and-quit-semantics).
-- The record is not used after a panic or watchdog reset, or while it still
-  has `attempt=1` from a resume that never reached gameplay (a failed load or
-  a power cut), so a bad save cannot cause a loop. The record is kept; a
-  later gameplay save makes it resumable again.
+- Every boot waits at the game selector (#71). A tap on a game continues its
+  last written save: when the record names a save the engine still lists
+  under that slot, the backend sets the transient `save_slot` and Kyra skips
+  the intro and main menu and loads it. Without a usable record it loads an
+  existing autosave (migration from earlier firmware), or starts normally
+  when there is no save. A hold (about 0.6 s) always starts normally. A
+  record naming a missing, unreadable or other-target save shows a 2 s notice
+  on the splash and opens the title menu (transient `eob_skip_intro`). There
+  is no automatic skip after a failed load or crash; hold is the escape. The
+  decision table and the expected-versus-observed matrix are in
+  [boot-ux.md](boot-ux.md#last-save-and-quit-semantics).
 - Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
   LittleFS partition is negligible with wear levelling.
 
@@ -852,7 +850,7 @@ or splash. The engine stops sound, restores the title font and cursor, skips
 the intro (also for a session that was resumed from a save at start-up) and
 sets the transient `eob_returned_to_title`; the backend's event poll then
 disarms recording until gameplay allows saving again. The record is kept and
-nothing is reloaded; a later selection of the game re-evaluates it (#71 v2). Load from that menu restores the full game state, as an
+nothing is reloaded; a later tap on the game continues its last save (#71 v3). Load from that menu restores the full game state, as an
 in-game load does; Start a New Party (or a party transfer) first releases
 level data, reloads item definitions and clears the characters and party
 state. Other ways the engine ends with a quit or a return-to-launcher request
@@ -861,11 +859,10 @@ as well as the event manager's flags) make `engineDone()` restart the
 device into the game selector (#71, on both boards; see
 [boot-ux.md](boot-ux.md)): the main menu's Quit ("Exit to DOS"), cancelling
 the load menu after the party dies, and the global menu's Return to Launcher.
-The resume record, saves and the autosave stay on flash. The backend no
-longer sets the vendored `eob_skip_intro`, so every start that does not
-resume plays the intro. The autosave can also be loaded from the "Autosave"
-row; loading any save and reaching gameplay makes the next committed save the
-resume target again. Engine start-up errors still show ScummVM's error dialog, so a bad
+The resume record, saves and the autosave stay on flash. The backend sets the
+vendored `eob_skip_intro` only for an unusable last save; other starts that
+do not load a save play the intro. The autosave can also be loaded from the
+"Autosave" row; the next save committed during gameplay becomes the last save. Engine start-up errors still show ScummVM's error dialog, so a bad
 game path cannot cause a restart loop. For those other quits a device restart
 is used rather than an in-process engine relaunch because ScummVM clears the transient domain
 (game path and options) between engine runs, and a restart gives a fresh
@@ -946,10 +943,10 @@ session he quit from), creating and playing a complete new party after a
 return, Return-to-title for EOB2/Darkmoon, the absent row before the first autosave (code path only;
 the device already had one), audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
 
-Troubleshooting: each game selection logs one `resume: <game>:` line giving
-the reason it resumed or started normally (see the table in
-[boot-ux.md](boot-ux.md#resume-and-quit-semantics)). Turn Game auto save Off
-to stop resuming; Camp → Quit Game returns to the
+Troubleshooting: each tap in the selector logs one `resume: <game>:` line
+giving the reason it continued a save or started normally (see the table in
+[boot-ux.md](boot-ux.md#last-save-and-quit-semantics)). Hold the game's tile
+to start without loading a save; Camp → Quit Game returns to the
 title without deleting the autosave and logs `resume: returned to the title
 in-process` (no boot lines follow). If a Camp Quit shows boot output instead,
 the image was built without `CONFIG_BEHOLDER_QUIT_TO_TITLE` or for a SegaCD
@@ -966,10 +963,11 @@ with the setting Off, a restart opened the title and the setting remained
 Off after manual load; after switching On, `Game autosaved` appeared in the
 player message window and a restart resumed the autosaved position.
 
-To repeat the check, use SCREENSHOT PARTY, toggle Off, make a manual save in
-an unused slot (never slot 3), reset and confirm the title, load manually,
-toggle On, play for a full period and confirm the message and resumed
-position after another reset. If the row is missing, confirm the Waveshare
+That check predates #71 v3: Off no longer prevents continuing a save. To
+repeat it under v3, use SCREENSHOT PARTY, toggle Off, make a manual save in
+an unused slot (never slot 3), reset and tap the game: the manual save loads
+and no `Game autosaved` message appears. Toggle On, play for a full period
+and confirm the message, then reset and tap: the autosave loads. If the row is missing, confirm the Waveshare
 resume-enabled firmware and a DOS EOB target; other engines/platforms do
 not expose this native EOB preference.
 
