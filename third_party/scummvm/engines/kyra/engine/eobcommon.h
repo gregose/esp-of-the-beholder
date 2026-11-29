@@ -350,6 +350,15 @@ protected:
 
 	bool _runFlag;
 
+	// non-original: Camp -> Quit Game returns to the title menu instead of
+	// ending the engine (ESP of the Beholder #68)
+	void returnToTitle();
+	void resetGameStateForNewParty();
+	virtual void skipTitleIntro() {}
+	bool _configQuitToTitle;
+	bool _returnToTitleRequested;
+	bool _returnedToTitle;
+
 	// Character generation / party transfer
 	bool startCharacterGeneration(bool defaultParty);
 	bool startPartyTransfer();

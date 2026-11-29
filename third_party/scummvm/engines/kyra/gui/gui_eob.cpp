@@ -1077,6 +1077,14 @@ int EoBCoreEngine::clickedCamp(Button *button) {
 
 	_gui->runCampMenu();
 
+	if (_returnToTitleRequested) {
+		// non-original (#68): skip redrawing the abandoned game
+		_screen->setScreenDim(cd);
+		_thumbNail.free();
+		enableSysTimer(2);
+		return button->arg;
+	}
+
 	if (_flags.platform == Common::kPlatformSegaCD) {
 		setLevelPalettes(_currentLevel);
 		_screen->sega_selectPalette(-1, 2, true);
@@ -2844,8 +2852,16 @@ void GUI_EoB::runCampMenu() {
 					_vm->_inputMode = (_vm->_inputMode + 1) % 3;
 					newMenu = 2;
 				} else {
-					if (confirmDialogue(46))
-						_vm->quitGame();
+					if (confirmDialogue(46)) {
+						// non-original: back to the title menu (ESP of the Beholder #68)
+						if (_vm->_configQuitToTitle && _vm->gameFlags().platform != Common::kPlatformSegaCD) {
+							_vm->_returnToTitleRequested = true;
+							_vm->_runFlag = false;
+							runLoop = false;
+						} else {
+							_vm->quitGame();
+						}
+					}
 					newMenu = 0;
 				}
 				break;

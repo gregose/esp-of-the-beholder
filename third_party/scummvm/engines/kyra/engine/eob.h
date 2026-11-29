@@ -55,6 +55,7 @@ private:
 	int mainMenu() override;
 	int mainMenuLoop();
 	int _menuChoiceInit;
+	void skipTitleIntro() override { _menuChoiceInit = 0; } // non-original (#68)
 
 	struct RenderModePalFile {
 		int renderMode;
