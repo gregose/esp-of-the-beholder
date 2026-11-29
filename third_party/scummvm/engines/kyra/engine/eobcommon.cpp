@@ -733,6 +733,8 @@ void EoBCoreEngine::registerDefaultSettings() {
 	ConfMan.registerDefault("eob_touch_repeat_delay_ms", 350);
 	ConfMan.registerDefault("eob_touch_repeat_step_ms", 250);
 	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
+	// non-original: resume after restarts (ESP of the Beholder #68); set by the backend
+	ConfMan.registerDefault("eob_skip_intro", false);
 }
 
 void EoBCoreEngine::readSettings() {
