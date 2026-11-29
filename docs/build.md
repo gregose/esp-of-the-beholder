@@ -1489,6 +1489,19 @@ ESP32-P4-WIFI6-Touch-LCD-5 merged image SHA-256
 `5fb7bf94b56e8d4a7938b0354f3a11e5e9355b4fca34b2bace6aae69333ea6d8`. All 143
 host tests passed. Neither image was flashed.
 
+Waveshare flash (2026-11-28): after merging main (#68 autosave/resume, #70
+automap), source `87eda317f66` (clean vendor tree, debug profile) passed all
+180 host tests in SBX. esptool 5.6.0 identified an ESP32-P4 v3.2; the installed
+partition table matched the build byte for byte at 115200, and only the app
+(4,366,736 bytes, SHA-256
+`00244c60374485f5e3e802904f6aa02c451dfc119c3555da1de2684d6de6f13b`; merged
+image `9b72cd2ad54c85fb56b828bbe1d2ad549329c17c438ffe6b3a3808878539d35b`) was
+written at `0x10000` at 921600, erasing `0x10000`-`0x43afff`, with the hash
+verified. The boot reported that source, mounted the SD read-only (EOB1
+detected) and LittleFS, resumed `eob.999` and passed the `kyra.dat` checksum.
+On the Waveshare, reach character creation with Camp → Quit Game → Yes, then
+Start a New Party. The menu behaviour has not yet been checked on the panel.
+
 ### Save/load slot page buttons check (#53)
 
 **Status: play check passed (Greg, 2026-11-28).** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
