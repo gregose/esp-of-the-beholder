@@ -416,8 +416,8 @@ are ON/OFF". Each tap steps to the next level and wraps from 7 back to 1.
   `audio_volume_db()` in `main/audio_pcm.c` and passes it to the sink's
   `set_volume_db`, which on the P4 is the ES8311 DAC gain over I2C.
 - **Levels.** 1–7 are −24, −18, −12, −9, −6, −3 and 0 dB. Level 3 keeps the
-  −12 dB that passed the listening test. Level 7 is 0 dB, the codec's clean
-  full scale at the amplifier and 12 dB louder.
+  −12 dB that passed the listening test. Level 7 requests 0 dB, a 12 dB
+  increase in the codec gain setting over level 3.
 - **Persistence.** Leaving the camp menu flushes the level with the other
   settings (`writeSettings()`), and boot applies it before the game starts.
 - **Logging.** Each change logs
@@ -436,9 +436,12 @@ were kept.
   Level 3 was then restored, and it too persisted across a reset.
 - There were no underruns.
 
+Greg reported that the volume control worked well, but the highest setting
+sounded quieter than expected. No new default was selected, so it remains
+level 3.
+
 **Unverified:** whether each level is audible, whether level 7 is clearly
-louder, and whether changing level pops. Those wait for Greg's listening
-check.
+louder than level 3, and whether changing level causes pops or distortion.
 
 Every 10 s the log prints
 `audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=...`.
