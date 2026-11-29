@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+static const char *const AVAILABLE = "Tap to enter";
 static const char *const NOT_FOUND = "Not found on SD card";
 
 uint16_t boot_ui_grey(uint16_t color)
@@ -139,7 +140,7 @@ void boot_ui_render_selector(uint16_t *canvas, const boot_image_t *background,
             draw_centred(canvas, e->title, r.x + r.w / 2, r.y + r.h / 2 - BOOT_FONT_H / 2,
                          e->available ? BOOT_UI_TEXT : BOOT_UI_DIM);
         }
-        draw_centred(canvas, e->available ? e->title : NOT_FOUND, r.x + r.w / 2,
+        draw_centred(canvas, e->available ? AVAILABLE : NOT_FOUND, r.x + r.w / 2,
                      BOOT_UI_CAPTION_Y, e->available ? BOOT_UI_TEXT : BOOT_UI_DIM);
     }
 }

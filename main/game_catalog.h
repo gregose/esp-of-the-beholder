@@ -14,7 +14,7 @@ enum { GAME_SCAN_DEPTH = 2, GAME_CATALOG_MAX = 8 };
 
 typedef struct {
     const char *id;            /* ScummVM game id; also names tile-<id>.png */
-    const char *title;         /* caption under the tile */
+    const char *title;         /* logs and the fallback tile without art */
     const char *const *markers;/* NULL-terminated file names; any one marks the game */
 } game_info_t;
 

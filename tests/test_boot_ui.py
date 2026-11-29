@@ -162,10 +162,11 @@ class BootUiTest(unittest.TestCase):
         for line in self.build_info():
             self.assertLessEqual(len(line) * 5, W)
 
-    def render_selector(self, available, selected):
+    def render_selector(self, available, selected, titles=(b"Eye of the Beholder",
+                                                         b"Eye of the Beholder II")):
         canvas = (ctypes.c_uint16 * (W * H))()
-        entries = (Entry * 2)(Entry(b"Eye of the Beholder", self.tiles["eob"], available[0]),
-                              Entry(b"Eye of the Beholder II", self.tiles["eob2"], available[1]))
+        entries = (Entry * 2)(Entry(titles[0], self.tiles["eob"], available[0]),
+                              Entry(titles[1], self.tiles["eob2"], available[1]))
         self.lib.boot_ui_render_selector(canvas, None, entries, 2, selected)
         return canvas
 
@@ -185,6 +186,10 @@ class BootUiTest(unittest.TestCase):
                              for x in range(right.x - 10, right.x + right.w + 10)]
         self.assertIn(0xA490, caption(missing))
         self.assertNotIn(0xA490, caption(both))
+        # Found games show the same action caption, not their title.
+        renamed = self.render_selector((True, True), 0, (b"X", b"Y"))
+        self.assertEqual(caption(both), caption(renamed))
+        self.assertIn(0xF716, caption(both))
 
     def test_missing_tile_art_falls_back_to_stone(self):
         canvas = (ctypes.c_uint16 * (W * H))()

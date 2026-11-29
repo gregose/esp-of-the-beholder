@@ -4,8 +4,8 @@
 ``generate-c`` converts the committed boot PNGs (``assets/boot``) and the
 public-domain 5x8 console font vendored with ScummVM into one C file of
 indexed pixels plus RGB565 palettes. The build runs it, so swapping art only
-means replacing PNGs. ``placeholders`` writes the programmatic placeholder
-PNGs. Pure Python (zlib only) so it runs in SBX without Pillow.
+means replacing PNGs. ``placeholders`` writes programmatic placeholder PNGs
+(for pipeline tests or new games; the committed art in assets/boot is final). Pure Python (zlib only) so it runs in SBX without Pillow.
 
 See docs/boot-ux.md for the asset spec these checks enforce.
 """

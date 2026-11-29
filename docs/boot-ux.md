@@ -7,8 +7,9 @@ The firmware draws its own boot screens before ScummVM starts:
 2. **Splash.** A project-owned "ESP of the Beholder" image with build info and a
    "Powered by ScummVM" credit, shown as soon as the display is ready.
 3. **Game selector.** A touch-first screen listing the supported games (EOB1
-   and EOB2). Games whose data is not found on the SD card are greyed out with
-   "Not found on SD card". Tapping an available game starts ScummVM on that game.
+   and EOB2). Each found game is captioned "Tap to enter"; games whose data is
+   not found on the SD card are greyed out with "Not found on SD card". Tapping
+   an available game starts ScummVM on that game.
 
 A resume record (#68) still skips the selector. A deliberate quit
 (title menu Quit) clears the resume record and restarts to the selector.
@@ -23,10 +24,14 @@ logos, game screenshots or anything extracted from game files. Greg's
 
 | File | Size (px) | Purpose |
 |---|---|---|
-| `assets/boot/splash.png` | 320x200 | Boot splash: project logo/title art |
+| `assets/boot/splash.png` | 320x200 | Boot splash: "Torchgate" art, title centred on the plaque |
 | `assets/boot/selector.png` | 320x200 | Selector background, incl. header art |
-| `assets/boot/tile-eob.png` | 120x150 | EOB1 tile ("Eye of the Beholder") |
-| `assets/boot/tile-eob2.png` | 120x150 | EOB2 tile ("Eye of the Beholder II") |
+| `assets/boot/tile-eob.png` | 120x150 | EOB1 tile ("Eye of the Beholder"), "The original pair" set |
+| `assets/boot/tile-eob2.png` | 120x150 | EOB2 tile ("Eye of the Beholder II"), "The original pair" set |
+
+The committed files are the final project-original art selected by Greg
+("Torchgate" splash and "The original pair" tiles). Unselected concepts are
+not kept in the repository.
 
 Tile file names use the ScummVM game id (`tile-<gameid>.png`). A future game
 adds `tile-<gameid>.png` plus one row in the game table
@@ -84,8 +89,8 @@ backgrounds that contrast with them:
   selected tile (x 25–150 or 169–294, y 28–183). Keep the background around
   the tiles plain enough for the gold frame to read.
 - **Caption band: y 186–199.** The firmware centres one 8 px line under each
-  tile at y 189: the game title, or `Not found on SD card` in the unavailable
-  colour. Keep this band dark and plain.
+  tile at y 189: `Tap to enter` for a found game, or `Not found on SD card`
+  in the unavailable colour. Keep this band dark and plain.
 - The rest of the background (x 0–24, 151–168, 295–319 between y 26 and 185)
   is decorative.
 
@@ -102,14 +107,16 @@ backgrounds that contrast with them:
 
 ### Placeholders
 
-Until the final art lands, the committed PNGs are programmatic placeholders
-(flat colours and the 5x8 bitmap font), regenerated with:
+The programmatic placeholders (flat colours and the 5x8 bitmap font) remain
+available for testing the pipeline or for a new game before its art exists.
+Write them to a scratch directory, not over the committed art:
 
 ```sh
-python3 -m tools.boot_assets placeholders --out-dir assets/boot
+python3 -m tools.boot_assets placeholders --out-dir /tmp/boot-placeholders
 ```
 
-Replacing a placeholder with final art needs no code change.
+Replacing art needs no code change: overwrite the committed PNG with an
+indexed PNG that meets this spec and rebuild.
 
 ## Tooling
 
@@ -118,7 +125,7 @@ Replacing a placeholder with final art needs no code change.
 | Command | Purpose |
 | --- | --- |
 | `python3 -m tools.boot_assets generate-c --asset-dir assets/boot --font third_party/scummvm/graphics/fonts/consolefont.cpp --out <file.c>` | Validates the PNGs against this spec and writes the C arrays. The build runs it (`main/CMakeLists.txt`) into `build/esp-idf/main/boot_assets_data.c`; nothing generated is committed. |
-| `python3 -m tools.boot_assets placeholders --out-dir assets/boot` | Rewrites the placeholder PNGs. |
+| `python3 -m tools.boot_assets placeholders --out-dir <scratch dir>` | Writes placeholder PNGs (would overwrite the final art if pointed at `assets/boot`). |
 
 The converter fails, naming the file and the reason, on a wrong size, more than
 256 palette entries, a non-indexed (RGB, RGBA or greyscale) or interlaced PNG, a missing file or an unknown
