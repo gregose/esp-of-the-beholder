@@ -485,9 +485,12 @@ computed from the register table, not measured: about 21,900 at 7 (+3.5 dB)
 and 15,500 at 8 (+6.5 dB). The mixer applies no level-dependent gain, so the
 same mixer peak would clear 7 and 8 by more than it clears 9.
 
-**Unverified:** whether levels 8 and 9 sound louder than 7, whether the
-amplifier or speaker distorts at 9, and whether loud combat over music
-exceeds the measured peaks. Serial stats cannot judge analogue distortion.
+Greg's listening check (2026-11-28): each step from level 7 to 8 to 9 is
+audibly louder.
+
+**Unverified:** whether the amplifier or speaker distorts at 9 during loud
+combat, and whether loud combat over music exceeds the measured peaks.
+Serial stats cannot judge analogue distortion.
 
 Every 10 s the log prints
 `audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=... codec_gain_half_db=... headroom=... over=...`.
