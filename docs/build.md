@@ -935,9 +935,19 @@ Waveshare
 App partition headroom was 65% and 64%, respectively.
 Logs are in ignored `captures/issue71-independent-{tests,focused}.log` and
 `captures/issue71-independent-{sunton,waveshare}-build.log`.
-No device interaction or flash was performed for this separation check;
-the new tip wording and refactor are not installed by this check. Greg's
-earlier general hands-on confirmation remains separate from the host matrix.
+Waveshare serial check (2026-11-29, ESP32-P4 v3.2, MAC e8:f6:0a:e9:7e:ce):
+debug source `3a8eba1b0bd159f21b3758646ceb5456448dca7e` (same code as
+above plus a defaults comment) passed 253 host tests in SBX. The installed
+partition table matched, so only the app was written at `0x10000` (SHA-256
+`37c7dfb93af92e6dfb605c42e270789f52e52e82541d982d27ff3d7ba347cd38`,
+hash verified); LittleFS saves were not written. After an RTS reset the log
+showed the splash build line, `game scan: 1/2 found`, `eob` found and `eob2:
+not found on SD card`. The CRC-validated 1280x720 selector capture
+(`captures/v4/selector.png`) shows the tip "Tap to continue last save. Hold
+to start from title." and the EOB2 missing banner. No tap, hold or save was
+injected, so last-save loading with Game auto save Off remains host-covered
+only; Greg's earlier general hands-on confirmation stays separate from the
+host matrix.
 
 Limits:
 
