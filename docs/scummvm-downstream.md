@@ -195,3 +195,11 @@ backend sets its transient key.
 - `third_party/scummvm/engines/engine.cpp`: `autosave_retry_when_allowed`
   keeps a due autosave pending while the engine disallows saving, instead of
   postponing it by 5 minutes.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/engines/kyra/engine/{eob,darkmoon}.h`:
+  `eob_quit_to_title` makes Camp → Quit Game → Yes end the main loop and
+  return to the title menu in-process instead of quitting the engine (which
+  the ESP backend turns into a device restart). New Party and Transfer after
+  a return reset the party and level state; the engine sets the transient
+  `eob_returned_to_title` for the backend. SegaCD keeps quitting.

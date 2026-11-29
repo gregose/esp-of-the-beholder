@@ -816,21 +816,28 @@ manual slot is never consumed or overwritten.
 Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
 the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
 backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
-launcher. With the option on, when the engine ends with a quit or a
-return-to-launcher request (`Engine::shouldQuit()`, which includes an engine's
-own `quitGame()` request as well as the event manager's flags; EOB's Camp
-Quit ends the engine before its queued quit event is polled), `engineDone()`
-writes `title` to the resume record
-and restarts the device. This covers EOB Camp → Quit Game, the main menu's
-Quit, cancelling the load menu after the party dies, and the global menu's
-Return to Launcher. Boots with a `title` record set the transient
+launcher. With the option on, the backend sets the transient
+`eob_quit_to_title` (vendored), and EOB Camp → Quit Game → Yes ends the main
+loop and returns to EOB's main menu in-process: no restart, launcher, intro
+or splash. The engine stops sound, restores the title font and cursor, skips
+the intro (also for a session that was resumed from a save at start-up) and
+sets the transient `eob_returned_to_title`; the backend's event poll then
+writes `title` to the resume record and disarms resume until gameplay allows
+saving again. Load from that menu restores the full game state, as an
+in-game load does; Start a New Party (or a party transfer) first releases
+level data, reloads item definitions and clears the characters and party
+state. Other ways the engine ends with a quit or a return-to-launcher request
+(`Engine::shouldQuit()`, which includes an engine's own `quitGame()` request
+as well as the event manager's flags) still make `engineDone()` write `title`
+and restart the device: the main menu's Quit, cancelling the load menu after
+the party dies, and the global menu's Return to Launcher. Boots with a `title` record set the transient
 `eob_skip_intro` (vendored), so EoB/Darkmoon open at the main menu without
 the intro; this also applies to a power cycle at the title. The autosave
 stays on flash and can be loaded from the "Autosave" row; loading it (or any
 save) and reaching gameplay makes the next committed save the resume target
 again. Engine start-up errors still show ScummVM's error dialog, so a bad
-game path cannot cause a restart loop. A device restart is used rather than
-an in-process engine relaunch because ScummVM clears the transient domain
+game path cannot cause a restart loop. For those other quits a device restart
+is used rather than an in-process engine relaunch because ScummVM clears the transient domain
 (game path and options) between engine runs, and a restart gives a fresh
 heap through the proven boot path.
 
@@ -848,8 +855,9 @@ Device loop: build the P4 and flash app-only to keep saves. Serial checks
 check:
 
 1. Play for more than 2 minutes outside menus; reset. The game resumes there.
-2. Camp → Quit Game → Yes reaches EOB's main menu without the intro; reset
-   again and it still opens at the main menu.
+2. Camp → Quit Game → Yes reaches EOB's main menu in-process (serial uptime
+   continues, no boot banner, `resume: returned to the title in-process`);
+   reset and it still opens at the main menu.
 3. Load at the title shows "Autosave" first; loading it resumes play.
 4. Human: unplug or replug USB during play and confirm it resumes nearby;
    note any audio or display hitch during an autosave.
@@ -866,9 +874,10 @@ app-only flash, RTS/EN reset as the power cut, EOB1 DOS/English):
   a resume, the turn made before Camp was saved on leaving Camp and survived
   a reset 26 s later. After minutes in the title, character generation and
   Camp, the first autosave ran within 5 s of leaving Camp.
-- Camp → Quit Game → Yes restarted to EOB's main menu, with no intro and no
-  launcher, about 18 s after the tap (screenshot polling, about 2 s
-  resolution). A reset at the title logged `resume: last session quit to the
+- Camp → Quit Game → Yes originally restarted the device to EOB's main menu,
+  about 18 s after the tap (screenshot polling, about 2 s resolution); Greg
+  saw a teal screen, bars and the ScummVM splash first, so the quit was made
+  in-process (below). A reset at the title logged `resume: last session quit to the
   title; skipping the intro` and reopened the main menu.
 - Title Load and Camp → Load listed "Autosave" first, then the manual saves
   in slot order; the Save menu had no Autosave row. Loading "Autosave" after
@@ -877,15 +886,44 @@ app-only flash, RTS/EN reset as the power cut, EOB1 DOS/English):
   because `engineDone()` checked only the event manager's flags; it now uses
   `Engine::shouldQuit()`.
 
-Still unverified: the absent row before the first autosave (code path only;
-the device already had one), physical USB plug/unplug (Greg's play test),
-audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
+Greg's play check (Waveshare, 2026-11-29): unplugging or replugging USB
+during play resumed near where he was, and Load at the title listed and
+restored "Autosave" first. Both passed.
+
+In-process Camp Quit, serial checks (2026-11-29, app-only flash, SCREENSHOT
+PARTY): nine Camp → Quit Game → Yes taps from gameplay (loaded from SCREENSHOT
+PARTY, from "Autosave", or resumed at boot) reached the main menu. Each logged
+`resume: returned to the title in-process` 0.4-0.5 s after the tap, with ESP
+log uptime continuing across the quit (for example 80.6 s before, 88.0 s at
+the tap, 101.4 s after) and no ROM or `boot:` banner, reset reason or start-up
+`resume:` line in the captures. Title Load → SCREENSHOT PARTY or "Autosave"
+then reached gameplay and turning worked, for several consecutive cycles;
+heap checkpoints stayed flat (internal free unchanged, PSRAM free within
+1 KB). An RTS reset at the returned title logged `resume: last session quit
+to the title; skipping the intro`; after loading and an autosave, a gameplay
+reset resumed `eob.999` again. Start a New Party after a return opened
+character generation with all four boxes empty. Found during these checks:
+a session resumed from a save at start-up had not played the intro, so its
+first return played it (one cycle's following taps then missed the menu);
+the return now skips it. The visible transition is
+EOB's own fade to black and back to the title. **Play check passed (Greg,
+2026-11-29):** direct Camp → Quit to the title, then loading "Autosave"
+from the title.
+
+Still unverified: the intro fix on a resumed-at-start-up session (fixed after
+the serial cycles above; Greg's play check did not record which kind of
+session he quit from), creating and playing a complete new party after a
+return, Return-to-title for EOB2/Darkmoon, the absent row before the first autosave (code path only;
+the device already had one), audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
 
 Troubleshooting: each boot logs one `resume:` line. It reports a missing
 record (intro), a quit to the title (intro skipped), a crash reset, a save
 that no longer matches its slot, or the save being resumed. Delete
 `/scummvm-data/resume-save` to stop resuming; Camp → Quit Game returns to the
-title without deleting the autosave.
+title without deleting the autosave and logs `resume: returned to the title
+in-process` (no boot lines follow). If a Camp Quit shows boot output instead,
+the image was built without `CONFIG_BEHOLDER_QUIT_TO_TITLE` or for a SegaCD
+target, which keeps the restart.
 
 ### Screenshot save (neutral party)
 
