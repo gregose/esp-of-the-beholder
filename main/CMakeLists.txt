@@ -23,11 +23,10 @@ elseif(board STREQUAL "waveshare-esp32-p4-wifi6-touch-lcd-5")
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_touch.c"
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_sd.c"
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_audio.c")
-    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support esp_driver_i2s espressif__esp_codec_dev)
+    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support esp_driver_i2s espressif__esp_codec_dev esp_adc)
     if(CONFIG_BEHOLDER_BATTERY_STATUS)
         list(APPEND board_sources "board_waveshare_esp32_p4_wifi6_touch_lcd_5_battery.c"
              "battery_status.c" "battery_indicator.c")
-        list(APPEND board_requires esp_adc)
     endif()
     set(board_name "Waveshare ESP32-P4-WIFI6-Touch-LCD-5")
 else()
