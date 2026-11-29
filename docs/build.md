@@ -440,8 +440,8 @@ are ON/OFF". Each tap steps to the next level and wraps from 10 back to 1.
   | 9 | +6 dB | 0xD2 | +9.5 dB | 10,975 |
   | 10 | +9 dB | 0xD8 | +12.5 dB | 7,770 |
 
-  Levels 4–9 were read back; levels 1, 2 and 10 are computed with the
-  driver formula, which reproduces every read-back value. No register or
+  All ten levels were read back on the device and match the driver formula.
+  No register or
   clamp caps levels 8 to 10, since 0xD8 is well below 0xFF. Level 6 and
   above add digital gain in the DAC, so a loud enough mixer peak can clip
   there.
@@ -492,14 +492,30 @@ Greg's listening check (2026-11-28): each step from level 7 to 8 to 9 is
 audibly louder. In a later play session Greg reported that level 9 "in
 combat is fine": no audible distortion during loud combat.
 
-Level 10 (+9 dB, 0xD8) was added afterwards and has not been heard. Its
-computed headroom of about 7,770 sits above the level-9 intro peak of 4,957,
-but that is about 3.9 dB of margin on a quiet passage, not evidence that
-loud combat will stay clean.
+Level 10 (+9 dB, 0xD8) was added afterwards and has not been heard. Device
+evidence (2026-11-28, source `8cf3de7d31c`, app SHA-256
+`a97cf653bc51984cd4ac7e44f2b89a884f1bdd82f677f0795682f0d5d54eacb0`,
+4,335,472 bytes): the partition table matched, so the app was written
+app-only with the hash verified and the saves were kept.
+
+- Greg's saved level 8 loaded as `8/10`, and Preferences showed "Volume: 8
+  of 10". Taps stepped through 9 and 10 ("Volume: 10 of 10"), then wrapped
+  through 1 to 10, reading back every register in the table above.
+- After leaving the camp and resetting, boot applied 10/10. Level 8 was then
+  restored the same way and persisted across a reset.
+- A 90 s intro capture at level 10 (`headroom=7770`) peaked at 4,986, with
+  `over=0`, `underruns=0`, `late=0` and `cpu` at 16–25%. That is about 3.9 dB
+  of margin on a quiet passage, not evidence that loud combat will stay clean.
+- One earlier boot capture at level 10 ended in a brownout reset
+  (`E BOD: Brownout detector was triggered`) about 44 s in. It came during
+  silence (`peak=0`), right after unscripted physical touches on the panel.
+  The cause is unknown, and it did not recur in the 90 s rerun or the other
+  captures. No other capture in this work has shown a brownout.
 
 **Unverified:** how level 10 sounds, including distortion during loud
 combat, and whether loud combat over music exceeds the measured peaks or
-reaches `over` at 10. Serial stats cannot judge analogue distortion.
+reaches `over` at 10. Serial stats cannot judge analogue distortion. Also
+unverified: the cause of the single brownout.
 
 Every 10 s the log prints
 `audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=... codec_gain_half_db=... headroom=... over=...`.
