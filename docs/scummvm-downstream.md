@@ -178,3 +178,20 @@ Speaker volume in EOB Camp → Preferences (#64); see "Waveshare P4 audio" in
   calls `OSystem::applyBackendSettings()`. "Bar Graphs" moves to the next row.
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: add the
   `_prefMenuDeviceVolume` layout flag.
+
+Autosave and resume on the Waveshare (#68); see "Autosave, resume on boot and
+quit to title" in `docs/build.md`. Every change is inactive unless the ESP
+backend sets its transient key.
+
+- `third_party/scummvm/engines/kyra/engine/eob.cpp`,
+  `third_party/scummvm/engines/kyra/engine/darkmoon.cpp`,
+  `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: `eob_skip_intro`
+  starts at the main menu instead of the intro after a quit-to-title restart.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`:
+  `eob_load_menu_autosave` lists a readable autosave (slot 999) as the first
+  Load-menu row; manual slot ids, the Save menu and paging are otherwise
+  unchanged.
+- `third_party/scummvm/engines/engine.cpp`: `autosave_retry_when_allowed`
+  keeps a due autosave pending while the engine disallows saving, instead of
+  postponing it by 5 minutes.

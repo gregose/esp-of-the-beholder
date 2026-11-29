@@ -159,8 +159,9 @@ diagnostic was removed after the test; see the
 [#67 evidence comment](https://github.com/gregose/esp-of-the-beholder/issues/67#issuecomment-7249566664).
 Brownout settings remain at their defaults; do not disable protection
 or modify the hardware as a workaround. Greg chose autosave and
-resume-on-boot (#68) as a separately tracked mitigation, not a way to
-prevent the electrical reset.
+resume-on-boot (#68; see "Autosave, resume on boot and quit to title"
+below) as a separately tracked mitigation, not a way to prevent the
+electrical reset.
 
 **Icon-spacing device check (2026-11-28).** The spacing fix was
 app-only flashed in debug revision
@@ -783,9 +784,12 @@ the Waveshare defaults; the Sunton is unchanged (#37).
 
 - ScummVM's own autosave writes Kyra/EOB slot 999. The default period is
   `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` (Waveshare: 120 s; upstream: 300 s).
-  An explicit `autosave_period` in `scummvm.ini` overrides it. Kyra skips an
-  autosave while saving is not allowed (menus, dialogues) and retries a full
-  period later.
+  An explicit `autosave_period` in `scummvm.ini` overrides it.
+- EOB only allows saving in its main loop, not in Camp, menus, dialogues or
+  the title. Upstream ScummVM then postpones the autosave by 5 minutes. The
+  backend sets the transient key `autosave_retry_when_allowed` (vendored,
+  see `docs/scummvm-downstream.md`), so a due autosave instead runs on the
+  first event poll after saving is allowed again.
 - Every file written directly in the save directory goes to
   `<name>.tmp` and is then renamed over the old file. An interrupted write
   keeps the previous autosave and manual saves; a stale `.tmp` is harmless.
@@ -795,52 +799,67 @@ the Waveshare defaults; the Sunton is unchanged (#37).
   EOB's import of original saves, are ignored.
 - At boot, if the record names a save that the engine still lists under that
   slot, the backend sets the transient `save_slot`. Kyra then skips the intro
-  and main menu and loads it. The serial log shows
-  `resume: ... resuming <save> (slot N)`.
+  and main menu and loads it.
 - The record is not used after a panic or watchdog reset (to avoid a crash
   loop); it is kept, so the next normal power cycle resumes. A fatal error
-  clears it.
+  removes it.
 - Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
   LittleFS partition is negligible with wear levelling.
+
+Autosave in the Load menu. The backend also sets the transient
+`eob_load_menu_autosave`. When slot 999 holds a readable save, EOB's title
+Load and Camp → Load list an "Autosave" row first (the slot counter shows
+`AUT/989`); manual saves keep their slot numbers and order below it. Before
+the first autosave there is no row, and the Save menu never shows it, so a
+manual slot is never consumed or overwritten.
 
 Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
 the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
 backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
 launcher. With the option on, when the engine ends with a quit or a
-return-to-launcher request, `engineDone()` clears the resume record and
-restarts the device. This
-covers EOB Camp → Quit Game, the main menu's Quit, cancelling the load menu
-after the party dies, and the global menu's Return to Launcher. The next boot
-plays the intro and shows the game's main menu. Later resets (USB
-plug/unplug) also stay at the menu until gameplay commits a new save. Engine
-start-up errors still show ScummVM's error dialog, so a bad game path cannot
-cause a restart loop.
+return-to-launcher request, `engineDone()` writes `title` to the resume record
+and restarts the device. This covers EOB Camp → Quit Game, the main menu's
+Quit, cancelling the load menu after the party dies, and the global menu's
+Return to Launcher. Boots with a `title` record set the transient
+`eob_skip_intro` (vendored), so EoB/Darkmoon open at the main menu without
+the intro; this also applies to a power cycle at the title. The autosave
+stays on flash and can be loaded from the "Autosave" row; loading it (or any
+save) and reaching gameplay makes the next committed save the resume target
+again. Engine start-up errors still show ScummVM's error dialog, so a bad
+game path cannot cause a restart loop. A device restart is used rather than
+an in-process engine relaunch because ScummVM clears the transient domain
+(game path and options) between engine runs, and a restart gives a fresh
+heap through the proven boot path.
 
 Limits:
 
-- EOB's in-game load menu lists slots up to 989, so the autosave (999) can
-  only be reached by resuming on boot.
+- Loss is bounded by the period only while saving is allowed. Time in Camp,
+  menus or dialogues postpones the autosave until play resumes, so a restart
+  while inside Camp loses everything since the last autosave.
 - After loading an older manual save, resume still points at the newest
   committed save until the next autosave.
-- Loss is bounded by the period plus any time saving was not allowed.
 - LittleFS rename-over-existing is relied on to replace atomically.
 
-Device loop (human in the loop): build the P4, flash app-only to keep saves,
-and then check the following:
+Device loop: build the P4 and flash app-only to keep saves. Serial checks
+(`tools.host_device`, an EN reset stands in for a power cut), then one human
+check:
 
-1. Play for more than 2 minutes outside menus, then unplug or replug USB. The
-   game should resume near that point.
-2. Camp → Quit Game → Yes should reach EOB's main menu, not the launcher.
-3. Unplug or replug again; it should stay at the main menu.
-4. Note any audio or display hitch during the autosave.
+1. Play for more than 2 minutes outside menus; reset. The game resumes there.
+2. Camp → Quit Game → Yes reaches EOB's main menu without the intro; reset
+   again and it still opens at the main menu.
+3. Load at the title shows "Autosave" first; loading it resumes play.
+4. Human: unplug or replug USB during play and confirm it resumes nearby;
+   note any audio or display hitch during an autosave.
 
 Status: built for both boards and host-tested (`tests/test_resume_state.py`).
-Device behaviour is **unverified** until Greg's play test.
+Device behaviour is **unverified** until the serial checks and Greg's play
+test.
 
-Troubleshooting: if boot goes to the title, look for the `resume:` log line.
-It reports a missing record, a crash reset, a save that no longer matches its
-slot, or a cleared record. Delete `/scummvm-data/resume-save` (or quit from
-Camp) to stop resuming.
+Troubleshooting: each boot logs one `resume:` line. It reports a missing
+record (intro), a quit to the title (intro skipped), a crash reset, a save
+that no longer matches its slot, or the save being resumed. Delete
+`/scummvm-data/resume-save` to stop resuming; Camp → Quit Game returns to the
+title without deleting the autosave.
 
 ### Opt-in performance profile (#40)
 
