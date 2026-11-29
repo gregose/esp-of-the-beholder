@@ -478,7 +478,12 @@ resetting, boot applied 9/9. At level 9 (`headroom=10975`):
 - In-dungeon weapon and step effects peaked at about 2,300.
 - `over=0`, `underruns=0` and `late=0` throughout, with `cpu` at 13–26%.
 
-Real monster combat was not reached over serial.
+Real monster combat was not reached over serial. Peaks were captured only at
+level 9. No loud passage (combat, or sound effects over music) was captured at
+any level, and levels 7 and 8 have no serial peak capture. Their headroom is
+computed from the register table, not measured: about 21,900 at 7 (+3.5 dB)
+and 15,500 at 8 (+6.5 dB). The mixer applies no level-dependent gain, so the
+same mixer peak would clear 7 and 8 by more than it clears 9.
 
 **Unverified:** whether levels 8 and 9 sound louder than 7, whether the
 amplifier or speaker distorts at 9, and whether loud combat over music
