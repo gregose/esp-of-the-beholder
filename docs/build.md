@@ -1746,6 +1746,25 @@ Evidence (2026-11-28, pinned SBX): revision `f3ba41d299644ef99e03f15088185dc52dc
 
 **Play check (human).** Flash the image, cast Magic Missile at a monster until it hits, and cast one at an empty corridor. Expected: the impact explosion plays in about a second, combat resumes, and damage messages are unchanged; a miss is unchanged. Optionally cast Cone of Cold. With the serial log attached, `updateScreen took ... us` warnings during an explosion indicate slow presents; on the old image a hit should log thousands of them, on this one about a dozen.
 
+## Busy-poll idle yield (#81)
+
+**Symptom (Greg, 2026-11-29, Waveshare, EOB2).** A full-screen teal flash, covering the letterbox bars as well as the game, recurred at irregular 5-30 s intervals while an NPC conversation or a choice menu such as "Enter Castle Darkmoon" stayed open. Greg's earlier short EOB2 sample (boot, SD-save import, load and play) is recorded in [boot-ux.md](boot-ux.md#unverified).
+
+**Cause.** `KyraRpgEngine::processDialogue()` (upstream, reached through `EoBCoreEngine::runDialogue()` for NPC dialogue and choice menus) loops on `checkInput()` and `updateScreen()` without sleeping. The backend's `updateScreen()` returns early under its 30 Hz limit and `pollEvent()` never blocks, so the `scummvm` task held CPU1 and the task watchdog fired every 5 s (`task_wdt: ... IDLE1 (CPU 1)`); decoded backtraces sat in `OSDMessageQueue::pollEvent`, `OSystem_esp32::getMillis` and `xQueueSemaphoreTake`. A capture during the flash had about 35 s without presents and only these watchdog dumps. The bars are outside the game source, so the flash is a scanout disruption, not a game palette effect; the exact path from the watchdog dump to the panel was not isolated.
+
+**Fix.** `main/idle_yield.c` records each real sleep in `OSystem_esp32::delayMillis()`; if `pollEvent()` runs 100 ms (`IDLE_YIELD_MAX_BUSY_US`) after the last sleep, it sleeps one tick first. Normal gameplay already sleeps between frames and never triggers it. Engine code, dialogue progression and palettes are unchanged.
+
+**Host check.** `tests/test_idle_yield.py` compiles the policy and models a non-sleeping dialogue loop (forced yields, longest busy run bounded), a paced gameplay loop (no forced yields) and a slow-present loop:
+
+```sh
+sbx exec -w "$PWD" "$SBX" bash -lc \
+  'source "$IDF_PATH/export.sh" >/dev/null 2>&1 && python -m unittest tests.test_idle_yield -v'
+```
+
+**Device evidence (2026-11-29).** Debug build of `b76fed1ea12` flashed app-only to the Waveshare (partition table matched; esptool verified the hash; saves kept). Greg loaded his EOB2 save, held an NPC conversation and the "Enter Castle Darkmoon" menu, and reported no flash, with conversation and gameplay normal. A later 2-minute serial capture after his reboot had no `task_wdt` lines but did not cover dialogue, so the absence of watchdog dumps during dialogue is not measured. No screenshots were taken because Greg's EOB2 saves are personal.
+
+**Troubleshooting.** If a full-panel flash returns, capture serial and search for `task_wdt` / `IDLE1`; decode the PCs with the matching ELF to find the loop that is not sleeping. Sunton is untested with this change.
+
 ## Sunton audio findings (#8)
 
 **Status (2026-11-28):** Greg parked Sunton audio; the crackling in #8 is not fixed. The experimental code is not part of main. Detailed evidence is preserved locally on branch `gregose-sunton-audio-output` at `9f79aaedb47` in `docs/build.md` under "Bounded retry ladder" and "MAX98357 44.1 kHz output experiment".

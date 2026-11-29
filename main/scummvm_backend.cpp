@@ -40,6 +40,7 @@
 #include "boot_screen.h"
 #include "device_input.h"
 #include "esp-mixer.h"
+#include "idle_yield.h"
 #include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
 #include "resume_state.h"
@@ -227,6 +228,9 @@ public:
 	}
 
 	bool pollEvent(Common::Event &event) override {
+		// Kyra dialogue/choice loops poll and redraw without sleeping, which
+		// starves this core's idle task and trips the task watchdog (#81).
+		if (idle_yield_due(&_idleYield, esp_timer_get_time())) delayMillis(1);
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
 #if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 		// Saving capability, not the autosave timer/preference: gameplay was reached.
@@ -313,6 +317,7 @@ public:
 		// Sub-tick waits still need to yield to the idle task.
 		if (msecs && !ticks) ticks = 1;
 		vTaskDelay(ticks);
+		if (ticks) idle_yield_slept(&_idleYield, esp_timer_get_time());
 	}
 
 	void getTimeAndDate(TimeDate &date, bool skipRecord = false) const override {
@@ -407,6 +412,7 @@ private:
 	}
 
 	Common::Point _mousePos;
+	idle_yield_t _idleYield = {};
 	text_input_t _textInput = {};
 	const audio_sink_t *_audioSink = nullptr;
 };
