@@ -249,13 +249,13 @@ observed on hardware.
 
 | Case | Expected | Host | Hardware |
 | --- | --- | --- | --- |
-| Cold boot or USB power cycle | Torchgate splash (no gauge), then the selector | n/a | See the serial check below |
-| Reset or power cycle after an autosave | Selector; choosing that game resumes the autosave | P `on_with_usable_autosave...` | See the serial check below |
+| Cold boot or reset | Torchgate splash (no gauge), then the selector | n/a | v2 serial check: reset → splash → selector, real gauge while idle |
+| Reset or power cycle after an autosave | Selector; choosing that game resumes the autosave | P `on_with_usable_autosave...` | - (v2 not yet checked) |
 | Title menu "Exit to DOS" | Restart into the selector; record and saves kept | n/a | Greg confirmed: restarts to the selector |
 | Camp → Game → Exit → Yes | The game's own title in-process, without reloading the autosave | P `camp_exit_does_not_reload...` | Serial check (#71 v1): returned to the title |
 | Reset after a camp exit | Selector; choosing the game re-evaluates and resumes its latest gameplay save | P `camp_exit_does_not_reload...` | - |
-| Select a game, On, usable autosave | Resume it | P, R `decision_matrix` | See the serial check below |
-| Select a game, On, no record | Intro and title | R `decision_matrix` | - |
+| Select a game, On, usable autosave | Resume it | P, R `decision_matrix` | - (v2 not yet checked) |
+| Select a game, On, no record | Intro and title | R `decision_matrix` | v2 serial check: `no resume save`, intro played |
 | Select a game, On, save missing or unreadable | Intro and title; record kept | P `missing_or_unreadable...`, R | - |
 | Select a game, On, record names another game's save | Intro and title | P `save_named_for_another_target...`, P `legacy_record...` | - |
 | Select the other game while one game has a record | That game's own record only | P `records_are_per_game` | - (EOB2 data not on the card) |
@@ -284,7 +284,23 @@ EOB1 on the card:
 4. Play until an autosave, then unplug and replug: the selector appears;
    tapping EOB1 resumes the autosave.
 
-Off-device: 235 host tests passed in SBX and both debug board builds succeeded.
+Off-device (#71 v2, source `2af4148ffaede020cf4795630b59602a226b9146`): 247
+host tests passed in SBX and both debug board builds succeeded.
+
+**Waveshare serial check, #71 v2 (2026-11-29):** app SHA-256
+`28205b006e212e028875a9aeaf7ecf5936bbf0229755357160a86fca3c2124d2`, written
+app-only at `0x10000` after the installed partition table matched (host
+esptool 4.7.0 could detect the P4 v3.2 but not read its flash; 4.14.0 in a
+temporary venv did). After a reset, the splash appeared at 2617 ms uptime and
+the scan found 1 of 2 games. The first battery reading arrived at 10477 ms;
+a CRC-validated capture of the idle selector then showed the full gauge, not
+"?". Key `1` selected EOB1: the log showed `loading splash: ESP_OK`, then
+`resume: eob: no resume save (-); starting with the intro`. The previous
+firmware's title Exit had removed the old shared record. The `kyra.dat`
+checksum passed, and the intro and title followed. A gameplay autosave
+followed by a reset and reselection was not checked: a physical touch during
+the check showed someone was using the board, so device input stopped. That
+row stays covered by host fixtures only.
 
 **Waveshare serial check (2026-11-29):** Source
 `7236cef3929c7ab981727da502a1fa4d916ea3bb`, app SHA-256
