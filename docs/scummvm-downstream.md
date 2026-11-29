@@ -126,6 +126,13 @@ Each group is a separate `scummvm:` commit.
   frame's events, so a tap, which warps and clicks in one frame, was ignored
   or registered the button pointed at before. Touch mode off, keyboard
   controls and the button-style `confirmDialogue` are unchanged.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp` (#61, 2026-11-28): in
+  touch mode, `simpleMenu_process` (EOB1 character creation and title menu,
+  EOB2 main and utility menus) follows the pointer only on a fresh press.
+  Stock code hit-tests the pointer on every idle frame, and a touchscreen
+  leaves it where the last tap lifted, so the next menu highlighted the row
+  under the previous screen's tap. Touch mode off (mouse hover), keyboard
+  focus and navigation, and press selection are unchanged.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
   `third_party/scummvm/engines/kyra/engine/eob_touch.h` (#53): in touch mode
   (not SegaCD), the save/load slot dialog draws up/down page buttons in its
