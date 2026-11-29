@@ -63,6 +63,7 @@ private:
 	void townsUtilitiesMenu();
 
 	int _menuChoiceInit;
+	void skipTitleIntro() override { _menuChoiceInit = 0; } // non-original (#68)
 
 	// Main loop
 	void startupNew() override;

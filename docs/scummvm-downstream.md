@@ -95,6 +95,24 @@ Each group is a separate `scummvm:` commit.
 
 ## 2026-11-28
 
+- `third_party/scummvm/engines/engine.{h,cpp}` (#68): add an explicit autosave
+  interval setter that restarts the timer and accepts zero to disable it.
+  Existing engine behavior is unchanged until a caller uses this setter.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp` (#68):
+  add a native DOS EOB `Game auto save` On/Off Preferences row only when the
+  backend registers the application-wide `game_autosave` setting. The setter
+  persists it, immediately stops/restarts the autosave timer and asks the
+  backend to invalidate the previous resume target; manual saving/loading
+  remain unchanged. Optional volume and native keyboard/touch navigation
+  are preserved.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#68):
+  opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
+  player message window after a successful autosave. The save result and
+  manual-save paths remain unchanged; failed and deferred autosaves do not
+  print success. The backend enables it only with resume on boot.
 - `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`
   (#40): pass the IDF-selected optimization level and disabled-assertion
   `NDEBUG` flag to both external C and C++ compilation. Disable ScummVM
@@ -178,3 +196,28 @@ Speaker volume in EOB Camp → Preferences (#64); see "Waveshare P4 audio" in
   calls `OSystem::applyBackendSettings()`. "Bar Graphs" moves to the next row.
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: add the
   `_prefMenuDeviceVolume` layout flag.
+
+Autosave and resume on the Waveshare (#68); see "Autosave, resume on boot and
+quit to title" in `docs/build.md`. Every change is inactive unless the ESP
+backend sets its transient key.
+
+- `third_party/scummvm/engines/kyra/engine/eob.cpp`,
+  `third_party/scummvm/engines/kyra/engine/darkmoon.cpp`,
+  `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: `eob_skip_intro`
+  starts at the main menu instead of the intro after a quit-to-title restart.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`:
+  `eob_load_menu_autosave` lists a readable autosave (slot 999) as the first
+  Load-menu row; manual slot ids, the Save menu and paging are otherwise
+  unchanged.
+- `third_party/scummvm/engines/engine.cpp`: `autosave_retry_when_allowed`
+  keeps a due autosave pending while the engine disallows saving, instead of
+  postponing it by 5 minutes.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/engines/kyra/engine/{eob,darkmoon}.h`:
+  `eob_quit_to_title` makes Camp → Quit Game → Yes end the main loop and
+  return to the title menu in-process instead of quitting the engine (which
+  the ESP backend turns into a device restart). New Party and Transfer after
+  a return reset the party and level state; the engine sets the transient
+  `eob_returned_to_title` for the backend. SegaCD keeps quitting.

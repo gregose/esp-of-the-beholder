@@ -53,6 +53,9 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 
 	_playFinale = false;
 	_runFlag = true;
+	_configQuitToTitle = false;
+	_returnToTitleRequested = false;
+	_returnedToTitle = false;
 	_configMouse = _config2431 = true;
 	_mouseSpeed = _padSpeed = 1;
 	_inputMode = 0;
@@ -146,6 +149,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_configNPCPatch = false;
 	_configAutomap = false;
 	_configTouchControls = false;
+	_configLoadMenuAutosave = false;
 	_configTouchLongPressMs = 450;
 	_configTouchMoveTolerance = 8;
 	_configTouchRepeatDelayMs = 350;
@@ -258,6 +262,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_amigaCurSoundFile = -1;
 	_prefMenuPlatformOffset = 0;
 	_prefMenuDeviceVolume = false;
+	_prefMenuGameAutosave = false;
 	_lastVIntTick = _totalEnemiesKilled = _totalSteps = 0;
 	_levelMaps = 0;
 	_closeSpellbookAfterUse = false;
@@ -668,6 +673,7 @@ Common::Error EoBCoreEngine::go() {
 	loadItemDefs();
 	int action = 0;
 
+	for (;;) {
 	for (bool repeatLoop = true; repeatLoop; repeatLoop ^= true) {
 		action = 0;
 
@@ -689,6 +695,8 @@ Common::Error EoBCoreEngine::go() {
 				startupReset();
 		} else if (action == -2 || action == -4) {
 			// new game
+			if (_returnedToTitle)
+				resetGameStateForNewParty();
 			repeatLoop = startCharacterGeneration(action == -4);
 			if (repeatLoop && !shouldQuit())
 				startupNew();
@@ -696,6 +704,8 @@ Common::Error EoBCoreEngine::go() {
 				startupReset();
 		} else if (action == -3) {
 			// transfer party
+			if (_returnedToTitle)
+				resetGameStateForNewParty();
 			repeatLoop = startPartyTransfer();
 			if (repeatLoop && !shouldQuit())
 				startupNew();
@@ -713,7 +723,73 @@ Common::Error EoBCoreEngine::go() {
 		}
 	}
 
+	if (!_returnToTitleRequested || shouldQuit())
+		break;
+	returnToTitle();
+	}
+
 	return Common::kNoError;
+}
+
+// non-original (ESP of the Beholder #68): leave the abandoned game for the
+// title menu. A load from the menu restores the full game state, as an
+// in-game load does; a new party first resets it.
+void EoBCoreEngine::returnToTitle() {
+	_returnToTitleRequested = false;
+	_returnedToTitle = true;
+	_playFinale = false;
+	// A session resumed from a save at start-up has not played the intro yet.
+	skipTitleIntro();
+	snd_stopSound();
+	_screen->setCurPage(0);
+	_screen->setScreenDim(0);
+	_screen->setFont(_titleFont);
+	if (_configTouchControls)
+		_screen->setTransparentMouseCursor();
+	else
+		_screen->setMouseCursor(0, 0, _itemIconShapes[0]);
+	// Tells the backend that the session ended at the title.
+	ConfMan.setBool("eob_returned_to_title", true, Common::ConfigManager::kTransientDomain);
+}
+
+void EoBCoreEngine::resetGameStateForNewParty() {
+	releaseTempData();
+	_hasTempDataFlags = _hasTempDataMapFlags = 0;
+	_inf->reset();
+	loadItemDefs();
+
+	for (int i = 0; i < 6; i++) {
+		EoBCharacter &c = _characters[i];
+		bool sharedFace = false;
+		for (int ii = 0; _faceShapes && ii < 44; ii++)
+			sharedFace |= (c.faceShape == _faceShapes[ii]);
+		if (!sharedFace)
+			delete[] c.faceShape;
+		delete[] c.nameShape;
+	}
+	memset(_characters, 0, sizeof(EoBCharacter) * 6);
+	for (int i = 0; i < 6; i++)
+		_timer->disable(0x30 | i);
+
+	_currentLevel = _currentSub = 0;
+	_currentBlock = _currentDirection = 0;
+	_itemInHand = 0;
+	_partyEffectFlags = 0;
+	_currentControlMode = 0;
+	_updateFlags = 0;
+	_updateCharNum = 0;
+	_openBookSpellLevel = _openBookSpellSelectedItem = _openBookSpellListOffset = 0;
+	_openBookChar = _openBookCharBackup = _openBookType = _openBookTypeBackup = 0;
+	_activeSpellCharId = _activeSpellCharacterPos = _activeSpell = 0;
+	_characterSpellTarget = 0;
+	_returnAfterSpellCallback = false;
+	_partyResting = false;
+	_lastUsedItem = 0;
+	_exchangeCharacterId = -1;
+	_sceneShakeCountdown = 0;
+	_totalEnemiesKilled = _totalSteps = 0;
+	_levelMaps = 0;
+	setTotalPlayTime(0);
 }
 
 void EoBCoreEngine::registerDefaultSettings() {
@@ -733,9 +809,17 @@ void EoBCoreEngine::registerDefaultSettings() {
 	ConfMan.registerDefault("eob_touch_repeat_delay_ms", 350);
 	ConfMan.registerDefault("eob_touch_repeat_step_ms", 250);
 	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
+	// non-original: resume after restarts (ESP of the Beholder #68); set by the backend
+	ConfMan.registerDefault("eob_skip_intro", false);
+	ConfMan.registerDefault("eob_load_menu_autosave", false);
+	ConfMan.registerDefault("eob_autosave_message", false);
+	ConfMan.registerDefault("eob_quit_to_title", false);
+	ConfMan.registerDefault("eob_returned_to_title", false);
 }
 
 void EoBCoreEngine::readSettings() {
+	if (ConfMan.hasDefault("game_autosave"))
+		setAutosaveInterval(ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain) ? ConfMan.getInt("autosave_period") : 0);
 	_configHpBarGraphs = ConfMan.getBool("hpbargraphs");
 	_configMouseBtSwap = ConfMan.getBool("mousebtswap");
 	_configADDRuleEnhancements = ConfMan.getBool("addrules");
@@ -748,6 +832,8 @@ void EoBCoreEngine::readSettings() {
 	_configTouchRepeatDelayMs = MAX(ConfMan.getInt("eob_touch_repeat_delay_ms"), 1);
 	_configTouchRepeatStepMs = MAX(ConfMan.getInt("eob_touch_repeat_step_ms"), 1);
 	_configTouchRepeatTurnMs = MAX(ConfMan.getInt("eob_touch_repeat_turn_ms"), 1);
+	_configLoadMenuAutosave = ConfMan.getBool("eob_load_menu_autosave");
+	_configQuitToTitle = ConfMan.getBool("eob_quit_to_title");
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
 	_configMusic = (_flags.platform == Common::kPlatformPC98 || _flags.platform == Common::kPlatformSegaCD) ? (ConfMan.getBool("music_mute") ? 0 : 1) : (_configSounds ? 1 : 0);
 
@@ -755,6 +841,14 @@ void EoBCoreEngine::readSettings() {
 		_sound->enableMusic(_configNullSound ? false : _configMusic);
 		_sound->enableSFX(_configNullSound ? false : _configSounds);
 	}
+}
+
+// non-original (#68): application-wide autosave/resume preference offered by the backend.
+void EoBCoreEngine::setGameAutosaveEnabled(bool enabled) {
+	ConfMan.setBool("game_autosave", enabled, Common::ConfigManager::kApplicationDomain);
+	setAutosaveInterval(enabled ? ConfMan.getInt("autosave_period") : 0);
+	_system->applyBackendSettings();
+	ConfMan.flushToDisk();
 }
 
 void EoBCoreEngine::writeSettings() {

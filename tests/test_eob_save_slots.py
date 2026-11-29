@@ -52,6 +52,8 @@ struct EventManager {
 };
 struct String {
 	std::string s;
+	String() {}
+	String(const char *str) : s(str) {}
 	static String format(const char *fmt, ...) {
 		char buf[128];
 		va_list va;
@@ -154,6 +156,7 @@ public:
 	int16 slotIds[6] = {};
 	int16 *_saveSlotIdTemp = slotIds;
 	int _savegameOffset = 0;
+	int _loadAutosaveRows = 0;
 	const int _numSlotsVisible;
 
 	explicit GUI_EoB(EoBCoreEngine *vm) : _vm(vm), _numSlotsVisible(vm->_flags.platform == Common::kPlatformSegaCD ? 5 : 6) {}
@@ -178,7 +181,7 @@ public:
 
 static std::string lastLog;
 
-extern "C" int run_dialog(int touch, int segaCD, int delayMs, int stepMs, const int *script,
+extern "C" int run_dialog(int touch, int segaCD, int autosaveRows, int delayMs, int stepMs, const int *script,
                           int frames, int *offsets, int *finalOffset, int *fills) {
 	using namespace Kyra;
 	EoBCoreEngine vm;
@@ -193,6 +196,7 @@ extern "C" int run_dialog(int touch, int segaCD, int delayMs, int stepMs, const 
 	touchLog.clear();
 
 	GUI_EoB gui(&vm);
+	gui._loadAutosaveRows = autosaveRows;
 	vm.offsetPtr = &gui._savegameOffset;
 	int result = gui.selectSaveSlotDialog(72, 14, 2);
 	*finalOffset = gui._savegameOffset;
@@ -254,12 +258,12 @@ class SaveSlotDialogTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def run_dialog(self, frames, touch=True, sega=False, delay=350, step=250):
+    def run_dialog(self, frames, touch=True, sega=False, delay=350, step=250, autosave_rows=0):
         """Returns (selected row, final offset, offset at each frame, fillRect calls)."""
         flat = (ctypes.c_int * (4 * len(frames)))(*[v for f in frames for v in f])
         offsets = (ctypes.c_int * len(frames))(*([-1] * len(frames)))
         final, fills = ctypes.c_int(), ctypes.c_int()
-        result = self.lib.run_dialog(int(touch), int(sega), delay, step, flat, len(frames),
+        result = self.lib.run_dialog(int(touch), int(sega), autosave_rows, delay, step, flat, len(frames),
                                      offsets, ctypes.byref(final), ctypes.byref(fills))
         read = [o for o in offsets if o != -1]  # frames the dialog never read stay -1
         return result, final.value, read, fills.value
@@ -284,6 +288,12 @@ class SaveSlotDialogTests(unittest.TestCase):
         self.assertEqual(max(offsets), 984)
         frames = hold(DOWN_BTN, 400) + hold(UP_BTN, 400) + tap(row(0))
         self.assertEqual(self.run_dialog(frames, step=8)[:2], (0, 0))
+
+    def test_autosave_row_extends_paging_so_slot_989_stays_reachable(self):
+        frames = hold(DOWN_BTN, 400) + tap(row(5))
+        self.assertEqual(self.run_dialog(frames, step=8, autosave_rows=1)[:2], (5, 985))
+        keys = [key("PAGEDOWN")] * 200 + [key("DOWN")] * 8 + [key("RETURN")]
+        self.assertEqual(self.run_dialog(keys, touch=False, autosave_rows=1)[:2], (5, 985))
 
     def test_hold_repeats_after_delay_then_each_step(self):
         # 8 ms frames: press at 0, repeats at 352, 608 and 864 ms.

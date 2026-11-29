@@ -159,8 +159,9 @@ diagnostic was removed after the test; see the
 [#67 evidence comment](https://github.com/gregose/esp-of-the-beholder/issues/67#issuecomment-7249566664).
 Brownout settings remain at their defaults; do not disable protection
 or modify the hardware as a workaround. Greg chose autosave and
-resume-on-boot (#68) as a separately tracked mitigation, not a way to
-prevent the electrical reset.
+resume-on-boot (#68; see "Autosave, resume on boot and quit to title"
+below) as a separately tracked mitigation, not a way to prevent the
+electrical reset.
 
 **Icon-spacing device check (2026-11-28).** The spacing fix was
 app-only flashed in debug revision
@@ -771,6 +772,232 @@ Troubleshooting:
   `CONFIG_I2S_ISR_IRAM_SAFE=y`. The mixer task itself still runs from flash
   and stalls during writes, so a longer DMA queue is the next lever.
 
+### Autosave, resume on boot and quit to title (#68)
+
+With a battery fitted, the Waveshare restarts whenever USB is plugged in or
+unplugged (#67). The POWER button cuts power, so the firmware gets no
+clean-shutdown signal. Every boot is therefore treated as a possible power
+loss, and the goal is to make a restart cheap.
+
+Resume on boot. This is `CONFIG_BEHOLDER_RESUME_ON_BOOT`, set to `y` only in
+the Waveshare defaults; the Sunton is unchanged (#37).
+
+- Camp → Preferences → `Game auto save: On/Off` controls both autosave and
+  automatic loading on boot. It defaults to On and persists as
+  `game_autosave` in the application section of `/scummvm-data/scummvm.ini`.
+  Off immediately disables the autosave timer and its success messages,
+  ignores save targets at boot and opens EOB's title without the intro.
+  Existing autosaves and manual saves are not deleted, and manual Save/Load
+  remain available. Each toggle replaces the resume marker with `title`;
+  switching back On starts a fresh autosave period and resumes only after a
+  new save is committed, never by resurrecting the old marker.
+  The row uses the native Preferences buttons and On/Off labels; DOS EOB
+  targets have it only when the backend offers the setting, with or without
+  the Volume row. Sunton does not offer it.
+- ScummVM's own autosave writes Kyra/EOB slot 999. The default period is
+  `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` (Waveshare: 120 s; upstream: 300 s).
+  An explicit `autosave_period` in `scummvm.ini` overrides it.
+- EOB only allows saving in its main loop, not in Camp, menus, dialogues or
+  the title. Upstream ScummVM then postpones the autosave by 5 minutes. The
+  backend sets the transient key `autosave_retry_when_allowed` (vendored,
+  see `docs/scummvm-downstream.md`), so a due autosave instead runs on the
+  first event poll after saving is allowed again.
+- Every file written directly in the save directory goes to
+  `<name>.tmp` and is then renamed over the old file. An interrupted write
+  keeps the previous autosave and manual saves; a stale `.tmp` is harmless.
+- After every successful EOB autosave, including repeated writes to slot 999,
+  the player message window shows `Game autosaved`. The backend enables the
+  transient `eob_autosave_message` option only with resume on boot. The message
+  uses EOB's existing scrolling message renderer, not a serial log or popup;
+  manual saves, deferred attempts and failed writes do not show it. Focused
+  SBX tests exercise success, repeat, failure, deferral and option-off paths;
+  Greg observed the message on the Waveshare in the EOB1 play check below.
+- After each save is committed during gameplay, the backend records its
+  file name in `/scummvm-data/resume-save` (tmp + fsync + rename, skipped when
+  unchanged). Writes made before the engine first allows saving, such as
+  EOB's import of original saves, are ignored.
+- At boot, if the record names a save that the engine still lists under that
+  slot, the backend sets the transient `save_slot`. Kyra then skips the intro
+  and main menu and loads it.
+- The record is not used after a panic or watchdog reset (to avoid a crash
+  loop); it is kept, so the next normal power cycle resumes. A fatal error
+  removes it.
+- Flash wear: one save of 150 KB or less every 2 minutes on the 8 MiB
+  LittleFS partition is negligible with wear levelling.
+
+Autosave in the Load menu. The backend also sets the transient
+`eob_load_menu_autosave`. When slot 999 holds a readable save, EOB's title
+Load and Camp → Load list an "Autosave" row first (the slot counter shows
+`AUT/989`); manual saves keep their slot numbers and order below it. Before
+the first autosave there is no row, and the Save menu never shows it, so a
+manual slot is never consumed or overwritten.
+
+Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
+the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
+backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
+launcher. With the option on, the backend sets the transient
+`eob_quit_to_title` (vendored), and EOB Camp → Quit Game → Yes ends the main
+loop and returns to EOB's main menu in-process: no restart, launcher, intro
+or splash. The engine stops sound, restores the title font and cursor, skips
+the intro (also for a session that was resumed from a save at start-up) and
+sets the transient `eob_returned_to_title`; the backend's event poll then
+writes `title` to the resume record and disarms resume until gameplay allows
+saving again. Load from that menu restores the full game state, as an
+in-game load does; Start a New Party (or a party transfer) first releases
+level data, reloads item definitions and clears the characters and party
+state. Other ways the engine ends with a quit or a return-to-launcher request
+(`Engine::shouldQuit()`, which includes an engine's own `quitGame()` request
+as well as the event manager's flags) still make `engineDone()` write `title`
+and restart the device: the main menu's Quit, cancelling the load menu after
+the party dies, and the global menu's Return to Launcher. Boots with a `title` record set the transient
+`eob_skip_intro` (vendored), so EoB/Darkmoon open at the main menu without
+the intro; this also applies to a power cycle at the title. The autosave
+stays on flash and can be loaded from the "Autosave" row; loading it (or any
+save) and reaching gameplay makes the next committed save the resume target
+again. Engine start-up errors still show ScummVM's error dialog, so a bad
+game path cannot cause a restart loop. For those other quits a device restart
+is used rather than an in-process engine relaunch because ScummVM clears the transient domain
+(game path and options) between engine runs, and a restart gives a fresh
+heap through the proven boot path.
+
+Limits:
+
+- Loss is bounded by the period only while saving is allowed. Time in Camp,
+  menus or dialogues postpones the autosave until play resumes, so a restart
+  while inside Camp loses everything since the last autosave.
+- After loading an older manual save, resume still points at the newest
+  committed save until the next autosave.
+- LittleFS rename-over-existing is relied on to replace atomically.
+
+Device loop: build the P4 and flash app-only to keep saves. Serial checks
+(`tools.host_device`, an EN reset stands in for a power cut), then one human
+check:
+
+1. Play for more than 2 minutes outside menus; reset. The game resumes there.
+2. Camp → Quit Game → Yes reaches EOB's main menu in-process (serial uptime
+   continues, no boot banner, `resume: returned to the title in-process`);
+   reset and it still opens at the main menu.
+3. Load at the title shows "Autosave" first; loading it resumes play.
+4. Human: unplug or replug USB during play and confirm it resumes nearby;
+   note any audio or display hitch during an autosave.
+
+Status: built for both boards and host-tested (`tests/test_resume_state.py`,
+`tests/test_eob_save_slots.py`). Serial checks on the Waveshare (2026-11-29,
+app-only flash, RTS/EN reset as the power cut, EOB1 DOS/English):
+
+- Every gameplay reset logged `resume: reset reason 1; resuming eob.999
+  (slot 999)` at about 3.9 s and reopened the game at the autosaved position.
+- Period: a turn made 17 s after a resume was lost by a reset at 60 s; a turn
+  made 27 s after a resume survived a reset at 140 s.
+- Saving disallowed at the due time: with Camp open from 93 s to 169 s after
+  a resume, the turn made before Camp was saved on leaving Camp and survived
+  a reset 26 s later. After minutes in the title, character generation and
+  Camp, the first autosave ran within 5 s of leaving Camp.
+- Camp → Quit Game → Yes originally restarted the device to EOB's main menu,
+  about 18 s after the tap (screenshot polling, about 2 s resolution); Greg
+  saw a teal screen, bars and the ScummVM splash first, so the quit was made
+  in-process (below). A reset at the title logged `resume: last session quit to the
+  title; skipping the intro` and reopened the main menu.
+- Title Load and Camp → Load listed "Autosave" first, then the manual saves
+  in slot order; the Save menu had no Autosave row. Loading "Autosave" after
+  a quit restored the autosaved position.
+- Found during these checks: EOB's Camp Quit originally reached the launcher
+  because `engineDone()` checked only the event manager's flags; it now uses
+  `Engine::shouldQuit()`.
+
+Greg's play check (Waveshare, 2026-11-29): unplugging or replugging USB
+during play resumed near where he was, and Load at the title listed and
+restored "Autosave" first. Both passed.
+
+In-process Camp Quit, serial checks (2026-11-29, app-only flash, SCREENSHOT
+PARTY): nine Camp → Quit Game → Yes taps from gameplay (loaded from SCREENSHOT
+PARTY, from "Autosave", or resumed at boot) reached the main menu. Each logged
+`resume: returned to the title in-process` 0.4-0.5 s after the tap, with ESP
+log uptime continuing across the quit (for example 80.6 s before, 88.0 s at
+the tap, 101.4 s after) and no ROM or `boot:` banner, reset reason or start-up
+`resume:` line in the captures. Title Load → SCREENSHOT PARTY or "Autosave"
+then reached gameplay and turning worked, for several consecutive cycles;
+heap checkpoints stayed flat (internal free unchanged, PSRAM free within
+1 KB). An RTS reset at the returned title logged `resume: last session quit
+to the title; skipping the intro`; after loading and an autosave, a gameplay
+reset resumed `eob.999` again. Start a New Party after a return opened
+character generation with all four boxes empty. Found during these checks:
+a session resumed from a save at start-up had not played the intro, so its
+first return played it (one cycle's following taps then missed the menu);
+the return now skips it. The visible transition is
+EOB's own fade to black and back to the title. **Play check passed (Greg,
+2026-11-29):** direct Camp → Quit to the title, then loading "Autosave"
+from the title.
+
+Still unverified: the intro fix on a resumed-at-start-up session (fixed after
+the serial cycles above; Greg's play check did not record which kind of
+session he quit from), creating and playing a complete new party after a
+return, Return-to-title for EOB2/Darkmoon, the absent row before the first autosave (code path only;
+the device already had one), audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
+
+Troubleshooting: each boot logs one `resume:` line. It reports a missing
+record (intro), a quit to the title (intro skipped), a crash reset, a save
+that no longer matches its slot, or the save being resumed. Delete
+`/scummvm-data/resume-save` to stop resuming; Camp → Quit Game returns to the
+title without deleting the autosave and logs `resume: returned to the title
+in-process` (no boot lines follow). If a Camp Quit shows boot output instead,
+the image was built without `CONFIG_BEHOLDER_QUIT_TO_TITLE` or for a SegaCD
+target, which keeps the restart.
+
+Autosave preference follow-up: focused SBX checks exercise the production
+setting setter, boot selection, marker updates and autosave scheduler with
+stub config/engine interfaces, including persistence, Off with an existing
+manual-save resume target, re-enable and continued manual saves. Greg's
+Waveshare EOB1 play check passed on 2026-11-28 CST with app-only firmware
+`0d94110ea9b` (app SHA-256
+`2400cf941df68a187cbbf556f20e80d834e7b789e38e354b72196994dbd82e07`):
+with the setting Off, a restart opened the title and the setting remained
+Off after manual load; after switching On, `Game autosaved` appeared in the
+player message window and a restart resumed the autosaved position.
+
+To repeat the check, use SCREENSHOT PARTY, toggle Off, make a manual save in
+an unused slot (never slot 3), reset and confirm the title, load manually,
+toggle On, play for a full period and confirm the message and resumed
+position after another reset. If the row is missing, confirm the Waveshare
+resume-enabled firmware and a DOS EOB target; other engines/platforms do
+not expose this native EOB preference.
+
+### Screenshot save (neutral party)
+
+Gameplay, party and save-menu screenshots must come from this save. Greg's
+own saves hold personal character names; never capture, publish or commit
+screenshots of them. The save is a manual EOB save on the Waveshare's
+LittleFS, created and reload-checked on 2026-11-29:
+
+- Game target `eob` (Eye of the Beholder, DOS/English), manual slot 3, file
+  `/scummvm-data/saves/eob.003`, label `SCREENSHOT PARTY`.
+- Party: FIGHTER (human male fighter), CLERIC (human female cleric), MAGE (elf
+  male mage), THIEF (human male thief), at the level 1 start, facing north.
+- It is not the "Autosave" row (slot 999, `eob.999`). Play overwrites the
+  autosave every 2 minutes, and it can hold any party.
+
+Select it by its label, not by row position:
+
+1. From EOB's title: Load Game In Progress → `SCREENSHOT PARTY`.
+2. During play: Camp → Game Options → Load Game → `SCREENSHOT PARTY`.
+
+Then capture with the shared commands: `tools.host_device screenshot` on the
+host and `tools.decode_screenshot` in SBX (see the screenshot loop below).
+Navigate freely, but never save over slot 3 or rename it. Loading it makes the
+next autosave, and so the next boot's resume, this party; reload Greg's game
+or tell him before handing the device back. Load menus also show Greg's save
+labels, so crop or avoid them in published images.
+
+If the save is missing, for example after a full merged-image flash
+overwrote LittleFS or on the Sunton (which never had it), recreate it:
+
+1. Start a New Party with the four role names above.
+2. Camp → Game Options → Save Game → the first "Empty Slot", labelled
+   `SCREENSHOT PARTY`.
+3. Update the slot number here.
+
+Never copy names from Greg's saves, and never commit save files.
+
 ### Opt-in performance profile (#40)
 
 `bash tools/build.sh` (or `BUILD_PROFILE=debug`) remains the default:
@@ -1030,7 +1257,7 @@ Logs report free bytes, largest free block and summed per-heap minimum-free byte
 
 Off-device checks cover one-shot execution before ACK, malformed/unavailable requests, log capture and older-firmware rejection using the portable endpoint and mocked serial transport. Physical timing and gameplay impact remain unverified; Greg will check a short play session later. No device access, soak test or strict multi-phase scenario is required for this change.
 
-Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics:
+Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics. For gameplay or party scenes, first load the neutral [screenshot save](#screenshot-save-neutral-party):
 
 ```sh
 python -m tools.host_device screenshot --port "$PORT" \

@@ -302,6 +302,7 @@ protected:
 	void registerDefaultSettings() override;
 	void readSettings() override;
 	void writeSettings() override;
+	void setGameAutosaveEnabled(bool enabled);
 
 	const uint8 **_largeItemShapes;
 	const uint8 **_smallItemShapes;
@@ -349,6 +350,15 @@ protected:
 	void updateAnimations();
 
 	bool _runFlag;
+
+	// non-original: Camp -> Quit Game returns to the title menu instead of
+	// ending the engine (ESP of the Beholder #68)
+	void returnToTitle();
+	void resetGameStateForNewParty();
+	virtual void skipTitleIntro() {}
+	bool _configQuitToTitle;
+	bool _returnToTitleRequested;
+	bool _returnedToTitle;
 
 	// Character generation / party transfer
 	bool startCharacterGeneration(bool defaultParty);
@@ -873,6 +883,8 @@ protected:
 	int _configTouchRepeatDelayMs;
 	int _configTouchRepeatStepMs;
 	int _configTouchRepeatTurnMs;
+	// non-original: list the autosave first in the load menu (ESP of the Beholder #68)
+	bool _configLoadMenuAutosave;
 	bool touch_handleCharBoxPress(int charIndex);
 	bool touch_completeCharacterSwap();
 	void touch_updateArrowHold(int inputResult);
@@ -978,6 +990,7 @@ protected:
 	bool _enableHiResDithering;
 
 	Common::Error loadGameState(int slot) override;
+	Common::Error saveGameState(int slot, const Common::String &desc, bool isAutosave = false) override;
 	Common::Error saveGameStateIntern(int slot, const char *saveName, const Graphics::Surface *thumbnail) override;
 	virtual void makeNameShapes(int charId = -1) {}
 	virtual void makeFaceShapes(int charId = -1);
@@ -1262,6 +1275,7 @@ protected:
 
 	int _prefMenuPlatformOffset;
 	bool _prefMenuDeviceVolume;
+	bool _prefMenuGameAutosave;
 	bool _configMouse;
 	bool _config2431;
 	int _mouseSpeed;
