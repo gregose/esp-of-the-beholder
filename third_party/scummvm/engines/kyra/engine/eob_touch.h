@@ -170,6 +170,95 @@ inline int saveSlotPageAt(const SaveSlotLayout &l, int x, int y) {
 	return 0;
 }
 
+// Downstream (ESP of the Beholder #70): in touch mode a tap on the compass
+// plate opens the automap. The area covers the bottom-left panel right of
+// the arrow areas (x 72-175, y 121-175 inclusive), which holds the compass art
+// of both games and no other main-view button. A 4-pixel strip after the
+// arrows (x 68-71) stays dead so a slightly wide strafe-right tap cannot open
+// the map. The spellbook draws over this panel, so callers must not use the
+// area while it is open.
+inline void compassArea(Area &area) {
+	area.x = 72;
+	area.y = 121;
+	area.w = 103;
+	area.h = 54;
+}
+
+// Live button flags for the compass area: left button release only. The
+// button list fires a release only when the press used the same flags, so a
+// press that starts on an arrow and ends on the compass does nothing.
+enum {
+	kCompassButtonFlags = 0x400
+};
+
+// The map screen's touch controls. Unlike the helpers above, these use
+// overlay pixels and half-open rectangles (x < area.x + area.w).
+enum AutomapButton {
+	kAutomapButtonNone = -1,
+	kAutomapFloorUp = 0,
+	kAutomapFloorDown,
+	kAutomapBack,
+	kNumAutomapButtons
+};
+
+// Width of the stone button column left of the map. On wide overlays the map
+// grid is limited by the height, so the column does not shrink the cells.
+inline int automapColumnWidth(int overlayWidth) {
+	int w = overlayWidth / 9;
+	return w < 64 ? 64 : (w > 200 ? 200 : w);
+}
+
+// Square buttons inside the column: floor up and floor down at the top,
+// Back at the bottom, away from the floor buttons.
+inline void automapButtons(int colX, int colY, int colW, int colH, Area out[kNumAutomapButtons]) {
+	int pad = colW / 12;
+	if (pad < 4)
+		pad = 4;
+	int size = colW - 2 * pad;
+	int maxSize = (colH - 4 * pad) / 3;
+	if (size > maxSize)
+		size = maxSize;
+	if (size < 1)
+		size = 1;
+	int x = colX + (colW - size) / 2;
+	out[kAutomapFloorUp].x = out[kAutomapFloorDown].x = out[kAutomapBack].x = x;
+	out[kAutomapFloorUp].y = colY + pad;
+	out[kAutomapFloorDown].y = out[kAutomapFloorUp].y + size + pad;
+	out[kAutomapBack].y = colY + colH - pad - size;
+	for (int i = 0; i < kNumAutomapButtons; ++i)
+		out[i].w = out[i].h = size;
+}
+
+inline int automapButtonAt(const Area buttons[kNumAutomapButtons], int x, int y) {
+	for (int i = 0; i < kNumAutomapButtons; ++i) {
+		const Area &a = buttons[i];
+		if (x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h)
+			return i;
+	}
+	return kAutomapButtonNone;
+}
+
+// The level the map would show after one floor step, matching the automap's
+// keyboard browsing: the nearest level in that direction whose bit (level - 1)
+// is set in visitedFlags, or level itself when there is none. dir < 0 steps
+// up the dungeon (towards level 1), dir > 0 down.
+inline int automapStepLevel(int level, int dir, unsigned int visitedFlags, int numLevels) {
+	for (int i = level + (dir < 0 ? -1 : 1); i > 0 && i <= numLevels; i += dir < 0 ? -1 : 1) {
+		if (visitedFlags & (1u << (i - 1)))
+			return i;
+	}
+	return level;
+}
+
+// Maps a completed button tap to the automap loop's action. pressed is the
+// button under the press, released the one under the release; a release off
+// the pressed button or on a disabled one cancels.
+inline int automapTapAction(int pressed, int released, unsigned int enabledMask) {
+	if (pressed == kAutomapButtonNone || pressed != released || !(enabledMask & (1u << pressed)))
+		return kAutomapButtonNone;
+	return pressed;
+}
+
 // Millisecond clock comparison that survives the 32-bit counter wrapping.
 inline bool timeReached(unsigned int now, unsigned int due) {
 	return (int)(now - due) >= 0;

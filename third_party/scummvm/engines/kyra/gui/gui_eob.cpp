@@ -917,6 +917,18 @@ void EoBCoreEngine::gui_initButton(int index, int, int, int) {
 		b->width = area.w;
 		b->height = area.h;
 	}
+
+	// Downstream (ESP of the Beholder #70): in touch mode the automap button
+	// (Tab, stock size 0x0) also opens on a tap on the compass plate. The
+	// spellbook covers the plate, so the area is off while it is open.
+	if (_configTouchControls && index == 99 && _flags.platform != Common::kPlatformSegaCD && !_updateFlags) {
+		EoBTouch::compassArea(area);
+		b->x = area.x;
+		b->y = area.y;
+		b->width = area.w;
+		b->height = area.h;
+		b->flags = EoBTouch::kCompassButtonFlags;
+	}
 }
 
 int EoBCoreEngine::clickedCharPortraitDefault(Button *button) {
