@@ -2683,7 +2683,15 @@ int GUI_EoB::simpleMenu_process(int sd, const char *const *strings, void *b, int
 	int inFlag = _vm->checkInput(0, false, 0) & 0x8FF;
 	_vm->removeInputTop();
 
-	int mouseItem = simpleMenu_getMouseItem(sd);
+	// non-original (ESP of the Beholder #61): touch has no hover. A lifted
+	// finger leaves the pointer where the last tap was, often over a row of
+	// the next menu, so in touch mode only a fresh press follows the pointer.
+	int mouseItem = -1;
+	if (!_vm->_configTouchControls || inFlag == 199 || inFlag == 201) {
+		mouseItem = simpleMenu_getMouseItem(sd);
+		if (_vm->_configTouchControls)
+			debugC(kDebugLevelTouch, "eob-touch: menu tap item=%d", mouseItem);
+	}
 
 	if (mouseItem >= 0)
 		newItem = mouseItem;
