@@ -39,6 +39,7 @@ idf_component_register(
         "memory_diagnostics.c"
         "text_input.c"
         "touch_gesture.c"
+        "idle_yield.c"
         "panel_map.c"
         "scanout_fill.c"
         "display_present.c"
