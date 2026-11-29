@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "battery_indicator.h"
 
-enum { ICON_W = 48, ICON_H = 28, CELL = 3 };
+enum { ICON_W = 48, ICON_H = 28 };
 /* RGB565: dim pewter (#707878), muted sage (#788878). No palette dependency. */
 enum { OUTLINE = 0x73cf, FILL = 0x7c4f };
 
@@ -21,15 +21,18 @@ static bool intersects(panel_rect_t a, panel_rect_t b)
            a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-static void cell(uint16_t *pixels, int stride, panel_rect_t r, int x, int y,
-                 uint16_t color)
+static void fill(uint16_t *pixels, int stride, panel_rect_t r, int x, int y,
+                 int w, int h, uint16_t color)
 {
-    for (int yy = 0; yy < CELL; ++yy) {
-        for (int xx = 0; xx < CELL; ++xx) {
-            pixels[(r.y + y * CELL + yy) * stride + r.x + x * CELL + xx] = color;
+    for (int yy = 0; yy < h; ++yy) {
+        for (int xx = 0; xx < w; ++xx) {
+            pixels[(r.y + y + yy) * stride + r.x + x + xx] = color;
         }
     }
 }
+
+/* 2-pixel-stroke question mark, 6x9 at (18,6); bit 0 is the leftmost pixel. */
+static const uint8_t QUESTION[9] = {0x1e, 0x33, 0x30, 0x18, 0x0c, 0x0c, 0x00, 0x0c, 0x0c};
 
 panel_rect_t battery_indicator_compose(battery_indicator_buffer_t *record,
                                        uint16_t *pixels, int width, int height,
@@ -50,35 +53,25 @@ panel_rect_t battery_indicator_compose(battery_indicator_buffer_t *record,
     for (int y = 0; y < r.h; ++y) {
         for (int x = 0; x < r.w; ++x) pixels[(r.y + y) * width + r.x + x] = 0;
     }
-    for (int x = 0; x < 14; ++x) {
-        cell(pixels, width, r, x, 0, OUTLINE);
-        cell(pixels, width, r, x, 6, OUTLINE);
-    }
-    for (int y = 1; y < 6; ++y) {
-        cell(pixels, width, r, 0, y, OUTLINE);
-        cell(pixels, width, r, 13, y, OUTLINE);
-    }
-    for (int y = 2; y < 5; ++y) cell(pixels, width, r, 14, y, OUTLINE);
+    /* 3-pixel outline: body 42x21 plus a 3x9 terminal. Interior x3..38, y3..17.
+     * Every interior mark keeps at least two clear pixels from the outline. */
+    fill(pixels, width, r, 0, 0, 42, 3, OUTLINE);
+    fill(pixels, width, r, 0, 18, 42, 3, OUTLINE);
+    fill(pixels, width, r, 0, 3, 3, 15, OUTLINE);
+    fill(pixels, width, r, 39, 3, 3, 15, OUTLINE);
+    fill(pixels, width, r, 42, 6, 3, 9, OUTLINE);
     if (level >= BATTERY_ONE_BAR && level <= BATTERY_FOUR_BARS) {
         const int bars = level - BATTERY_ONE_BAR + 1;
-        for (int b = 0; b < bars; ++b) {
-            for (int y = 2; y < 5; ++y) {
-                cell(pixels, width, r, 2 + b * 3, y, FILL);
-                cell(pixels, width, r, 3 + b * 3, y, FILL);
-            }
-        }
+        for (int b = 0; b < bars; ++b) fill(pixels, width, r, 6 + b * 8, 6, 6, 9, FILL);
     } else if (level == BATTERY_LOW) {
-        cell(pixels, width, r, 2, 4, FILL);
-        cell(pixels, width, r, 3, 4, FILL);
+        fill(pixels, width, r, 6, 12, 6, 3, FILL);
     } else if (level == BATTERY_CRITICAL) {
-        cell(pixels, width, r, 6, 1, OUTLINE);
-        cell(pixels, width, r, 6, 2, OUTLINE);
-        cell(pixels, width, r, 6, 4, OUTLINE);
+        fill(pixels, width, r, 20, 6, 2, 6, OUTLINE);
+        fill(pixels, width, r, 20, 13, 2, 2, OUTLINE);
     } else {
-        static const unsigned question[] = {0x7, 0x4, 0x2, 0x0, 0x2};
-        for (int y = 0; y < 5; ++y) {
-            for (int x = 0; x < 3; ++x) {
-                if (question[y] & (1u << x)) cell(pixels, width, r, 5 + x, 1 + y, OUTLINE);
+        for (int y = 0; y < 9; ++y) {
+            for (int x = 0; x < 6; ++x) {
+                if (QUESTION[y] & (1u << x)) fill(pixels, width, r, 18 + x, 6 + y, 1, 1, OUTLINE);
             }
         }
     }

@@ -121,7 +121,30 @@ static void buffers(void) {
     free(dp); free(fb[0]); free(fb[1]); free(reference); free(portrait); free(src_pixels);
 }
 
-int main(void) { levels(); buffers(); return 0; }
+/* Every interior mark keeps clear background inside the 3-pixel outline. */
+static void clearance(void) {
+    enum { W = 128, H = 64 };
+    static uint16_t px[W * H];
+    const panel_rect_t source = {0, 0, 40, H};
+    const panel_rect_t r = battery_indicator_placement(W, H, source);
+    assert(r.w == 48);
+    for (int level = BATTERY_UNKNOWN; level <= BATTERY_FOUR_BARS; ++level) {
+        memset(px, 0, sizeof(px));
+        battery_indicator_buffer_t record = {0};
+        battery_indicator_compose(&record, px, W, H, source, (battery_level_t)level, NULL, 0);
+        unsigned marks = 0;
+        for (int y = 3; y < 18; ++y) {
+            for (int x = 3; x < 39; ++x) {
+                const uint16_t c = px[(r.y + y) * W + r.x + x];
+                if (y < 5 || y > 15 || x < 5 || x > 36) assert(c == 0);
+                marks += c != 0;
+            }
+        }
+        assert(marks > 0);
+    }
+}
+
+int main(void) { levels(); buffers(); clearance(); return 0; }
 """
 
 
