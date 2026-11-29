@@ -71,7 +71,7 @@ same rule but is not firmware.
 | Battery powering the board, USB disconnected | Estimated bars / sliver / `!` from voltage | Same if STAT is high; unpowered STAT behavior requires validation |
 | USB attached, battery charging | Same voltage icons; charging raises voltage optimistically | Stable STAT low could show a muted bolt replacing bars |
 | USB attached, charging ended | Same voltage icons, not “full” | STAT high remains the same ambiguous estimated icon |
-| USB attached, no battery | Could show high bars, low level, or `?`; presence cannot be inferred | Behavior undocumented; no “no battery” claim |
+| USB attached, no battery | Could show high bars, low level, or `?`; presence cannot be inferred. Greg observed four bars (displayed result only; voltage not logged) | Behavior undocumented; no “no battery” claim |
 | Charger fault/stopped | Same voltage icons or `?`; **not a fault detector** | STAT behavior undocumented; cannot diagnose fault |
 | Failed/unstable voltage read | `?` | `?`; no charging claim from an invalid/unvalidated input |
 
@@ -118,7 +118,13 @@ hardware execution is not established by shared rendering or host tests.
 level transitions and invalid/recovered windows. Persistent `?` means
 check ADC initialization/calibration errors and the schematic divider,
 not replace it with a fake level. High bars on USB/no battery are an
-explicit sensing limitation. No icon on a full-panel overlay or a
+explicit sensing limitation: Greg observed four bars on USB-only power
+with the battery disconnected. Only the displayed icon was observed, not a
+measured BAT voltage or STAT level. The likely cause is that the
+charger output holds the BAT node near its regulation voltage, but that
+is inferred. ETA6098 V1.1 lists no-battery detection on p.1, but p.3
+defines STAT only for charging (low) and termination (high-Z), so the
+STAT mod is not known to fix this case. No icon on a full-panel overlay or a
 source with insufficient right margin is intentional. Do not add
 STAT wiring or USB-sense circuitry while investigating this stock path.
 
