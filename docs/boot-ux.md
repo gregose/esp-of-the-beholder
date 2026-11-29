@@ -300,6 +300,22 @@ EOB1 on the card:
    Tap EOB1: that manual save loads, not an older autosave.
 5. Camp → Game → Exit → Yes: the EOB title, without reloading a save.
 
+Off-device (#71 v3, source `3281bcb5ca05bbbf403886cd1968f663e1755531`): 250
+host tests passed in SBX and both debug board builds succeeded.
+
+**Waveshare serial check, #71 v3 (2026-11-29):** app SHA-256
+`6398ab7157a6a3febda682aeb65ccb742651f08e5bceb9e96ccc3a7d5f790a15`, written
+app-only at `0x10000` after the installed partition table matched (read at
+115200; 460800 was corrupt). The boot log reported source `3281bcb5ca05`,
+the splash at 624 ms after display start and 1 of 2 games found in 4 ms; the
+first battery reading arrived at 10477 ms. A CRC-validated capture of the
+idle selector shows EOB2 greyed with the "Not found on SD card" banner, the
+single tip and the real gauge. An injected 900 ms hold on EOB1 did not launch:
+a physical touch on empty space at the top right arrived 120 ms after the
+injected press and cancelled it, as designed, and further physical touches
+followed. Device input stopped there because someone was using the board, so
+tap and hold launches on v3 firmware are covered by host fixtures only.
+
 Off-device (#71 v2, source `2af4148ffaede020cf4795630b59602a226b9146`): 247
 host tests passed in SBX and both debug board builds succeeded.
 
