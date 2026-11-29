@@ -15,9 +15,9 @@ extern "C" {
 #define AUDIO_PCM_UNITY_Q15 32768u
 
 // Speaker volume levels offered to the player (1..AUDIO_VOLUME_LEVELS). The
-// default keeps the first accepted -12 dB output. Level 7 is 0 dB; levels 8
-// and 9 are +3 and +6 dB boosts that may clip loud passages.
-#define AUDIO_VOLUME_LEVELS 9
+// default keeps the first accepted -12 dB output. Level 7 is 0 dB; levels 8,
+// 9 and 10 are +3, +6 and +9 dB boosts that may clip loud passages.
+#define AUDIO_VOLUME_LEVELS 10
 #define AUDIO_VOLUME_DEFAULT_LEVEL 3
 
 // Codec output gain in dB for a level; out-of-range levels are clamped.

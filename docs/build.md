@@ -402,11 +402,11 @@ Change them in the board's `sdkconfig.defaults`, never in `build/sdkconfig`:
 | `BEHOLDER_AUDIO_TASK_CORE` / `_PRIORITY` | 0 / 6 | ScummVM runs on core 1 at priority 4; touch uses priority 5 |
 
 Speaker volume (#64) is a player setting, not a Kconfig option. EOB's
-**Camp → Preferences** menu gets a "Volume: N of 9" row directly under "Sounds
-are ON/OFF". Each tap steps to the next level and wraps from 9 back to 1.
+**Camp → Preferences** menu gets a "Volume: N of 10" row directly under "Sounds
+are ON/OFF". Each tap steps to the next level and wraps from 10 back to 1.
 "Sounds are ON/OFF" and "Bar Graphs" behave as before.
 
-- **Settings.** The backend registers `device_volume_levels`=9 and
+- **Settings.** The backend registers `device_volume_levels`=10 and
   `device_volume`=3. The engine shows the row only when those defaults exist,
   so it doesn't appear on Sunton, on other platforms or in stock ScummVM. It
   is also limited to DOS and to non-Chinese menus.
@@ -415,10 +415,11 @@ are ON/OFF". Each tap steps to the next level and wraps from 9 back to 1.
   `OSystem::applyBackendSettings()`. The backend maps the level with
   `audio_volume_db()` in `main/audio_pcm.c` and passes it to the sink's
   `set_volume_db`, which on the P4 is the ES8311 DAC gain over I2C.
-- **Levels.** 1–9 are −24, −18, −12, −9, −6, −3, 0, +3 and +6 dB. Level 3
-  keeps the −12 dB that passed the listening test. Levels 8 and 9 were
-  added after Greg found level 7 quieter than expected. Saved levels 1–7
-  keep their meaning. Out-of-range values clamp to 1 or 9.
+- **Levels.** 1–10 are −24, −18, −12, −9, −6, −3, 0, +3, +6 and +9 dB.
+  Level 3 keeps the −12 dB that passed the listening test. Levels 8 and 9
+  were added after Greg found level 7 quieter than expected, and level 10
+  after he heard 7, 8 and 9 each get louder. Saved levels 1–9 keep their
+  meaning. Out-of-range values clamp to 1 or 10.
 - **Codec mapping.** esp_codec_dev 1.6.2 subtracts the board's declared
   amplifier/codec gain offset (20·log10(3.3 V / 5 V) ≈ −3.6 dB), then writes
   ES8311 DAC volume register 0x32 (0x00 = −95.5 dB, 0xBF = 0 dB, 0xFF =
@@ -437,15 +438,17 @@ are ON/OFF". Each tap steps to the next level and wraps from 9 back to 1.
   | 7 | 0 dB | 0xC6 | +3.5 dB | 21,899 |
   | 8 | +3 dB | 0xCC | +6.5 dB | 15,503 |
   | 9 | +6 dB | 0xD2 | +9.5 dB | 10,975 |
+  | 10 | +9 dB | 0xD8 | +12.5 dB | 7,770 |
 
-  Levels 4–9 were read back; levels 1 and 2 are computed. No register or
-  clamp caps levels 8 and 9, since 0xD2 is well below 0xFF. Level 6 and
+  Levels 4–9 were read back; levels 1, 2 and 10 are computed with the
+  driver formula, which reproduces every read-back value. No register or
+  clamp caps levels 8 to 10, since 0xD8 is well below 0xFF. Level 6 and
   above add digital gain in the DAC, so a loud enough mixer peak can clip
   there.
 - **Persistence.** Leaving the camp menu flushes the level with the other
   settings (`writeSettings()`), and boot applies it before the game starts.
 - **Logging.** Each change logs
-  `scummvm: device volume level N/9 (X dB)`.
+  `scummvm: device volume level N/10 (X dB)`.
 
 Device evidence for the first, seven-level build (2026-11-28, source
 `05ae6f910b5`): the partition table
@@ -488,8 +491,14 @@ same mixer peak would clear 7 and 8 by more than it clears 9.
 Greg's listening check (2026-11-28): each step from level 7 to 8 to 9 is
 audibly louder.
 
-**Unverified:** whether the amplifier or speaker distorts at 9 during loud
-combat, and whether loud combat over music exceeds the measured peaks.
+Level 10 (+9 dB, 0xD8) was added afterwards and has not yet run on the
+device. Its computed headroom of about 7,770 sits above the level-9 intro
+peak of 4,957, but that is about 3.9 dB of margin on a quiet passage, not
+evidence that loud combat will stay clean.
+
+**Unverified:** level 10 on the device and its loudness; whether the
+amplifier or speaker distorts at 9 or 10 during loud combat; and whether
+loud combat over music exceeds the measured peaks or reaches `over` at 10.
 Serial stats cannot judge analogue distortion.
 
 Every 10 s the log prints
@@ -543,7 +552,7 @@ Troubleshooting:
   shares it). A touch failure at boot also points to the bus.
 - Stats look normal but there is no sound: check the speaker on the `SPK`
   header and the amplifier line. Set `BEHOLDER_AUDIO_TEST_TONE_MS` to rule
-  out game state, and raise the Camp → Preferences volume towards 9 of 9.
+  out game state, and raise the Camp → Preferences volume towards 10 of 10.
 - Distortion at high levels: check `over` in the stats. If it is non-zero, the
   DAC clipped digitally, so lower the level. If `over=0` and it still
   distorts, the amplifier or speaker is the limit.

@@ -112,7 +112,7 @@ void audio_pcm_tone(int16_t *stereo, size_t frames, uint32_t rate, uint32_t freq
 
 int audio_volume_db(int level)
 {
-    static const int8_t db[AUDIO_VOLUME_LEVELS] = {-24, -18, -12, -9, -6, -3, 0, 3, 6};
+    static const int8_t db[AUDIO_VOLUME_LEVELS] = {-24, -18, -12, -9, -6, -3, 0, 3, 6, 9};
     if (level < 1) level = 1;
     if (level > AUDIO_VOLUME_LEVELS) level = AUDIO_VOLUME_LEVELS;
     return db[level - 1];

@@ -161,16 +161,16 @@ class AudioPcmTests(unittest.TestCase):
         self.lib.audio_pcm_pacer_queued(ctypes.byref(pacer), 6000)
         self.assertEqual(pacer.drained_at_us, 7000)
 
-    def test_volume_levels_keep_1_to_7_and_add_two_boosts(self):
-        levels = [self.lib.audio_volume_db(level) for level in range(-1, 12)]
+    def test_volume_levels_keep_1_to_7_and_add_three_boosts(self):
+        levels = [self.lib.audio_volume_db(level) for level in range(-1, 13)]
         # Out-of-range levels clamp; level 3 keeps the accepted -12 dB output.
-        self.assertEqual(levels, [-24, -24, -24, -18, -12, -9, -6, -3, 0, 3, 6, 6, 6])
+        self.assertEqual(levels, [-24, -24, -24, -18, -12, -9, -6, -3, 0, 3, 6, 9, 9, 9])
 
     def test_headroom_counts_samples_a_downstream_boost_would_clip(self):
         limit = self.lib.audio_pcm_headroom_limit
         self.assertEqual([limit(g) for g in (-24, 0)], [32768, 32768])
-        # ES8311 register steps at levels 7, 8 and 9: +3.5, +6.5 and +9.5 dB.
-        for half_db in (7, 13, 19):
+        # ES8311 register steps at levels 7 to 10: +3.5, +6.5, +9.5 and +12.5 dB.
+        for half_db in (7, 13, 19, 25):
             with self.subTest(half_db=half_db):
                 value = limit(half_db)
                 self.assertLessEqual(value * 10 ** (half_db / 40), 32767)
