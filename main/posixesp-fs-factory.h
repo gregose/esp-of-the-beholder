@@ -10,6 +10,14 @@
 #define POSIXESP_FILESYSTEM_FACTORY_H
 
 #include "backends/fs/fs-factory.h"
+#include "common/str.h"
+
+typedef void (*posixesp_save_committed_fn)(const Common::String &path);
+
+// Files written directly in `directory` are always written atomically
+// (<file>.tmp, then rename) and reported to `committed` once the rename
+// succeeds. An empty directory turns watching off.
+void posixesp_watch_saves(const Common::String &directory, posixesp_save_committed_fn committed);
 
 class POSIXESPFilesystemFactory : public FilesystemFactory {
 public:

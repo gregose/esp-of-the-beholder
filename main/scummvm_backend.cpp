@@ -9,6 +9,8 @@
 #define FORBIDDEN_SYMBOL_ALLOW_ALL
 #define FORBIDDEN_SYMBOL_EXCEPTION_FILE
 
+#include <errno.h>
+#include <string.h>
 #include <time.h>
 #include <sys/time.h>
 
@@ -22,6 +24,7 @@
 #include "common/fs.h"
 #include "common/system.h"
 #include "common/text_entry.h"
+#include "engines/engine.h"
 #include "esp-graphics.h"
 #include "esp-mutex.h"
 #include "esp_heap_caps.h"
@@ -36,6 +39,7 @@
 #include "esp-mixer.h"
 #include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
+#include "resume_state.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
 #include "touch_gesture.h"
@@ -47,6 +51,54 @@ static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
 // applyBackendSettings().
 static const char *const DEVICE_VOLUME_KEY = "device_volume";
 static const char *const DEVICE_VOLUME_LEVELS_KEY = "device_volume_levels";
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+// Names the save file last committed during gameplay; the next boot loads it
+// (#68). Removed on a normal quit or a fatal error so those boot to the title.
+static const char *const RESUME_MARKER_PATH = "/scummvm-data/resume-save";
+// Saves written before the engine first allows saving (e.g. EOB's import of
+// the original "Quick Start Party") are not gameplay and are not recorded.
+static bool resumeArmed = false;
+
+static void resumeSaveCommitted(const Common::String &path) {
+	const char *slash = strrchr(path.c_str(), '/');
+	const char *name = slash ? slash + 1 : path.c_str();
+	if (!resumeArmed) {
+		ESP_LOGI("resume", "save %s written before gameplay; not recorded", name);
+		return;
+	}
+	switch (resume_marker_write(RESUME_MARKER_PATH, name)) {
+	case RESUME_WRITE_WRITTEN:
+		ESP_LOGI("resume", "resume save set to %s", name);
+		break;
+	case RESUME_WRITE_UNCHANGED:
+		ESP_LOGI("resume", "save %s committed; resume save unchanged", name);
+		break;
+	default:
+		ESP_LOGW("resume", "cannot record resume save %s errno=%d", name, errno);
+		break;
+	}
+}
+
+static void resumeClear(const char *why) {
+	if (resume_marker_clear(RESUME_MARKER_PATH))
+		ESP_LOGI("resume", "%s; next boot starts at the title", why);
+	else
+		ESP_LOGW("resume", "%s; cannot clear resume save errno=%d", why, errno);
+}
+
+static bool resetIsCrash(esp_reset_reason_t reason) {
+	switch (reason) {
+	case ESP_RST_PANIC:
+	case ESP_RST_INT_WDT:
+	case ESP_RST_TASK_WDT:
+	case ESP_RST_WDT:
+	case ESP_RST_CPU_LOCKUP:
+		return true;
+	default:
+		return false;
+	}
+}
+#endif
 static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
 extern "C" OSystem *OSystem_esp32_create(void);
 
@@ -95,6 +147,10 @@ public:
 		_mixerManager->init();
 
 		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		// Overrides ScummVM's 300 s default; an ini value still wins.
+		ConfMan.registerDefault("autosave_period", CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S);
+#endif
 		Common::setTextEntryCallback(textEntryChanged, nullptr);
 		BaseBackend::initBackend();
 		ESP_LOGI(TAG, "backend ready; free internal=%u psram=%u",
@@ -117,10 +173,37 @@ public:
 
 	void engineInit() override {
 		memory_checkpoint("engine-start");
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		resumeArmed = false;
+		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), resumeSaveCommitted);
+		ESP_LOGI("resume", "autosave every %d s", ConfMan.getInt("autosave_period"));
+		selectResumeSlot();
+#endif
+	}
+
+	void engineDone() override {
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		posixesp_watch_saves(Common::String(), nullptr);
+		resumeArmed = false;
+		resumeClear("game ended");
+#endif
+	}
+
+	void fatalError() override {
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		resumeClear("fatal error");
+#endif
+		ModularMixerBackend::fatalError();
 	}
 
 	bool pollEvent(Common::Event &event) override {
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		if (!resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently()) {
+			resumeArmed = true;
+			ESP_LOGI("resume", "gameplay reached; recording saves for resume");
+		}
+#endif
 		event.type = Common::EVENT_INVALID;
 		if (nextTextEvent(event)) return true;
 
@@ -234,6 +317,28 @@ protected:
 	}
 
 private:
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+	// Runs between engine construction and Engine::run(), where Kyra reads
+	// save_slot, so the target and its save naming are known.
+	void selectResumeSlot() {
+		const esp_reset_reason_t reason = esp_reset_reason();
+		char name[RESUME_NAME_MAX];
+		int slot;
+		if (!resume_marker_read(RESUME_MARKER_PATH, name, sizeof(name))) {
+			ESP_LOGI("resume", "no resume save; starting at the title");
+		} else if (resetIsCrash(reason)) {
+			ESP_LOGW("resume", "reset reason %d is a crash; not resuming %s this boot", (int)reason, name);
+		} else if (!g_engine || !resume_slot_from_name(name, &slot) ||
+		           g_engine->getSaveStateName(slot) != name) {
+			ESP_LOGW("resume", "resume save %s does not belong to target %s; starting at the title",
+			         name, ConfMan.getActiveDomainName().c_str());
+		} else {
+			ConfMan.setInt("save_slot", slot, Common::ConfigManager::kTransientDomain);
+			ESP_LOGI("resume", "reset reason %d; resuming %s (slot %d)", (int)reason, name, slot);
+		}
+	}
+#endif
+
 	bool nextTextEvent(Common::Event &event) {
 		uint16 character;
 		bool pressed;
