@@ -42,8 +42,9 @@ CONFIG_CODEC_ES8311_SUPPORT=y
 # internal-RAM context.
 CONFIG_I2S_ISR_IRAM_SAFE=y
 CONFIG_BEHOLDER_BATTERY_STATUS=y
-# USB plug/unplug restarts this board when a battery is fitted (#67); autosave
-# and offer independent periodic autosaving (#68) and selector continuation (#71).
+# USB plug/unplug restarts this board when a battery is fitted (#67), so enable
+# two independent features: periodic Game auto save (#68) and continuing the
+# last written save from the selector (#71).
 CONFIG_BEHOLDER_GAME_AUTOSAVE=y
 CONFIG_BEHOLDER_CONTINUE_LAST_SAVE=y
 CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S=120
