@@ -122,10 +122,11 @@ explicit sensing limitation. No icon on a full-panel overlay or a
 source with insufficient right margin is intentional. Do not add
 STAT wiring or USB-sense circuitry while investigating this stock path.
 
-**Reported limitation: USB plug/unplug restarts the board (#67).**
-Greg observed a restart when connecting or disconnecting USB with a
-battery on J2. The cause has not yet been measured. One possible
-explanation is the power path in [schematic page 1](https://raw.githubusercontent.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1/hardware/schematic/ESP32-P4-WIFI6-Touch-LCD-5-Schematic.pdf).
+**Known limitation: USB plug/unplug restarts the board (#67).**
+With a battery on J2, every USB connect and disconnect restarts the
+Waveshare, including with a power-only wall charger. This is confirmed
+on the device (evidence below); the electrical cause is inferred, not
+measured. The inferred mechanism is the power path in [schematic page 1](https://raw.githubusercontent.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1/hardware/schematic/ESP32-P4-WIFI6-Touch-LCD-5-Schematic.pdf).
 Q5 (BSS138, gate from
 `VCC'_5V` through R67) holds the U17 SCT12A0 boost `EN` low whenever USB
 is present. While the boost is disabled, `Boost_5V` is only the battery
@@ -139,12 +140,12 @@ USB is high enough to carry the rail. Either transition might interrupt
 Type-C ports feed `VCC'_5V`, so their power-path behavior is expected to
 be similar, but host serial control signals could differ.
 
-Brownout settings remain at their defaults; do not disable protection
-or modify the hardware as a workaround. Greg chose autosave and
-resume-on-boot as a separately tracked mitigation, not a way to prevent
-the electrical reset. The reset history below can help compare events,
-but cannot by itself prove a rail collapse or distinguish a power-on
-reset from an EN reset.
+No firmware or sdkconfig change is known to avoid it. Every reset was
+recorded as a power-on reset, not a brownout, so brownout settings are
+not the cause. Brownout settings remain at their defaults; do not
+disable protection or modify the hardware as a workaround. Greg chose
+autosave and resume-on-boot as a separately tracked mitigation, not a
+way to prevent the electrical reset.
 
 **Reset history diagnostic (`CONFIG_BEHOLDER_RESET_HISTORY`).** The option
 is enabled only in the Waveshare defaults; the Kconfig default is off,
@@ -173,8 +174,42 @@ gameplay capture showed the revised icon. Reset history recorded two
 `POWERON` boots; one occurred during serial use for an unexplained reason.
 Another serial open did not reset the device. These observations do not
 isolate USB transitions or establish the cause; the wall-charger comparison
-is still pending. A Sunton debug build at `a26df4ae9db` succeeded with
+was run afterwards (below). A Sunton debug build at `a26df4ae9db` succeeded with
 reset history disabled and its state absent from the firmware.
+
+**Plug/unplug evidence (2026-11-28, same firmware).** With the battery
+attached and gameplay running, Greg did six transitions on one Type-C
+port (silkscreen label not recorded):
+
+1. Unplug the computer cable.
+2. Plug it back in.
+3. Unplug it.
+4. Plug in a power-only wall charger.
+5. Unplug the charger.
+6. Plug the computer cable back in.
+
+He reported a restart at every plug and unplug, with gaps much shorter
+than 70 s. Read afterwards over serial without a reset, the ring held
+six new boots, seq 2–7. Each recorded `esp_reset_reason` `POWERON` and
+ROM reason 1. Only the final boot reached `alive_60s`. The raw log is
+`captures/reset67-after-plug.raw`.
+
+What this shows:
+
+- One reset per transition, in both directions.
+- The charger has no data lines, so its transitions rule out host
+  DTR/RTS auto-reset as the cause.
+- None were brownout, watchdog or panic resets.
+
+What it does not show:
+
+- The ring has no timestamps, so boots cannot be matched to individual
+  steps; matching six boots to six transitions is an inference.
+- `POWERON` cannot distinguish a full `ESP_3V3` collapse from another
+  chip-power or EN event, and no rail voltages or timing were measured.
+  The schematic mechanism above stays inferred.
+- Only one, unidentified port was tested; the other port is expected,
+  not shown, to behave the same.
 
 **Bounded device evidence (2026-11-28).** Debug firmware at
 `a43b39ec5903b90570c098709b8b1ed6d6eaed6e` built in the pinned SBX.
