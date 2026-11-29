@@ -27,6 +27,17 @@ panel_rect_t board_display_placement(int src_width, int src_height);
  * Lets the backend present even when the game itself is idle. */
 bool board_display_needs_present(void);
 
+/* Board-owned status decorations such as the battery gauge (#71). */
+typedef enum {
+    BOARD_STATUS_SHOW,       /* default; includes an "unknown" reading */
+    BOARD_STATUS_HIDE,
+    BOARD_STATUS_WHEN_KNOWN, /* only once a genuine reading exists */
+} board_status_mode_t;
+
+/* Takes effect with the next present; board_display_needs_present() reports
+ * when that would change the panel. Boards without decorations ignore it. */
+void board_display_set_status_mode(board_status_mode_t mode);
+
 /* Show `src`. `damage` lists source rectangles changed since the previous
  * successful present; a NULL or blank source shows black. On failure the
  * caller keeps its damage and reports it again with the next present. */

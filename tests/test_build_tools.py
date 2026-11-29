@@ -168,6 +168,8 @@ class BuildToolTests(unittest.TestCase):
                     f'  file(WRITE "{root}/defines.txt" "${{ARGV}}")\n'
                     'endfunction()\n'
                     'function(target_compile_options)\nendfunction()\n'
+                    'function(add_custom_command)\nendfunction()\n'
+                    'function(target_sources)\nendfunction()\n'
                     f'include("{component}")\n',
                     encoding="utf-8",
                 )
@@ -181,6 +183,9 @@ class BuildToolTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     sources = (root / "sources.txt").read_text().split(";")
                     defines = (root / "defines.txt").read_text()
+                    self.assertIn("boot_screen.c", sources)
+                    self.assertIn('BOOT_SCUMMVM_VERSION="v2026.4.0"', defines)
+                    self.assertIn("BOOT_VENDOR_DIRTY=0", defines)
                     if board == "sunton":
                         self.assertEqual(sources[-4:],
                                          ["board_sunton.c", "board_touch.c",

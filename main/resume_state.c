@@ -38,47 +38,135 @@ bool resume_slot_from_name(const char *name, int *slot)
     return true;
 }
 
-bool resume_marker_read(const char *path, char *name, size_t size)
+bool resume_game_valid(const char *game)
 {
-    if (!size) return false;
-    name[0] = '\0';
-    int fd = open(path, O_RDONLY);
+    if (!game) return false;
+    size_t length = strlen(game);
+    if (!length || length >= RESUME_GAME_MAX) return false;
+    for (size_t i = 0; i < length; ++i) {
+        if (!((game[i] >= 'a' && game[i] <= 'z') || (game[i] >= '0' && game[i] <= '9')))
+            return false;
+    }
+    return true;
+}
+
+bool resume_path_valid(const char *path)
+{
+    if (!path) return false;
+    size_t length = strlen(path);
+    if (!length) return true;
+    if (length >= RESUME_PATH_MAX || path[0] != '/') return false;
+    for (size_t i = 0; i < length; ++i) {
+        if (path[i] < 0x20 || path[i] > 0x7e) return false;
+    }
+    for (const char *part = path; part; ) {
+        part++;
+        const char *end = strchr(part, '/');
+        size_t n = end ? (size_t)(end - part) : strlen(part);
+        if ((n == 1 && part[0] == '.') || (n == 2 && part[0] == '.' && part[1] == '.'))
+            return false;
+        part = end;
+    }
+    return true;
+}
+
+static bool record_valid(const resume_record_t *record)
+{
+    return resume_game_valid(record->game) && resume_path_valid(record->path) &&
+           resume_name_valid(record->save);
+}
+
+// Copies the value of "<key>=<value>\n" at *cursor and advances past it.
+static bool take_line(char **cursor, const char *key, char *out, size_t size)
+{
+    size_t key_length = strlen(key);
+    if (strncmp(*cursor, key, key_length) || (*cursor)[key_length] != '=') return false;
+    char *value = *cursor + key_length + 1;
+    char *end = strchr(value, '\n');
+    if (!end) return false;
+    size_t length = (size_t)(end - value);
+    if (length && value[length - 1] == '\r') --length;
+    if (length >= size) return false;
+    memcpy(out, value, length);
+    out[length] = '\0';
+    *cursor = end + 1;
+    return true;
+}
+
+enum { RECORD_FILE_MAX = RESUME_GAME_MAX + RESUME_PATH_MAX + RESUME_NAME_MAX + 32 };
+
+bool resume_record_read(const char *file, resume_record_t *record)
+{
+    memset(record, 0, sizeof(*record));
+    int fd = open(file, O_RDONLY);
     if (fd < 0) return false;
-    char buffer[RESUME_NAME_MAX + 1];
+    char buffer[RECORD_FILE_MAX + 1];
     ssize_t total = 0;
-    while (total < (ssize_t)sizeof(buffer)) {
-        ssize_t n = read(fd, buffer + total, sizeof(buffer) - (size_t)total);
+    while (total < RECORD_FILE_MAX) {
+        ssize_t n = read(fd, buffer + total, (size_t)(RECORD_FILE_MAX - total));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         total += n;
     }
     close(fd);
-    if (total <= 0 || total == (ssize_t)sizeof(buffer)) return false;
-    while (total && (buffer[total - 1] == '\n' || buffer[total - 1] == '\r')) --total;
+    if (total <= 0 || total == RECORD_FILE_MAX) return false;
     buffer[total] = '\0';
-    if (strlen(buffer) != (size_t)total || !resume_name_valid(buffer) || (size_t)total >= size)
-        return false;
-    memcpy(name, buffer, (size_t)total + 1);
+    if (strlen(buffer) != (size_t)total) return false;
+    resume_record_t parsed = {0};
+    if (!strncmp(buffer, "game=", 5)) {
+        if (buffer[total - 1] != '\n') return false;
+        char *cursor = buffer;
+        if (!take_line(&cursor, "game", parsed.game, sizeof(parsed.game)) ||
+            !take_line(&cursor, "path", parsed.path, sizeof(parsed.path)) ||
+            !take_line(&cursor, "save", parsed.save, sizeof(parsed.save)))
+            return false;
+        if (*cursor) {
+            char attempt[2];
+            if (!take_line(&cursor, "attempt", attempt, sizeof(attempt)) ||
+                strcmp(attempt, "1") || *cursor)
+                return false;
+        }
+    } else {
+        while (total && (buffer[total - 1] == '\n' || buffer[total - 1] == '\r')) --total;
+        buffer[total] = '\0';
+        if ((size_t)total >= sizeof(parsed.save)) return false;
+        strcpy(parsed.game, RESUME_LEGACY_GAME);
+        memcpy(parsed.save, buffer, (size_t)total + 1);
+    }
+    if (!record_valid(&parsed)) return false;
+    *record = parsed;
     return true;
 }
 
-resume_write_t resume_marker_write(const char *path, const char *name)
+resume_write_t resume_record_write(const char *file, const resume_record_t *record)
 {
-    if (!resume_name_valid(name)) return RESUME_WRITE_ERROR;
-    char current[RESUME_NAME_MAX];
-    if (resume_marker_read(path, current, sizeof(current)) && !strcmp(current, name))
-        return RESUME_WRITE_UNCHANGED;
+    if (!record || !record_valid(record)) return RESUME_WRITE_ERROR;
+    char text[RECORD_FILE_MAX];
+    int length = snprintf(text, sizeof(text), "game=%s\npath=%s\nsave=%s\n",
+                          record->game, record->path, record->save);
+    if (length < 0 || length >= (int)sizeof(text)) return RESUME_WRITE_ERROR;
+    char current[RECORD_FILE_MAX + 1];
+    int fd = open(file, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t total = 0;
+        while (total < (ssize_t)sizeof(current)) {
+            ssize_t n = read(fd, current + total, sizeof(current) - (size_t)total);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            total += n;
+        }
+        close(fd);
+        if (total == length && !memcmp(current, text, (size_t)length)) return RESUME_WRITE_UNCHANGED;
+    }
 
     char temp[256];
-    if (snprintf(temp, sizeof(temp), "%s.tmp", path) >= (int)sizeof(temp)) return RESUME_WRITE_ERROR;
-    int fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (snprintf(temp, sizeof(temp), "%s.tmp", file) >= (int)sizeof(temp)) return RESUME_WRITE_ERROR;
+    fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) return RESUME_WRITE_ERROR;
-    char line[RESUME_NAME_MAX + 1];
-    size_t length = (size_t)snprintf(line, sizeof(line), "%s\n", name);
     size_t written = 0;
     bool ok = true;
-    while (written < length) {
-        ssize_t n = write(fd, line + written, length - written);
+    while (written < (size_t)length) {
+        ssize_t n = write(fd, text + written, (size_t)length - written);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             ok = false;
@@ -88,14 +176,65 @@ resume_write_t resume_marker_write(const char *path, const char *name)
     }
     if (ok && fsync(fd) != 0) ok = false;
     if (close(fd) != 0) ok = false;
-    if (!ok || rename(temp, path) != 0) {
+    if (!ok || rename(temp, file) != 0) {
         unlink(temp);
         return RESUME_WRITE_ERROR;
     }
     return RESUME_WRITE_WRITTEN;
 }
 
-bool resume_marker_clear(const char *path)
+bool resume_record_clear(const char *file)
 {
-    return unlink(path) == 0 || errno == ENOENT;
+    return unlink(file) == 0 || errno == ENOENT;
+}
+
+bool resume_record_file(char *out, size_t size, const char *dir, const char *game)
+{
+    if (!out || !dir || !resume_game_valid(game)) return false;
+    int length = snprintf(out, size, "%s/resume-%s", dir, game);
+    return length > 0 && (size_t)length < size;
+}
+
+bool resume_record_load(const char *dir, const char *legacy, const char *game,
+                        resume_record_t *record)
+{
+    char file[256];
+    memset(record, 0, sizeof(*record));
+    if (!resume_record_file(file, sizeof(file), dir, game)) return false;
+    if (resume_record_read(file, record)) return true;
+    if (access(file, F_OK) == 0 || errno != ENOENT) return false;
+    return legacy && resume_record_read(legacy, record);
+}
+
+static bool candidate(const char *save, resume_usable_fn usable, void *context, int *slot)
+{
+    int parsed;
+    if (!resume_slot_from_name(save, &parsed) || !usable || !usable(save, parsed, context))
+        return false;
+    if (slot) *slot = parsed;
+    return true;
+}
+
+resume_decision_t resume_decide(const resume_record_t *record, const char *game,
+                                const char *autosave, resume_usable_fn usable, void *context,
+                                int *slot)
+{
+    if (record && game && !strcmp(record->game, game) &&
+        strcmp(record->save, RESUME_MARKER_TITLE)) {
+        return candidate(record->save, usable, context, slot) ? RESUME_LOAD_RECORD
+                                                               : RESUME_START_UNUSABLE;
+    }
+    if (autosave && candidate(autosave, usable, context, slot)) return RESUME_LOAD_AUTOSAVE;
+    return RESUME_START_NO_SAVE;
+}
+
+const char *resume_decision_name(resume_decision_t decision)
+{
+    switch (decision) {
+    case RESUME_LOAD_RECORD: return "continuing the last save";
+    case RESUME_LOAD_AUTOSAVE: return "no last-save record; continuing the autosave";
+    case RESUME_START_NO_SAVE: return "no save to continue; starting normally";
+    case RESUME_START_UNUSABLE: return "last save is missing or unreadable; opening the title";
+    }
+    return "unknown";
 }

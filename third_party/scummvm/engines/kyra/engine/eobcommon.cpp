@@ -701,6 +701,12 @@ Common::Error EoBCoreEngine::go() {
 		} else {
 			_screen->showMouse();
 			action = mainMenu();
+#ifdef ESP_PLATFORM
+			// The title's Exit returns -5 without posting a quit event.
+			// Signal the backend so it can return to the game selector.
+			if (action == -5 && !shouldQuit())
+				quitGame();
+#endif
 		}
 
 		if (action == -1) {
@@ -867,7 +873,7 @@ void EoBCoreEngine::readSettings() {
 	}
 }
 
-// non-original (#68): application-wide autosave/resume preference offered by the backend.
+// non-original (#68): application-wide periodic autosave preference offered by the backend.
 void EoBCoreEngine::setGameAutosaveEnabled(bool enabled) {
 	ConfMan.setBool("game_autosave", enabled, Common::ConfigManager::kApplicationDomain);
 	setAutosaveInterval(enabled ? ConfMan.getInt("autosave_period") : 0);

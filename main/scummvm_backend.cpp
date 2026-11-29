@@ -10,6 +10,7 @@
 #define FORBIDDEN_SYMBOL_EXCEPTION_FILE
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <sys/time.h>
@@ -25,6 +26,7 @@
 #include "common/system.h"
 #include "common/text_entry.h"
 #include "engines/engine.h"
+#include "engines/metaengine.h"
 #include "esp-graphics.h"
 #include "esp-mutex.h"
 #include "esp_heap_caps.h"
@@ -35,14 +37,19 @@
 #include "freertos/task.h"
 #include "audio_pcm.h"
 #include "board.h"
+#include "boot_screen.h"
 #include "device_input.h"
 #include "esp-mixer.h"
 #include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
 #include "resume_state.h"
+#include "scummvm_backend.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
 #include "touch_gesture.h"
+
+// engines/engine.cpp: true once ScummVM's launch splash has been shown.
+extern bool splash;
 
 static const char *TAG = "scummvm";
 static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
@@ -51,55 +58,50 @@ static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
 // applyBackendSettings().
 static const char *const DEVICE_VOLUME_KEY = "device_volume";
 static const char *const DEVICE_VOLUME_LEVELS_KEY = "device_volume_levels";
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-// Names the save file last committed during gameplay; the next boot loads it
-// (#68). A quit records RESUME_MARKER_TITLE so later boots skip the intro to
-// the title; a fatal error removes it so the next boot plays the intro.
-static const char *const RESUME_MARKER_PATH = "/scummvm-data/resume-save";
+// Game chosen by the boot selector (#71).
+static char activeGame[RESUME_GAME_MAX] = RESUME_LEGACY_GAME;
+static char activePath[RESUME_PATH_MAX] = "";
+// Tap in the selector: continue the last save. Hold: start normally.
+static bool launchContinue = false;
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+// Each game has a record naming the save most recently written during its
+// gameplay, manual or autosave, whatever Game auto save says (#68, #71).
+// Tapping the game in the selector loads that save (resume_decide); holding
+// it starts the game normally. Saves and autosaves are never removed.
+static const char *lastSaveDir = RESUME_RECORD_DIR;
+static const char *legacyLastSave = RESUME_LEGACY_PATH;
 // Saves written before the engine first allows saving (e.g. EOB's import of
 // the original "Quick Start Party") are not gameplay and are not recorded.
-static bool resumeArmed = false;
-static bool gameAutosaveEnabled = true;
+static bool lastSaveRecordingArmed = false;
 
-static void resumeAtTitle();
-
-static void applyGameAutosaveSetting() {
-	const bool enabled = ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain);
-	if (enabled != gameAutosaveEnabled) {
-		gameAutosaveEnabled = enabled;
-		resumeArmed = false;
-		resumeAtTitle();
-	}
+static resume_write_t writeLastSaveRecord(const char *save) {
+	resume_record_t record = {};
+	char file[256];
+	if (!resume_record_file(file, sizeof(file), lastSaveDir, activeGame))
+		return RESUME_WRITE_ERROR;
+	snprintf(record.game, sizeof(record.game), "%s", activeGame);
+	snprintf(record.path, sizeof(record.path), "%s", activePath);
+	snprintf(record.save, sizeof(record.save), "%s", save);
+	return resume_record_write(file, &record);
 }
 
-static void resumeSaveCommitted(const Common::String &path) {
+static void gameplaySaveCommitted(const Common::String &path) {
 	const char *slash = strrchr(path.c_str(), '/');
 	const char *name = slash ? slash + 1 : path.c_str();
-	if (gameAutosaveEnabled && resumeArmed && resume_marker_write(RESUME_MARKER_PATH, name) == RESUME_WRITE_ERROR)
-		ESP_LOGW("resume", "cannot record resume save %s errno=%d", name, errno);
+	if (lastSaveRecordingArmed && writeLastSaveRecord(name) == RESUME_WRITE_ERROR)
+		ESP_LOGW("last-save", "cannot record last save %s errno=%d", name, errno);
 }
 
-static void resumeAtTitle() {
-	if (resume_marker_write(RESUME_MARKER_PATH, RESUME_MARKER_TITLE) == RESUME_WRITE_ERROR)
-		ESP_LOGW("resume", "cannot record quit to title errno=%d", errno);
-}
-
-static void resumeClear() {
-	if (!resume_marker_clear(RESUME_MARKER_PATH))
-		ESP_LOGW("resume", "cannot clear resume save errno=%d", errno);
-}
-
-static bool resetIsCrash(esp_reset_reason_t reason) {
-	switch (reason) {
-	case ESP_RST_PANIC:
-	case ESP_RST_INT_WDT:
-	case ESP_RST_TASK_WDT:
-	case ESP_RST_WDT:
-	case ESP_RST_CPU_LOCKUP:
-		return true;
-	default:
+static bool saveUsable(const char *name, int slot, void *) {
+	if (!g_engine || g_engine->getSaveStateName(slot) != name)
 		return false;
+	const Common::String target = ConfMan.getActiveDomainName();
+	// listSaves only lists saves whose header the engine can read.
+	for (const SaveStateDescriptor &save : g_engine->getMetaEngine()->listSaves(target.c_str())) {
+		if (save.getSaveSlot() == slot)
+			return true;
 	}
+	return false;
 }
 #endif
 static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
@@ -150,11 +152,15 @@ public:
 		_mixerManager->init();
 
 		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_GAME_AUTOSAVE
 		// Overrides ScummVM's 300 s default; an ini value still wins.
 		ConfMan.registerDefault("autosave_period", CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S);
+		// Only controls periodic autosaving, never selector tracking or loading.
 		ConfMan.registerDefault("game_autosave", true);
 #endif
+		// The boot loading splash (Torchgate art with "Powered by ScummVM")
+		// replaces ScummVM's own launch splash and its 600 ms hold (#71).
+		splash = true;
 		Common::setTextEntryCallback(textEntryChanged, nullptr);
 		BaseBackend::initBackend();
 		ESP_LOGI(TAG, "backend ready; free internal=%u psram=%u",
@@ -164,10 +170,6 @@ public:
 	}
 
 	void applyBackendSettings() override {
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		if (ConfMan.hasDefault("game_autosave"))
-			applyGameAutosaveSetting();
-#endif
 		if (!_audioSink)
 			return;
 		int level = CLIP<int>(ConfMan.getInt(DEVICE_VOLUME_KEY), 1, AUDIO_VOLUME_LEVELS);
@@ -181,17 +183,20 @@ public:
 
 	void engineInit() override {
 		memory_checkpoint("engine-start");
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeArmed = false;
-		applyGameAutosaveSetting();
-		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), resumeSaveCommitted);
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+		lastSaveRecordingArmed = false;
+		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), gameplaySaveCommitted);
+#endif
+#if CONFIG_BEHOLDER_GAME_AUTOSAVE
 		// Read by the engine (vendored, #68): list the autosave first in EOB's
 		// load menu, and retry a disallowed autosave as soon as saving is
 		// allowed instead of 5 minutes later.
 		ConfMan.setBool("eob_load_menu_autosave", true, Common::ConfigManager::kTransientDomain);
 		ConfMan.setBool("eob_autosave_message", true, Common::ConfigManager::kTransientDomain);
 		ConfMan.setBool("autosave_retry_when_allowed", true, Common::ConfigManager::kTransientDomain);
-		selectResumeSlot();
+#endif
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+		selectLastSaveSlot();
 #endif
 #if CONFIG_BEHOLDER_QUIT_TO_TITLE
 		// Read by the engine (vendored, #68): EOB's Camp -> Quit Game returns
@@ -200,52 +205,41 @@ public:
 #endif
 	}
 
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT || CONFIG_BEHOLDER_QUIT_TO_TITLE
-	// kFeatureNoQuit keeps scummvm_main running, so a quit (main-menu Quit,
+	// kFeatureNoQuit keeps scummvm_main running, so a quit (title-menu Quit,
 	// party death, other engines) or Return to Launcher would open the
-	// ScummVM launcher. EOB's Camp -> Quit Game stays in the engine and
-	// returns to its title menu (see pollEvent). With BEHOLDER_QUIT_TO_TITLE, restart instead so the
-	// next boot shows the game's title. Engine start-up errors keep ScummVM's
-	// error dialog.
+	// ScummVM launcher. Restart into the boot game selector instead (#71);
+	// the last-save record, saves and autosaves stay. With
+	// BEHOLDER_QUIT_TO_TITLE, EOB's Camp -> Quit Game stays in the engine and
+	// returns to its title menu (see pollEvent). Engine start-up errors keep
+	// ScummVM's error dialog.
 	void engineDone() override {
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 		posixesp_watch_saves(Common::String(), nullptr);
-		resumeArmed = false;
+		lastSaveRecordingArmed = false;
 #endif
 		// Engine::quitGame() (EOB's Camp Quit) only queues EVENT_QUIT; the
 		// engine can exit before it is polled, so check Engine::shouldQuit(),
 		// which also covers the event manager's quit/return flags.
 		if (!Engine::shouldQuit())
 			return;
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeAtTitle();
-#endif
-#if CONFIG_BEHOLDER_QUIT_TO_TITLE
+		ESP_LOGI(TAG, "%s quit; restarting to the game selector", activeGame);
 		esp_restart();
-#endif
-	}
-#endif
-
-	void fatalError() override {
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeClear();
-#endif
-		ModularMixerBackend::fatalError();
 	}
 
 	bool pollEvent(Common::Event &event) override {
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		if (gameAutosaveEnabled && !resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently())
-			resumeArmed = true;
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
+		// Saving capability, not the autosave timer/preference: gameplay was reached.
+		if (!lastSaveRecordingArmed && g_engine && g_engine->canSaveAutosaveCurrently())
+			lastSaveRecordingArmed = true;
 		// Set by the engine when Camp -> Quit Game reached the title menu
-		// in-process; boot at the title until gameplay saves again.
+		// in-process. The record is kept; saves written before gameplay is
+		// reached again (e.g. a Quick Start Party import) are not recorded.
 		if (ConfMan.hasKey("eob_returned_to_title", Common::ConfigManager::kTransientDomain) &&
 		    ConfMan.getBool("eob_returned_to_title", Common::ConfigManager::kTransientDomain)) {
 			ConfMan.setBool("eob_returned_to_title", false, Common::ConfigManager::kTransientDomain);
-			resumeArmed = false;
-			resumeAtTitle();
-			ESP_LOGI("resume", "returned to the title in-process");
+			lastSaveRecordingArmed = false;
+			ESP_LOGI("last-save", "returned to the title in-process");
 		}
 #endif
 		event.type = Common::EVENT_INVALID;
@@ -361,33 +355,34 @@ protected:
 	}
 
 private:
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+#if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 	// Runs between engine construction and Engine::run(), where Kyra reads
-	// save_slot, so the target and its save naming are known.
-	void selectResumeSlot() {
-		if (!gameAutosaveEnabled) {
-			ConfMan.setInt("save_slot", -1, Common::ConfigManager::kTransientDomain);
-			ConfMan.setBool("eob_skip_intro", true, Common::ConfigManager::kTransientDomain);
-			ESP_LOGI("resume", "game auto save is off; starting at the title");
+	// save_slot, so the target and its save naming are known (#71).
+	void selectLastSaveSlot() {
+		ConfMan.setInt("save_slot", -1, Common::ConfigManager::kTransientDomain);
+		if (!launchContinue) {
+			ESP_LOGI("last-save", "%s: held in the selector; starting normally", activeGame);
 			return;
 		}
-		const esp_reset_reason_t reason = esp_reset_reason();
-		char name[RESUME_NAME_MAX];
-		int slot;
-		if (!resume_marker_read(RESUME_MARKER_PATH, name, sizeof(name))) {
-			ESP_LOGI("resume", "no resume save; starting with the intro");
-		} else if (strcmp(name, RESUME_MARKER_TITLE) == 0) {
-			ConfMan.setBool("eob_skip_intro", true, Common::ConfigManager::kTransientDomain);
-			ESP_LOGI("resume", "last session quit to the title; skipping the intro");
-		} else if (resetIsCrash(reason)) {
-			ESP_LOGW("resume", "reset reason %d is a crash; not resuming %s this boot", (int)reason, name);
-		} else if (!g_engine || !resume_slot_from_name(name, &slot) ||
-		           g_engine->getSaveStateName(slot) != name) {
-			ESP_LOGW("resume", "resume save %s does not belong to target %s; starting at the title",
-			         name, ConfMan.getActiveDomainName().c_str());
-		} else {
+		resume_record_t record;
+		const bool haveRecord = resume_record_load(lastSaveDir, legacyLastSave, activeGame, &record);
+		const int autosaveSlot = g_engine ? g_engine->getAutosaveSlot() : -1;
+		const Common::String autosave =
+			autosaveSlot >= 0 ? g_engine->getSaveStateName(autosaveSlot) : Common::String();
+		int slot = -1;
+		const resume_decision_t decision =
+			resume_decide(haveRecord ? &record : nullptr, activeGame,
+			              autosave.empty() ? nullptr : autosave.c_str(), saveUsable, nullptr, &slot);
+		const char *save = decision == RESUME_LOAD_AUTOSAVE ? autosave.c_str()
+		                   : haveRecord                     ? record.save
+		                                                    : "-";
+		ESP_LOGI("last-save", "%s: %s (%s)", activeGame, resume_decision_name(decision), save);
+		if (decision == RESUME_LOAD_RECORD || decision == RESUME_LOAD_AUTOSAVE) {
 			ConfMan.setInt("save_slot", slot, Common::ConfigManager::kTransientDomain);
-			ESP_LOGI("resume", "reset reason %d; resuming %s (slot %d)", (int)reason, name, slot);
+		} else if (decision == RESUME_START_UNUSABLE) {
+			// Read by the engine (vendored, #68): open the title menu.
+			ConfMan.setBool("eob_skip_intro", true, Common::ConfigManager::kTransientDomain);
+			boot_screen_notice("Last save not found or unreadable", "Opening the title...");
 		}
 	}
 #endif
@@ -418,18 +413,22 @@ private:
 
 static void scummvm_task(void *argument) {
 	(void)argument;
+	static char gameArg[16 + RESUME_GAME_MAX];
+	static char pathArg[16 + RESUME_PATH_MAX];
+	snprintf(gameArg, sizeof(gameArg), "--game=%s", activeGame);
+	snprintf(pathArg, sizeof(pathArg), "--path=%s", activePath);
 	const char *argv[] = {
 		"scummvm",
-		"--game=eob",
-		"--path=/sdcard/games",
+		gameArg,
+		pathArg,
 		"--extrapath=/scummvm-data",
 		"--auto-detect",
-		"--recursive",
 		// EOB touch decisions ("eob-touch: ...") go to the serial log for
 		// automated device checks; the channel is quiet unless touched.
 		"--debugflags=Touch",
 	};
-	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games; engine data=/scummvm-data");
+	ESP_LOGI(TAG, "starting read-only %s detection at %s; engine data=/scummvm-data",
+	         activeGame, activePath);
 	ESP_LOGI(TAG, "before ScummVM free internal=%u psram=%u",
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
@@ -437,10 +436,17 @@ static void scummvm_task(void *argument) {
 	ESP_LOGI(TAG, "scummvm_main returned %d; free internal=%u psram=%u",
 	         result, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-	vTaskDelete(nullptr);
+	// Usually a detection failure; the restart returns to the game selector.
+	vTaskDelay(pdMS_TO_TICKS(2000));
+	esp_restart();
 }
 
-extern "C" esp_err_t scummvm_backend_start(void) {
+extern "C" esp_err_t scummvm_backend_start(const char *game, const char *path, bool continue_save) {
+	if (!resume_game_valid(game) || !path || path[0] != '/' || !resume_path_valid(path))
+		return ESP_ERR_INVALID_ARG;
+	snprintf(activeGame, sizeof(activeGame), "%s", game);
+	snprintf(activePath, sizeof(activePath), "%s", path);
+	launchContinue = continue_save;
 	memory_diagnostics_init();
 	g_system = OSystem_esp32_create();
 	if (!g_system) {

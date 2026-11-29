@@ -5,6 +5,26 @@ the vendored source so source archives retain the notices. Each entry names
 the affected paths and reason; upstream notices and bundled-component terms
 remain in `third_party/scummvm`.
 
+## 2026-11-29
+
+- Backend-only #68/#71 feature separation: `CONFIG_BEHOLDER_GAME_AUTOSAVE`
+  registers the periodic-save preference/interval and enables retry, messages
+  and the load-menu autosave row. `CONFIG_BEHOLDER_CONTINUE_LAST_SAVE`
+  independently attaches gameplay-save recording and selects a last-save slot.
+  Neither depends on the other. The existing vendored interval setter,
+  `game_autosave` key, save hooks and `resume-*` format remain unchanged;
+  this separation makes no further vendor edits. See the separate
+  [periodic-saving](build.md#periodic-game-auto-save-68) and
+  [continuation](build.md#selector-last-save-continuation-71) guides.
+
+- `third_party/scummvm/base/commandLine.cpp`: on ESP, apply the selected
+  `--game` filter to matches in the scanned directory itself as well as child
+  directories, so the #71 selector cannot start a different game when several
+  are detected in the same folder.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: on ESP, signal a
+  quit when either EOB title menu returns its Exit action; the backend then
+  restarts to the #71 selector (the resume record and saves are kept).
+
 ## 2026-11-23
 
 - `third_party/scummvm/configure`,
@@ -103,16 +123,23 @@ Each group is a separate `scummvm:` commit.
   `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp` (#68):
   add a native DOS EOB `Game auto save` On/Off Preferences row only when the
   backend registers the application-wide `game_autosave` setting. The setter
-  persists it, immediately stops/restarts the autosave timer and asks the
-  backend to invalidate the previous resume target; manual saving/loading
+  persists it, immediately stops/restarts the autosave timer and calls
+  `applyBackendSettings` (device volume only since #71 v3); manual saving/loading
   remain unchanged. Optional volume and native keyboard/touch navigation
   are preserved.
+  Since #71 v3 (2026-11-29) the setting only controls periodic autosaving:
+  the backend's `applyBackendSettings` no longer drops the last-save record,
+  which tracks every gameplay save, and selector loading never reads the
+  setting. The only vendor change is comment wording in `eobcommon.cpp` and
+  `staticres_eob.cpp` (no longer "autosave/resume").
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
   `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#68):
   opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
   player message window after a successful autosave. The save result and
   manual-save paths remain unchanged; failed and deferred autosaves do not
-  print success. The backend enables it only with resume on boot.
+  print success. The original #68 backend enabled it with the combined
+  resume-on-boot switch; since 2026-11-29 it is enabled solely by
+  `CONFIG_BEHOLDER_GAME_AUTOSAVE`, independently of selector continuation.
 - `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`
   (#40): pass the IDF-selected optimization level and disabled-assertion
   `NDEBUG` flag to both external C and C++ compilation. Disable ScummVM
@@ -204,14 +231,18 @@ Speaker volume in EOB Camp → Preferences (#64); see "Waveshare P4 audio" in
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: add the
   `_prefMenuDeviceVolume` layout flag.
 
-Autosave and resume on the Waveshare (#68); see "Autosave, resume on boot and
-quit to title" in `docs/build.md`. Every change is inactive unless the ESP
+The original Waveshare autosave/resume work (#68), now described in the
+separate periodic-saving, selector-continuation and quit-to-title sections
+in `docs/build.md`. Every change is inactive unless the ESP
 backend sets its transient key.
 
 - `third_party/scummvm/engines/kyra/engine/eob.cpp`,
   `third_party/scummvm/engines/kyra/engine/darkmoon.cpp`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: `eob_skip_intro`
   starts at the main menu instead of the intro after a quit-to-title restart.
+  Since #71 v3 (2026-11-29) the backend sets it only when a tap in the game
+  selector finds the recorded last save missing, unreadable or for another
+  target, so the player lands on the title instead of a loop or the intro.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`:
   `eob_load_menu_autosave` lists a readable autosave (slot 999) as the first

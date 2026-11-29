@@ -18,6 +18,7 @@
 
 #include "driver/gpio.h"
 #include "esp_attr.h"
+#include "esp_cache.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_hx8394.h"
 #include "esp_lcd_mipi_dsi.h"
@@ -58,6 +59,8 @@ static bool swap_pending;
 static bool swap_uncertain;
 static bool frame_sync_warning_logged;
 static bool display_ready;
+/* Off until the first intentional frame (#71); see board_display_init(). */
+static bool backlight_on;
 /* Composition state for board_display_present(); guarded by render_lock. */
 static display_present_t *presenter;
 static int64_t present_window_started_us;
@@ -68,6 +71,15 @@ static uint64_t rotated_pixels_total;
 static battery_indicator_buffer_t battery_buffers[2];
 static battery_level_t battery_presented = BATTERY_UNKNOWN;
 static bool battery_visible;
+static bool battery_shown;
+#endif
+static volatile board_status_mode_t status_mode = BOARD_STATUS_SHOW;
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+static bool battery_show(battery_level_t level)
+{
+    const board_status_mode_t mode = status_mode;
+    return mode == BOARD_STATUS_SHOW || (mode == BOARD_STATUS_WHEN_KNOWN && level != BATTERY_UNKNOWN);
+}
 #endif
 
 /* Runs with cache disabled (CONFIG_LCD_DSI_ISR_CACHE_SAFE): keep it in IRAM and
@@ -191,22 +203,17 @@ esp_err_t board_display_init(void)
         return err;
     }
 
-    /* Boot colour bars in logical orientation, also kept in shadow 0 so a
-     * screenshot before the first game frame matches the panel. */
-    static const uint16_t colors[] = {0xffff, 0xffe0, 0x07ff, 0x07e0, 0xf81f, 0xf800, 0x001f, 0};
-    for (unsigned y = 0; y < HEIGHT; ++y) {
-        for (unsigned x = 0; x < WIDTH; ++x) {
-            shadows[0][y * WIDTH + x] = colors[x / (WIDTH / 8)];
-        }
-    }
-    panel_rotate_copy(WAVESHARE_P4_PANEL_ROTATION, WIDTH, HEIGHT, shadows[0], framebuffers[0],
-                      (panel_rect_t){0, 0, WIDTH, HEIGHT});
-    displayed_framebuffer = 0;
-    if ((err = esp_lcd_panel_draw_bitmap(panel, 0, 0, PANEL_WIDTH, PANEL_HEIGHT,
-                                         framebuffers[0])) != ESP_OK) {
+    /* PSRAM framebuffers start with undefined contents. Scan out black, matching
+     * the zeroed shadows used for screenshots, and keep the backlight off until
+     * the first successful board_display_present() shows the boot splash. */
+    const size_t panel_bytes = (size_t)PANEL_WIDTH * PANEL_HEIGHT * sizeof(uint16_t);
+    memset(framebuffers[1], 0, panel_bytes);
+    if ((err = esp_cache_msync(framebuffers[1], panel_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M)) != ESP_OK) {
         return err;
     }
-    err = gpio_set_level(LCD_BACKLIGHT_GPIO, 1);
+    memset(framebuffers[0], 0, panel_bytes);
+    displayed_framebuffer = 0;
+    err = esp_lcd_panel_draw_bitmap(panel, 0, 0, PANEL_WIDTH, PANEL_HEIGHT, framebuffers[0]);
     display_ready = err == ESP_OK;
     if (display_ready) {
         ESP_LOGI(TAG, "HX8394 %ux%u DSI ready; logical %ux%u rotation=%u fb=%p,%p",
@@ -413,10 +420,17 @@ panel_rect_t board_display_placement(int src_width, int src_height)
 bool board_display_needs_present(void)
 {
 #ifdef CONFIG_BEHOLDER_BATTERY_STATUS
-    return battery_visible && waveshare_battery_level() != battery_presented;
+    const battery_level_t level = waveshare_battery_level();
+    const bool show = battery_show(level);
+    return battery_visible && (show != battery_shown || (show && level != battery_presented));
 #else
     return false;
 #endif
+}
+
+void board_display_set_status_mode(board_status_mode_t mode)
+{
+    status_mode = mode;
 }
 
 static void log_present_stats(int64_t now)
@@ -476,18 +490,25 @@ esp_err_t board_display_present(const scanout_source_t *src, const display_rect_
     const panel_rect_t placement = src->pixels && src->format != SCANOUT_BLANK
         ? board_display_placement(src->width, src->height) : (panel_rect_t){0};
     const battery_level_t battery_level = waveshare_battery_level();
+    const bool battery_wanted = battery_show(battery_level);
     const panel_rect_t icon = battery_indicator_compose(
         &battery_buffers[target], shadows[target], WIDTH, HEIGHT, placement,
-        battery_level, presenter->written, presenter->written_count);
+        battery_level, battery_wanted, presenter->written, presenter->written_count);
     if (icon.w) rotate_rects(target, &icon, 1, &row_start, &row_end);
 #endif
     const int64_t composed = esp_timer_get_time();
     err = screen_present(target, row_start, row_end);
     const int64_t finished = esp_timer_get_time();
+    if (err == ESP_OK && !backlight_on) {
+        const esp_err_t light = gpio_set_level(LCD_BACKLIGHT_GPIO, 1);
+        backlight_on = light == ESP_OK;
+        ESP_LOGI(TAG, "backlight on after first frame: %s", esp_err_to_name(light));
+    }
     if (err == ESP_OK) {
 #ifdef CONFIG_BEHOLDER_BATTERY_STATUS
         battery_visible = battery_indicator_placement(WIDTH, HEIGHT, placement).w > 0;
         battery_presented = battery_level;
+        battery_shown = battery_wanted;
 #endif
         display_present_record_time(presenter, (uint32_t)(composed - started),
                                     (uint32_t)(finished - started));

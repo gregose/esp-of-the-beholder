@@ -986,7 +986,7 @@ void EoBCoreEngine::initMenus() {
 		{  20,  12,  37, 158,  14,  49,  3  },
 		{  19,  12,  54, 158,  14,  50,  3  },
 		{  8,  128, 122,  40,  14,  19,  7  },
-		// non-original (#68): DOS preferences with autosave/resume and optional volume
+		// non-original (#68): DOS preferences with autosave and optional volume
 		{  18,  12,  20, 158,  14,  32,  3  },
 		{  20,  12,  37, 158,  14,  49,  3  },
 		{  19,  12,  54, 158,  14,  50,  3  },

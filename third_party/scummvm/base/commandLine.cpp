@@ -1661,7 +1661,18 @@ static DetectedGames getGameList(const Common::FSNode &dir) {
 }
 
 static DetectedGames recListGames(const Common::FSNode &dir, const Common::String &engineId, const Common::String &gameId, bool recursive) {
+#ifdef ESP_PLATFORM
+	// Honour the selector's game ID in the root directory too: upstream only
+	// filters matches returned from recursive child directories.
+	DetectedGames detected = getGameList(dir);
+	DetectedGames list;
+	for (const auto &game : detected) {
+		if (gameId.empty() || (game.engineId == engineId && game.gameId == gameId))
+			list.push_back(game);
+	}
+#else
 	DetectedGames list = getGameList(dir);
+#endif
 
 	if (recursive) {
 		Common::FSList files;
