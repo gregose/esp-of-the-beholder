@@ -160,11 +160,19 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_touchArrowRepeats = 0;
 	_configTouchSwipeDistance = 20;
 	_configTouchSwipeMaxMs = 1000;
-	_touchSwipeActive = false;
-	_touchSwipeTimedOut = false;
-	_touchSwipeX = _touchSwipeY = 0;
-	_touchSwipeMaxMove = 0;
-	_touchSwipeStart = 0;
+	_configTouchPadFlashMs = 250;
+	_configTouchMovePad = false;
+	memset(&_touchPad, 0, sizeof(_touchPad));
+	_touchPadReady = false;
+	memset(_touchPadArt, 0, sizeof(_touchPadArt));
+	memset(_touchPadBuf, 0, sizeof(_touchPadBuf));
+	_touchPadStroke = false;
+	_touchPadX = _touchPadY = 0;
+	_touchPadMaxMove = 0;
+	_touchPadStart = 0;
+	_touchPadCommand = EoBTouch::kSwipePending;
+	_touchPadFlashing = false;
+	_touchPadFlashUntil = 0;
 
 	_npcSequenceSub = 0;
 	_moveCounter = 0;
@@ -270,6 +278,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_prefMenuPlatformOffset = 0;
 	_prefMenuDeviceVolume = false;
 	_prefMenuGameAutosave = false;
+	_prefMenuMovePad = false;
 	_lastVIntTick = _totalEnemiesKilled = _totalSteps = 0;
 	_levelMaps = 0;
 	_closeSpellbookAfterUse = false;
@@ -818,6 +827,8 @@ void EoBCoreEngine::registerDefaultSettings() {
 	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
 	ConfMan.registerDefault("eob_touch_swipe_distance", 20); // #33
 	ConfMan.registerDefault("eob_touch_swipe_max_ms", 1000);
+	ConfMan.registerDefault("eob_touch_pad_flash_ms", 250);
+	ConfMan.registerDefault("eob_touch_move_pad", false);
 	// non-original: resume after restarts (ESP of the Beholder #68); set by the backend
 	ConfMan.registerDefault("eob_skip_intro", false);
 	ConfMan.registerDefault("eob_load_menu_autosave", false);
@@ -843,6 +854,8 @@ void EoBCoreEngine::readSettings() {
 	_configTouchRepeatTurnMs = MAX(ConfMan.getInt("eob_touch_repeat_turn_ms"), 1);
 	_configTouchSwipeDistance = MAX(ConfMan.getInt("eob_touch_swipe_distance"), 1);
 	_configTouchSwipeMaxMs = MAX(ConfMan.getInt("eob_touch_swipe_max_ms"), 1);
+	_configTouchPadFlashMs = MAX(ConfMan.getInt("eob_touch_pad_flash_ms"), 1);
+	_configTouchMovePad = ConfMan.getBool("eob_touch_move_pad", Common::ConfigManager::kApplicationDomain);
 	_configLoadMenuAutosave = ConfMan.getBool("eob_load_menu_autosave");
 	_configQuitToTitle = ConfMan.getBool("eob_quit_to_title");
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
@@ -905,14 +918,13 @@ void EoBCoreEngine::runLoop() {
 	_screen->setFont(_conFont);
 	_screen->setScreenDim(7);
 	_runFlag = true;
-	_touchSwipeActive = false;
 
 	while (!shouldQuit() && _runFlag) {
 		uint32 frameEnd = _system->getMillis() + 8;
 
 		checkPartyStatus(true);
 		if (_configTouchControls)
-			touch_updateSceneSwipe();
+			touch_updateMovePad();
 		int inputResult = checkInput(_activeButtons, true, 0);
 		removeInputTop();
 

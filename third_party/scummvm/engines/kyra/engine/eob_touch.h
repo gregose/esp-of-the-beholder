@@ -259,25 +259,27 @@ inline int automapTapAction(int pressed, int released, unsigned int enabledMask)
 	return pressed;
 }
 
-// Downstream (ESP of the Beholder #33): one-finger swipes on the 3D view.
-// The view is the 176x120 scene block KyraRpgEngine::drawVcnBlocks copies to
-// (sceneXoffset, 0); inclusive bounds as in areaContains.
-inline void sceneViewport(int sceneXoffset, Area &area) {
-	area.x = sceneXoffset;
-	area.y = 0;
-	area.w = 175;
-	area.h = 119;
+// Downstream (ESP of the Beholder #33): optional swipe pad. When chosen in
+// Preferences it replaces the six movement arrows and their touch areas (the
+// arrow envelope below) with one pad that takes four single-command swipes.
+
+// The whole arrow envelope, inclusive as in arrowArea.
+inline void movePadArea(Area &area) {
+	area.x = 0;
+	area.y = 121;
+	area.w = 67;
+	area.h = 54;
 }
 
 enum SwipeResult {
 	kSwipePending = 0,
-	kSwipeTap,        // the press is a tap (or a v1 long-press): replay it
+	kSwipeTap,        // never reached the swipe distance: no action
 	kSwipeForward,
 	kSwipeBack,
 	kSwipeTurnLeft,
 	kSwipeTurnRight,
 	kSwipeAmbiguous,  // reached the swipe distance, but ended short or too diagonal: no action
-	kSwipeTimeout     // still moving after maxMs: no action
+	kSwipeTimeout     // took longer than maxMs: no action
 };
 
 // Direction of a finished stroke from its press-to-release displacement
@@ -296,26 +298,18 @@ inline SwipeResult swipeDirection(int dx, int dy, int minDistance) {
 	return dx < 0 ? kSwipeTurnLeft : kSwipeTurnRight;
 }
 
-// Classifies a press that started in the 3D view. maxMove is the largest
-// Chebyshev distance from the press point seen so far; dx/dy is the latest
-// (release) position minus the press point. A press that never strays
-// minDistance (at least moveTolerance + 1) from its start is jitter and stays a
-// tap, acting on release; within moveTolerance it also acts when held for
-// longPressMs (v1 behaviour, where the view acted on the press). Once it
-// reaches minDistance it can only become one swipe or nothing, never a tap.
-inline SwipeResult classifySwipe(unsigned int elapsedMs, int maxMove, int dx, int dy, bool released,
-                                 unsigned int longPressMs, int moveTolerance, int minDistance, unsigned int maxMs) {
-	if (minDistance <= moveTolerance)
-		minDistance = moveTolerance + 1;
-	if (maxMove < minDistance) {
-		if (released || (maxMove <= moveTolerance && elapsedMs >= longPressMs))
-			return kSwipeTap;
-		return kSwipePending;
-	}
-	if (elapsedMs > maxMs)
-		return kSwipeTimeout;
+// Classifies a pad stroke. It is decided once, at release: maxMove is the
+// largest Chebyshev distance from the press point seen during the stroke and
+// dx/dy the release position minus the press point. Holding still does
+// nothing, so a slow start can still become a swipe.
+inline SwipeResult classifyPadStroke(unsigned int elapsedMs, int maxMove, int dx, int dy, bool released,
+                                     int minDistance, unsigned int maxMs) {
 	if (!released)
 		return kSwipePending;
+	if (maxMove < minDistance)
+		return kSwipeTap;
+	if (elapsedMs > maxMs)
+		return kSwipeTimeout;
 	return swipeDirection(dx, dy, minDistance);
 }
 
@@ -338,6 +332,198 @@ inline int swipeArrowDef(SwipeResult r) {
 inline const char *swipeName(SwipeResult r) {
 	static const char *const names[] = { "pending", "tap", "up", "down", "left", "right", "ambiguous", "timeout" };
 	return (r >= kSwipePending && r <= kSwipeTimeout) ? names[r] : "none";
+}
+
+// Pad artwork. Nothing is stored in the port: the pad is built at run time from
+// the game's own arrow panel (PLAYFLD) as loaded for EOB1 or EOB2. Each stock
+// arrow sits on a flat face with a one-pixel bevel; the pad reuses the face
+// colour, the bevel colours and the forward, back and turn glyphs.
+struct Rect {
+	int x, y, w, h; // w and h are sizes, not inclusive offsets
+};
+
+enum {
+	kPadGlyphForward = 0,
+	kPadGlyphBack,
+	kPadGlyphTurnLeft,
+	kPadGlyphTurnRight,
+	kPadGlyphs
+};
+
+inline int padGlyphForSwipe(SwipeResult r) {
+	switch (r) {
+	case kSwipeForward:
+		return kPadGlyphForward;
+	case kSwipeBack:
+		return kPadGlyphBack;
+	case kSwipeTurnLeft:
+		return kPadGlyphTurnLeft;
+	case kSwipeTurnRight:
+		return kPadGlyphTurnRight;
+	default:
+		return -1;
+	}
+}
+
+struct MovePad {
+	Rect box;               // pad panel including its bevel (page coordinates)
+	Rect glyph[kPadGlyphs]; // stock faces the glyphs are copied from
+	int dstX[kPadGlyphs], dstY[kPadGlyphs];
+	unsigned char face, light, dark;
+};
+
+// Finds the flat face of one stock arrow inside its button box (inclusive,
+// page coordinates, clipped to the image) in an image whose top-left pixel is page (originX, originY).
+// The face colour is the most common colour in the box; face rows and columns
+// are the runs through the box centre with at least two face pixels, so the
+// bevel and separator lines (which have none) bound them.
+inline bool findArrowFace(const unsigned char *img, int pitch, int imgW, int imgH, int originX, int originY,
+                          const Area &box, Rect &face, unsigned char &faceColor) {
+	int x0 = box.x - originX, y0 = box.y - originY, x1 = x0 + box.w, y1 = y0 + box.h;
+	if (x0 < 0)
+		x0 = 0;
+	if (y0 < 0)
+		y0 = 0;
+	if (x1 >= imgW)
+		x1 = imgW - 1;
+	if (y1 >= imgH)
+		y1 = imgH - 1;
+	if (x1 <= x0 || y1 <= y0)
+		return false;
+	unsigned int hist[256] = { 0 };
+	for (int y = y0; y <= y1; ++y)
+		for (int x = x0; x <= x1; ++x)
+			++hist[img[y * pitch + x]];
+	int best = 0;
+	for (int c = 1; c < 256; ++c)
+		if (hist[c] > hist[best])
+			best = c;
+	faceColor = (unsigned char)best;
+
+	int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+	int left = cx, right = cx, top = cy, bottom = cy;
+	struct Count {
+		static int row(const unsigned char *img, int pitch, int y, int x0, int x1, unsigned char c) {
+			int n = 0;
+			for (int x = x0; x <= x1; ++x)
+				n += img[y * pitch + x] == c;
+			return n;
+		}
+		static int col(const unsigned char *img, int pitch, int x, int y0, int y1, unsigned char c) {
+			int n = 0;
+			for (int y = y0; y <= y1; ++y)
+				n += img[y * pitch + x] == c;
+			return n;
+		}
+	};
+	if (Count::row(img, pitch, cy, x0, x1, faceColor) < 2 || Count::col(img, pitch, cx, y0, y1, faceColor) < 2)
+		return false;
+	while (top > y0 && Count::row(img, pitch, top - 1, x0, x1, faceColor) >= 2)
+		--top;
+	while (bottom < y1 && Count::row(img, pitch, bottom + 1, x0, x1, faceColor) >= 2)
+		++bottom;
+	while (left > x0 && Count::col(img, pitch, left - 1, top, bottom, faceColor) >= 2)
+		--left;
+	while (right < x1 && Count::col(img, pitch, right + 1, top, bottom, faceColor) >= 2)
+		++right;
+	// The face must be bounded by its bevel inside the box on every side.
+	if (top == y0 || bottom == y1 || left == x0 || right == x1 || right - left < 7 || bottom - top < 7)
+		return false;
+	face.x = left + originX;
+	face.y = top + originY;
+	face.w = right - left + 1;
+	face.h = bottom - top + 1;
+	return true;
+}
+
+// Lays out the pad from the six stock arrow boxes (defs 49-54 in arrowArea
+// order). The pad covers all six faces plus a one-pixel bevel. Forward and
+// back keep their stock places; the turn glyphs move to the middle of the
+// left and right edges, so the glyphs form a cross that matches the swipes.
+inline bool layoutMovePad(const unsigned char *img, int pitch, int imgW, int imgH, int originX, int originY,
+                          const Area boxes[6], MovePad &pad) {
+	Rect faces[6];
+	unsigned char colors[6];
+	for (int i = 0; i < 6; ++i) {
+		if (!findArrowFace(img, pitch, imgW, imgH, originX, originY, boxes[i], faces[i], colors[i]) || colors[i] != colors[0])
+			return false;
+	}
+	int l = faces[0].x, t = faces[0].y, r = faces[0].x + faces[0].w, b = faces[0].y + faces[0].h;
+	for (int i = 1; i < 6; ++i) {
+		if (faces[i].x < l)
+			l = faces[i].x;
+		if (faces[i].y < t)
+			t = faces[i].y;
+		if (faces[i].x + faces[i].w > r)
+			r = faces[i].x + faces[i].w;
+		if (faces[i].y + faces[i].h > b)
+			b = faces[i].y + faces[i].h;
+	}
+	pad.box.x = l - 1;
+	pad.box.y = t - 1;
+	pad.box.w = r - l + 2;
+	pad.box.h = b - t + 2;
+	if (pad.box.x < originX || pad.box.y < originY || pad.box.x + pad.box.w > originX + imgW || pad.box.y + pad.box.h > originY + imgH)
+		return false;
+
+	const Rect &fwd = faces[0];
+	pad.face = colors[0];
+	pad.light = img[(fwd.y - 1 - originY) * pitch + fwd.x - originX];
+	pad.dark = img[(fwd.y + 1 - originY) * pitch + fwd.x - 1 - originX];
+	if (pad.light == pad.face || pad.dark == pad.face || pad.light == pad.dark)
+		return false;
+
+	static const int source[kPadGlyphs] = { 0, 1, 4, 5 }; // forward, back, turn left, turn right
+	for (int g = 0; g < kPadGlyphs; ++g) {
+		pad.glyph[g] = faces[source[g]];
+		pad.dstX[g] = pad.glyph[g].x;
+		pad.dstY[g] = pad.glyph[g].y;
+	}
+	const int midY = pad.box.y + pad.box.h / 2;
+	pad.dstY[kPadGlyphTurnLeft] = midY - pad.glyph[kPadGlyphTurnLeft].h / 2;
+	pad.dstY[kPadGlyphTurnRight] = midY - pad.glyph[kPadGlyphTurnRight].h / 2;
+	return true;
+}
+
+// Renders the pad into dst (pad.box.w x pad.box.h). The idle pad is one raised
+// panel in the stock bevel colours with the four glyphs. A flash (glyph index)
+// shows the panel pressed, with only the accepted command's glyph, nudged one
+// pixel down and right like a pressed button.
+inline void renderMovePad(unsigned char *dst, const unsigned char *img, int pitch, int originX, int originY,
+                          const MovePad &pad, int flash) {
+	const int w = pad.box.w, h = pad.box.h;
+	const unsigned char topRight = flash < 0 ? pad.light : pad.dark;
+	const unsigned char bottomLeft = flash < 0 ? pad.dark : pad.light;
+	for (int i = 0; i < w * h; ++i)
+		dst[i] = pad.face;
+	for (int x = 0; x < w; ++x) {
+		dst[x] = topRight;
+		dst[(h - 1) * w + x] = bottomLeft;
+	}
+	for (int y = 0; y < h; ++y) {
+		dst[y * w + w - 1] = topRight;
+		dst[y * w] = bottomLeft;
+	}
+	dst[w - 1] = topRight;
+	dst[(h - 1) * w] = bottomLeft;
+
+	const int shift = flash < 0 ? 0 : 1;
+	for (int g = 0; g < kPadGlyphs; ++g) {
+		if (flash >= 0 && g != flash)
+			continue;
+		const Rect &src = pad.glyph[g];
+		for (int y = 0; y < src.h; ++y) {
+			int dy = pad.dstY[g] + shift + y - pad.box.y;
+			if (dy < 1 || dy > h - 2)
+				continue;
+			for (int x = 0; x < src.w; ++x) {
+				int dx = pad.dstX[g] + shift + x - pad.box.x;
+				if (dx < 1 || dx > w - 2)
+					continue;
+				dst[dy * w + dx] = img[(src.y + y - originY) * pitch + src.x + x - originX];
+			}
+		}
+	}
 }
 
 // Millisecond clock comparison that survives the 32-bit counter wrapping.

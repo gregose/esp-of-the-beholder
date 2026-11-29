@@ -992,10 +992,12 @@ void EoBCoreEngine::initMenus() {
 		{  19,  12,  54, 158,  14,  50,  3  },
 		{  73,  12,  71, 158,  14,   0,  3  },
 		{  8,  128, 122,  40,  14,  19,  7  },
+		{  74,  12,  88, 158,  14,   0,  3  }, // non-original (#33): touch movement, used only with touch controls
 		{  18,  12,  20, 158,  14,  32,  3  },
 		{  19,  12,  37, 158,  14,  50,  3  },
 		{  73,  12,  54, 158,  14,   0,  3  },
-		{  8,  128, 122,  40,  14,  19,  7  }
+		{  8,  128, 122,  40,  14,  19,  7  },
+		{  74,  12,  71, 158,  14,   0,  3  }  // non-original (#33)
 	};
 
 	static const EoBMenuButtonDef buttonDefsChineseEOB2[] = {
@@ -1171,9 +1173,14 @@ void EoBCoreEngine::initMenus() {
 		}
 		if (_flags.platform == Common::kPlatformDOS && _flags.lang != Common::Language::ZH_TWN && ConfMan.hasDefault("game_autosave")) {
 			_menuDefs[2].numButtons = _prefMenuDeviceVolume ? 5 : 4;
-			_menuDefs[2].firstButtonStrId = _prefMenuDeviceVolume ? 56 : 61;
-			_prefMenuPlatformOffset = _prefMenuDeviceVolume ? 44 : 49;
+			_menuDefs[2].firstButtonStrId = _prefMenuDeviceVolume ? 56 : 62;
+			_prefMenuPlatformOffset = _prefMenuDeviceVolume ? 44 : 50;
 			_prefMenuGameAutosave = true;
+			// non-original (#33): "Movement: Arrows / Swipe pad" after Done, so
+			// the stock button indices stay as they are
+			_prefMenuMovePad = _configTouchControls && !_flags.useHiRes && !_flags.useHiColorMode;
+			if (_prefMenuMovePad)
+				_menuDefs[2].numButtons++;
 		}
 	}
 }

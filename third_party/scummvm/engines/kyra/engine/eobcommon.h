@@ -24,6 +24,7 @@
 
 #if defined(ENABLE_EOB) || defined(ENABLE_LOL)
 #include "kyra/engine/kyra_rpg.h"
+#include "kyra/engine/eob_touch.h"
 #endif // (ENABLE_EOB || ENABLE_LOL)
 
 #ifdef ENABLE_EOB
@@ -892,18 +893,36 @@ protected:
 	int _touchHeldArrow;
 	uint32 _touchArrowNextRepeat;
 	int _touchArrowRepeats;
-	// non-original: swipes on the 3D view (ESP of the Beholder #33)
+	// non-original: optional swipe pad instead of the arrows (ESP of the Beholder #33)
 	int _configTouchSwipeDistance;
 	int _configTouchSwipeMaxMs;
-	bool touch_sceneSwipeAllowed();
-	void touch_updateSceneSwipe();
-	bool _touchSwipeActive;
-	bool _touchSwipeTimedOut;
-	Event _touchSwipeDown;
-	int _touchSwipeX;
-	int _touchSwipeY;
-	int _touchSwipeMaxMove;
-	uint32 _touchSwipeStart;
+	int _configTouchPadFlashMs;
+	bool _configTouchMovePad;
+	void setTouchMovePad(bool enabled);
+	bool interceptPointerEvent(const Common::Event &event) override;
+	bool touch_movePadShown() const;
+	bool touch_movePadOwnsArea();
+	bool touch_movePadLive();
+	void touch_setupMovePad();
+	void touch_drawMovePad(int page, int flash);
+	void touch_refreshMovePad();
+	void touch_updateMovePad();
+	enum {
+		kTouchPadArtW = 68,
+		kTouchPadArtH = 55
+	};
+	EoBTouch::MovePad _touchPad;
+	bool _touchPadReady;
+	uint8 _touchPadArt[kTouchPadArtW * kTouchPadArtH];
+	uint8 _touchPadBuf[kTouchPadArtW * kTouchPadArtH];
+	bool _touchPadStroke;
+	int _touchPadX;
+	int _touchPadY;
+	int _touchPadMaxMove;
+	uint32 _touchPadStart;
+	EoBTouch::SwipeResult _touchPadCommand;
+	bool _touchPadFlashing;
+	uint32 _touchPadFlashUntil;
 
 	Graphics::Surface _thumbNail;
 
@@ -1288,6 +1307,7 @@ protected:
 	int _prefMenuPlatformOffset;
 	bool _prefMenuDeviceVolume;
 	bool _prefMenuGameAutosave;
+	bool _prefMenuMovePad; // non-original (#33)
 	bool _configMouse;
 	bool _config2431;
 	int _mouseSpeed;

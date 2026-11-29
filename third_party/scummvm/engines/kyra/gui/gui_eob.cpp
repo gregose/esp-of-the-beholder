@@ -55,6 +55,7 @@ Button *EoBCoreEngine::gui_getButton(Button *buttonList, int index) {
 void EoBCoreEngine::gui_drawPlayField(bool refresh, bool screenUpdt) {
 	_screen->loadEoBBitmap("PLAYFLD", _cgaMappingDeco, 5, 3, 2);
 	int cp = _screen->setCurPage(2);
+	touch_setupMovePad(); // non-original (#33)
 	if (_flags.lang == Common::Language::ZH_TWN) {
 		Screen::FontId of = _screen->setFont(Screen::FID_CHINESE_FNT);
 		_screen->fillRect(291, 180, 317, 195, guiSettings()->colors.fill);
@@ -1119,6 +1120,7 @@ int EoBCoreEngine::clickedCamp(Button *button) {
 	_screen->setCurPage(0);
 	const ScreenDim *dm = _screen->getScreenDim(10);
 	_screen->copyRegion(dm->sx << 3, dm->sy, dm->sx << 3, dm->sy, dm->w << 3, dm->h, 2, 0, Screen::CR_NO_P_CHECK);
+	touch_refreshMovePad(); // non-original (#33): Preferences may have changed the movement mode
 
 	_screen->updateScreen();
 
@@ -1583,123 +1585,189 @@ void EoBCoreEngine::touch_updateArrowHold(int inputResult) {
 	_touchArrowNextRepeat = _system->getMillis() + EoBTouch::repeatInterval(def, _configTouchRepeatStepMs, _configTouchRepeatTurnMs);
 }
 
-// non-original (ESP of the Beholder #33). A swipe on the 3D view may move the
-// party only where the movement arrows themselves are live: their buttons are
-// in the active list (not the camp menu, dialogue, swap mode or another modal
-// list), the spellbook is closed and no place swap or touch keyboard is up.
-bool EoBCoreEngine::touch_sceneSwipeAllowed() {
-	return _flags.platform != Common::kPlatformSegaCD && !_updateFlags && _exchangeCharacterId == -1 &&
-		!_gui->_touchKb && touch_findActiveButton(EoBTouch::kFirstArrowDef) != 0;
+// non-original (ESP of the Beholder #33): optional swipe pad. Chosen in
+// Preferences, it replaces the six movement arrows and their touch areas with
+// one pad built from the game's own arrow panel. Strokes are captured as the
+// events arrive (interceptPointerEvent), so no other input loop can see or
+// swallow them, and become at most one stock arrow action in the main loop.
+
+void EoBCoreEngine::setTouchMovePad(bool enabled) {
+	ConfMan.setBool("eob_touch_move_pad", enabled, Common::ConfigManager::kApplicationDomain);
+	ConfMan.flushToDisk();
+	_configTouchMovePad = enabled;
+	_touchPadStroke = false;
+	_touchPadCommand = EoBTouch::kSwipePending;
+	debugC(kDebugLevelTouch, "eob-touch: movement %s", enabled ? "swipe pad" : "arrows");
 }
 
-// Called once per main-loop frame in touch mode, before checkInput(). A left
-// press that starts in the 3D view is taken off the event queue and tracked
-// without blocking the game. If it never strays eob_touch_swipe_distance before
-// release, or stays within eob_touch_move_tolerance for eob_touch_longpress_ms,
-// it is put back so the stock scene buttons handle it as before. Otherwise it
-// becomes at most one movement arrow action and its release is dropped, so
-// nothing else fires.
-void EoBCoreEngine::touch_updateSceneSwipe() {
+bool EoBCoreEngine::touch_movePadShown() const {
+	return _prefMenuMovePad && _configTouchMovePad && _touchPadReady;
+}
+
+// The pad owns its area wherever the hidden arrows would take a press: their
+// buttons are in the active list (not the camp menu, automap, dialogue or
+// another modal list) and no touch keyboard is up. It only sends commands
+// when no place swap is in progress either.
+bool EoBCoreEngine::touch_movePadOwnsArea() {
+	return touch_movePadShown() && !_gui->_touchKb && touch_findActiveButton(EoBTouch::kFirstArrowDef) != 0;
+}
+
+bool EoBCoreEngine::touch_movePadLive() {
+	return _exchangeCharacterId == -1 && touch_movePadOwnsArea();
+}
+
+// Called with PLAYFLD freshly loaded on page 2: keep the arrow panel and lay
+// the pad out on it. If the artwork is not recognised the arrows stay.
+void EoBCoreEngine::touch_setupMovePad() {
+	_touchPadReady = false;
+	_touchPadFlashing = false;
+	if (!_prefMenuMovePad)
+		return;
+	EoBTouch::Area env;
+	EoBTouch::movePadArea(env);
+	_screen->copyRegionToBuffer(2, env.x, env.y, kTouchPadArtW, kTouchPadArtH, _touchPadArt);
+	EoBTouch::Area boxes[6];
+	for (int i = 0; i < 6; ++i) {
+		const EoBGuiButtonDef &d = _buttonDefs[EoBTouch::kFirstArrowDef + i];
+		boxes[i].x = d.x - 2;
+		boxes[i].y = d.y - 2;
+		boxes[i].w = d.w + 4;
+		boxes[i].h = d.h + 4;
+	}
+	_touchPadReady = EoBTouch::layoutMovePad(_touchPadArt, kTouchPadArtW, kTouchPadArtW, kTouchPadArtH, env.x, env.y, boxes, _touchPad);
+	if (_touchPadReady) {
+		debugC(kDebugLevelTouch, "eob-touch: pad box x=%d y=%d w=%d h=%d", _touchPad.box.x, _touchPad.box.y, _touchPad.box.w, _touchPad.box.h);
+		if (touch_movePadShown())
+			touch_drawMovePad(2, -1);
+	} else {
+		debugC(kDebugLevelTouch, "eob-touch: pad unavailable (arrow panel not recognised)");
+	}
+}
+
+// Draws the pad (flash: -1 idle, else EoBTouch glyph index) or, in Arrows
+// mode, the stock arrow panel back.
+void EoBCoreEngine::touch_drawMovePad(int page, int flash) {
+	if (!_touchPadReady)
+		return;
+	EoBTouch::Area env;
+	EoBTouch::movePadArea(env);
+	const EoBTouch::Rect &b = _touchPad.box;
+	if (touch_movePadShown()) {
+		EoBTouch::renderMovePad(_touchPadBuf, _touchPadArt, kTouchPadArtW, env.x, env.y, _touchPad, flash);
+	} else {
+		for (int y = 0; y < b.h; ++y)
+			memcpy(_touchPadBuf + y * b.w, _touchPadArt + (b.y - env.y + y) * kTouchPadArtW + b.x - env.x, b.w);
+	}
+	_screen->copyBlockToPage(page, b.x, b.y, b.w, b.h, _touchPadBuf);
+}
+
+// After the camp menu (where the mode can change) put the current mode on the
+// play field pages.
+void EoBCoreEngine::touch_refreshMovePad() {
+	_touchPadFlashing = false;
+	_touchPadStroke = false;
+	_touchPadCommand = EoBTouch::kSwipePending;
+	touch_drawMovePad(2, -1);
+	touch_drawMovePad(0, -1);
+}
+
+bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {
+	if (!_touchPadStroke && !touch_movePadShown())
+		return false;
+	const int x = event.mouse.x;
+	const int y = event.mouse.y - _transOffsY;
+	EoBTouch::Area pad;
+	EoBTouch::movePadArea(pad);
+
+	switch (event.type) {
+	case Common::EVENT_LBUTTONDOWN:
+		if (_touchPadStroke) {
+			// A new press means this stroke's release never arrived.
+			debugC(kDebugLevelTouch, "eob-touch: pad lost release -> none");
+			_touchPadStroke = false;
+		}
+		// Owned even during a place swap so the hidden arrows never see it.
+		if (!EoBTouch::areaContains(pad, x, y) || !touch_movePadOwnsArea())
+			return false;
+		_touchPadStroke = true;
+		_touchPadX = x;
+		_touchPadY = y;
+		_touchPadMaxMove = 0;
+		_touchPadStart = _system->getMillis();
+		return true;
+
+	case Common::EVENT_MOUSEMOVE:
+		if (_touchPadStroke)
+			_touchPadMaxMove = MAX(_touchPadMaxMove, EoBTouch::moveDistance(x - _touchPadX, y - _touchPadY));
+		return false;
+
+	case Common::EVENT_LBUTTONUP: {
+		if (!_touchPadStroke)
+			return false;
+		_touchPadStroke = false;
+		const int dx = x - _touchPadX;
+		const int dy = y - _touchPadY;
+		_touchPadMaxMove = MAX(_touchPadMaxMove, EoBTouch::moveDistance(dx, dy));
+		EoBTouch::SwipeResult r = EoBTouch::classifyPadStroke(_system->getMillis() - _touchPadStart, _touchPadMaxMove, dx, dy, true,
+			_configTouchSwipeDistance, _configTouchSwipeMaxMs);
+		if (EoBTouch::swipeArrowDef(r) < 0)
+			debugC(kDebugLevelTouch, "eob-touch: pad %s dx=%d dy=%d -> none", EoBTouch::swipeName(r), dx, dy);
+		else if (!touch_movePadLive())
+			debugC(kDebugLevelTouch, "eob-touch: pad %s -> none (swap)", EoBTouch::swipeName(r));
+		else if (_touchPadCommand != EoBTouch::kSwipePending)
+			debugC(kDebugLevelTouch, "eob-touch: pad %s -> none (busy)", EoBTouch::swipeName(r));
+		else
+			_touchPadCommand = r;
+		return true;
+	}
+
+	case Common::EVENT_RBUTTONDOWN:
+	case Common::EVENT_RBUTTONUP:
+		// No hidden right-click strafe under the pad.
+		return EoBTouch::areaContains(pad, x, y) && touch_movePadOwnsArea();
+
+	default:
+		return false;
+	}
+}
+
+// Called once per main-loop frame in touch mode, before checkInput().
+void EoBCoreEngine::touch_updateMovePad() {
+	if (!_touchPadReady)
+		return;
 	updateInput();
 
-	if (!_touchSwipeActive) {
-		if (_eventList.empty() || _eventList.begin()->event.type != Common::EVENT_LBUTTONDOWN || !touch_sceneSwipeAllowed())
-			return;
-		const Common::Event &down = _eventList.begin()->event;
-		int x = down.mouse.x;
-		int y = down.mouse.y - _transOffsY;
-		if (_flags.useHiRes) {
-			x >>= 1;
-			y >>= 1;
-		}
-		EoBTouch::Area view;
-		EoBTouch::sceneViewport(_sceneXoffset, view);
-		if (!EoBTouch::areaContains(view, x, y))
-			return;
-		_touchSwipeDown = *_eventList.begin();
-		_eventList.erase(_eventList.begin());
-		_touchSwipeActive = true;
-		_touchSwipeTimedOut = false;
-		_touchSwipeX = x;
-		_touchSwipeY = y;
-		_touchSwipeMaxMove = 0;
-		_touchSwipeStart = _system->getMillis();
+	if (_touchPadStroke && !(_eventMan->getButtonState() & Common::EventManager::LBUTTON)) {
+		// Another loop polled the release away (e.g. a screen shake).
+		debugC(kDebugLevelTouch, "eob-touch: pad lost release -> none");
+		_touchPadStroke = false;
 	}
 
-	// This stroke's release. Another press first, or the button up with no
-	// release queued, means some other input loop took the release.
-	Common::List<Event>::iterator up = _eventList.end();
-	bool lost = false;
-	for (Common::List<Event>::iterator i = _eventList.begin(); i != _eventList.end(); ++i) {
-		if (i->event.type == Common::EVENT_LBUTTONUP) {
-			up = i;
-			break;
-		}
-		if (i->event.type == Common::EVENT_LBUTTONDOWN) {
-			lost = true;
-			break;
+	if (_touchPadCommand != EoBTouch::kSwipePending) {
+		EoBTouch::SwipeResult r = _touchPadCommand;
+		_touchPadCommand = EoBTouch::kSwipePending;
+		int def = EoBTouch::swipeArrowDef(r);
+		Button *button = touch_movePadLive() ? touch_findActiveButton(def) : 0;
+		if (!button) {
+			debugC(kDebugLevelTouch, "eob-touch: pad %s -> none (modal)", EoBTouch::swipeName(r));
+		} else {
+			debugC(kDebugLevelTouch, "eob-touch: pad %s -> %s", EoBTouch::swipeName(r), EoBTouch::arrowName(def));
+			// Feedback first: it shows the command was taken even if a wall blocks it.
+			touch_drawMovePad(0, EoBTouch::padGlyphForSwipe(r));
+			_screen->updateScreen();
+			_touchPadFlashing = true;
+			_touchPadFlashUntil = _system->getMillis() + _configTouchPadFlashMs;
+			(*button->buttonCallback)(button);
 		}
 	}
-	const bool released = up != _eventList.end();
-	if (!released && !lost && !(_eventMan->getButtonState() & Common::EventManager::LBUTTON))
-		lost = true;
-	if (lost) {
-		debugC(kDebugLevelTouch, "eob-touch: swipe lost release -> none");
-		_touchSwipeActive = false;
-		return;
-	}
 
-	Common::Point pos;
-	if (released) {
-		pos = Common::Point(up->event.mouse.x, up->event.mouse.y - _transOffsY);
-		if (_flags.useHiRes) {
-			pos.x >>= 1;
-			pos.y >>= 1;
+	if (_touchPadFlashing && EoBTouch::timeReached(_system->getMillis(), _touchPadFlashUntil)) {
+		_touchPadFlashing = false;
+		if (touch_movePadShown()) {
+			touch_drawMovePad(0, -1);
+			_screen->updateScreen();
 		}
-	} else {
-		pos = getMousePos();
 	}
-	const int dx = pos.x - _touchSwipeX;
-	const int dy = pos.y - _touchSwipeY;
-	_touchSwipeMaxMove = MAX(_touchSwipeMaxMove, EoBTouch::moveDistance(dx, dy));
-
-	EoBTouch::SwipeResult result = EoBTouch::kSwipeTimeout;
-	if (!_touchSwipeTimedOut)
-		result = EoBTouch::classifySwipe(_system->getMillis() - _touchSwipeStart, _touchSwipeMaxMove, dx, dy, released,
-			_configTouchLongPressMs, _configTouchMoveTolerance, _configTouchSwipeDistance, _configTouchSwipeMaxMs);
-
-	if (result == EoBTouch::kSwipePending)
-		return;
-
-	if (result == EoBTouch::kSwipeTap) {
-		debugC(kDebugLevelTouch, "eob-touch: view tap x=%d y=%d -> press", _touchSwipeX, _touchSwipeY);
-		_eventList.push_front(_touchSwipeDown);
-		_touchSwipeActive = false;
-		return;
-	}
-
-	if (result == EoBTouch::kSwipeTimeout) {
-		if (!_touchSwipeTimedOut)
-			debugC(kDebugLevelTouch, "eob-touch: swipe timeout -> none");
-		_touchSwipeTimedOut = true;
-		if (released) {
-			_eventList.erase(up);
-			_touchSwipeActive = false;
-		}
-		return;
-	}
-
-	_eventList.erase(up);
-	_touchSwipeActive = false;
-
-	int def = EoBTouch::swipeArrowDef(result);
-	Button *button = (def >= 0 && touch_sceneSwipeAllowed()) ? touch_findActiveButton(def) : 0;
-	if (!button) {
-		debugC(kDebugLevelTouch, "eob-touch: swipe %s dx=%d dy=%d -> none", EoBTouch::swipeName(result), dx, dy);
-		return;
-	}
-	debugC(kDebugLevelTouch, "eob-touch: swipe %s -> %s", EoBTouch::swipeName(result), EoBTouch::arrowName(def));
-	(*button->buttonCallback)(button);
 }
 
 int EoBCoreEngine::clickedSceneThrowItem(Button *button) {
@@ -1974,7 +2042,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 	_dlgButtonHeight2(vm && vm->game() == GI_EOB2 && vm->gameFlags().lang == Common::Language::ZH_TWN ? 17 : 14),
 	_dlgButtonLabelYOffs(vm && vm->game() == GI_EOB2 && vm->gameFlags().lang == Common::Language::ZH_TWN ? 1 : 3) {
 
-	_menuStringsPrefsTemp = new char*[5]();
+	_menuStringsPrefsTemp = new char*[6]();
 	_saveSlotStringsTemp = new char*[6];
 	for (int i = 0; i < 6; i++) {
 		_saveSlotStringsTemp[i] = new char[52]();
@@ -2045,7 +2113,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 
 GUI_EoB::~GUI_EoB() {
 	if (_menuStringsPrefsTemp) {
-		for (int i = 0; i < 5; i++)
+		for (int i = 0; i < 6; i++)
 			delete[] _menuStringsPrefsTemp[i];
 		delete[] _menuStringsPrefsTemp;
 	}
@@ -2897,7 +2965,7 @@ void GUI_EoB::runCampMenu() {
 				highlightButton = _vm->gui_getButton(buttonList, s);
 			}
 
-		} else if (inputFlag > 0x8000 && inputFlag < 0x8012) {
+		} else if (inputFlag > 0x8000 && inputFlag < 0x8013) {
 			int i = 0;
 			int cnt = 0;
 
@@ -3073,6 +3141,12 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x8011:
+				if (lastMenu == 2 && _vm->_prefMenuMovePad && !_vm->_prefMenuDeviceVolume) {
+					_vm->setTouchMovePad(!_vm->_configTouchMovePad);
+					newMenu = 2;
+					keepButtons = true;
+					break;
+				}
 				if (lastMenu == 2 && _vm->_prefMenuGameAutosave) {
 					newMenu = 0;
 					break;
@@ -3082,6 +3156,15 @@ void GUI_EoB::runCampMenu() {
 				else
 					_vm->_padSpeed = (_vm->_padSpeed + 1) % 5;
 				newMenu = 2;
+				break;
+
+			case 0x8012:
+				// non-original (#33)
+				if (lastMenu == 2 && _vm->_prefMenuMovePad) {
+					_vm->setTouchMovePad(!_vm->_configTouchMovePad);
+					newMenu = 2;
+					keepButtons = true;
+				}
 				break;
 
 			default:
@@ -5355,6 +5438,12 @@ void GUI_EoB::updateOptionsStrings() {
 		_menuStringsPrefsTemp[4] = new char[autosave.size() + 1];
 		Common::strlcpy(_menuStringsPrefsTemp[4], autosave.c_str(), autosave.size() + 1);
 	}
+	if (_vm->_prefMenuMovePad) {
+		const Common::String movement = Common::String::format("Movement: %s", _vm->_configTouchMovePad ? "Swipe pad" : "Arrows");
+		delete[] _menuStringsPrefsTemp[5];
+		_menuStringsPrefsTemp[5] = new char[movement.size() + 1];
+		Common::strlcpy(_menuStringsPrefsTemp[5], movement.c_str(), movement.size() + 1);
+	}
 }
 
 const char *GUI_EoB::getMenuString(int id) {
@@ -5362,6 +5451,8 @@ const char *GUI_EoB::getMenuString(int id) {
 
 	if (id == 73 && _vm->_prefMenuGameAutosave)
 		return _menuStringsPrefsTemp[4];
+	else if (id == 74 && _vm->_prefMenuMovePad)
+		return _menuStringsPrefsTemp[5];
 	else if (id >= 69)
 		return _vm->_menuStringsTransfer[id - 69];
 	else  if (id == 68)
