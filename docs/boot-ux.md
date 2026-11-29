@@ -145,6 +145,11 @@ plain framed panel with its name.
 
 The font is ScummVM's 5x8 console font, read from the vendored source at build
 time, so the splash and selector never depend on ScummVM being initialised.
+The converter overrides only `.` with a single baseline dot: the original
+glyph is a three-row cross. This boot-only override applies to the selector
+tip, build versions, loading ellipses and notices; glyph width, spacing,
+centring and every other glyph stay unchanged. The vendored font and
+ScummVM's own console rendering are not modified.
 
 Build info comes from the build, not the source tree, so it never dirties
 provenance: `PROJECT_SOURCE_REV` (as for the manifest), `BOOT_VENDOR_DIRTY`

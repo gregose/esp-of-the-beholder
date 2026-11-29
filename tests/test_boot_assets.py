@@ -4,6 +4,7 @@ docs/boot-ux.md asset spec, the generated C (compiled on the host) and the
 committed placeholder PNGs."""
 
 import shutil
+import re
 import struct
 import subprocess
 import tempfile
@@ -113,8 +114,24 @@ class BootAssetTests(unittest.TestCase):
         self.assertEqual(glyphs[ord("!") - 32][1], 0x20)
         self.assertTrue(all(row & 0x07 == 0 for glyph in glyphs for row in glyph))
 
+    def test_boot_period_is_a_baseline_dot_and_other_glyphs_are_unchanged(self):
+        glyphs = boot_assets.parse_console_font(FONT)
+        source = FONT.read_text(encoding="latin-1")
+        for match in re.finditer(r"static const byte glyph(\d+)\[\] = \{([^}]*)\}", source):
+            code = int(match.group(1))
+            if not 32 <= code <= 126:
+                continue
+            original = [int(v, 16) for v in re.findall(r"0x[0-9A-Fa-f]{2}", match.group(2))]
+            with self.subTest(character=chr(code)):
+                if code == ord("."):
+                    self.assertEqual(glyphs[code - 32], [0, 0, 0, 0, 0, 0, 0x20, 0])
+                    self.assertNotEqual(glyphs[code - 32], original)
+                else:
+                    self.assertEqual(glyphs[code - 32], original)
+
     def test_committed_assets_generate_compilable_c(self):
         source = boot_assets.generate_c(ROOT / "assets/boot", FONT)
+        self.assertIn("{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00}, /* 46 */", source)
         self.assertIn('{"eob", &boot_image_tile_eob}', source)
         self.assertIn('{"eob2", &boot_image_tile_eob2}', source)
         self.assertIn("const size_t boot_tile_count = 2;", source)
