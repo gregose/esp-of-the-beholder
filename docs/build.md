@@ -16,6 +16,103 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 - [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
 
+### Muted battery estimate (#66)
+
+Greg selected the always-visible right-border indicator with no hardware
+modification. The explicit Waveshare defaults enable
+`CONFIG_BEHOLDER_BATTERY_STATUS`; the Kconfig default is off and Sunton rejects
+enabling it. Disable it with `# CONFIG_BEHOLDER_BATTERY_STATUS is not set` in
+the selected defaults before a fresh build. No STAT GPIO or charger controls
+are implemented.
+
+The board reads existing GPIO20 / ADC1 channel 4 through curve-fitting
+calibration (`BAT` through R12 200 kΩ / R15 100 kΩ, ratio 3).
+A priority-1 task averages 16 reads every
+`CONFIG_BEHOLDER_BATTERY_SAMPLE_MS` (2000 ms default, 500–10000 range).
+The first five good windows seed the filter from their median; afterward
+the IIR time constant is approximately 30 s. Any ADC/calibration failure,
+voltage outside 2500–4450 mV, or within-window spread above 300 mV produces
+unknown, with explicit transition/error logs. Recovery needs five good
+windows. There are no heap walks in sampling or gameplay polling.
+
+These thresholds are **provisional voltage levels, not percentage/SOC**:
+
+| Icon | Filtered battery voltage | Meaning |
+| --- | --- | --- |
+| Four muted sage bars | ≥3950 mV | High voltage estimate, **not full** |
+| Three bars | 3800–3949 mV | Upper voltage estimate |
+| Two bars | 3680–3799 mV | Middle voltage estimate |
+| One bar | 3550–3679 mV | Lower voltage estimate |
+| Short reserve sliver | 3400–3549 mV | Low estimate; shape differs from one bar |
+| Empty battery with `!` | <3400 mV within the plausible range | Critical advisory; save when convenient |
+| Empty battery with `?` | Startup, invalid/unstable read, recovery | Voltage level unavailable |
+
+Downward crossings apply immediately to the filtered value. An upward
+crossing requires 40 mV hysteresis and 60 s above the next threshold,
+then advances one level. The outline is static dim pewter, bars are
+desaturated sage, and all symbols remain muted: no flashing, red alert,
+automatic saving or shutdown. `CONFIG_BEHOLDER_BATTERY_CAL_OFFSET_MV`
+is a signed battery-voltage correction (default 0, range ±200 mV);
+change it only after meter comparison.
+
+**Physical state → displayed state (stock versus future STAT):**
+
+| Physical condition | Stock board, implemented now | Future electrically validated STAT input only |
+| --- | --- | --- |
+| Battery powering the board, USB disconnected | Estimated bars / sliver / `!` from voltage | Same if STAT is high; unpowered STAT behavior requires validation |
+| USB attached, battery charging | Same voltage icons; charging raises voltage optimistically | Stable STAT low could show a muted bolt replacing bars |
+| USB attached, charging ended | Same voltage icons, not “full” | STAT high remains the same ambiguous estimated icon |
+| USB attached, no battery | Could show high bars, low level, or `?`; presence cannot be inferred | Behavior undocumented; no “no battery” claim |
+| Charger fault/stopped | Same voltage icons or `?`; **not a fault detector** | STAT behavior undocumented; cannot diagnose fault |
+| Failed/unstable voltage read | `?` | `?`; no charging claim from an invalid/unvalidated input |
+
+The future bolt is a comparison only: it is not in firmware. STAT high
+cannot distinguish battery use, USB charge-ended, no battery or fault;
+voltage cannot recover that missing distinction. Neither path supports
+precise percentage or time remaining. Battery label/chemistry, meter
+calibration, on-battery thresholds, and charger/no-battery behavior remain
+unverified; the stated 2000 mAh capacity does not establish them.
+
+**Composition and title coverage.** A 48×28 logical-pixel footprint
+(45×21 lit glyph) sits at y=16, centered in the right black border when
+at least 56 pixels are available. The board never rescales the source
+to make room or draws over game art. Full-panel ScummVM overlays and
+surfaces without sufficient right margin hide it; returning to a
+letterboxed game restores it. This is shared by EOB and Kyra without
+engine/Camp/font/palette edits. Each destination buffer tracks its own
+decoration; invalidation, swaps and geometry changes repaint or remove
+it before rotation. Idle-game changes request a board-owned present
+through `board_display_needs_present()`. The icon task never touches
+framebuffers, audio, SD or saves.
+
+**Verification loop.** In the pinned SBX, run
+`python -m unittest discover -s tests -p 'test_battery_status.py' -v`
+and the existing scanout/rotation tests, then a fresh debug Waveshare build.
+The pure-C tests cover threshold boundaries, median startup, recovery,
+noise rejection, asymmetric hysteresis, alternating buffers, unchanged
+frames, invalidation, rotation and authoritative full-panel overlays.
+Also build disabled Waveshare and normal Sunton configurations;
+enabling the option on Sunton must fail configuration.
+
+For the exclusively assigned ESP32-P4, identify the chip and compare the
+installed partition table before a save-preserving app-only flash
+(documented below). Capture boot logs, load an existing save without
+overwriting it, capture a gameplay frame with `tools.host_device
+screenshot`, and CRC-decode in SBX using `tools.decode_screenshot`.
+One brief movement/menu check suffices; no long discharge test.
+Greg must assess physical legibility/distraction, any unplug/replug
+comparison, cell-label information and meter calibration. Screenshots
+prove framebuffer composition, not panel stability. EOB2/Kyrandia
+hardware execution is not established by shared rendering or host tests.
+
+**Troubleshooting.** `waveshare-battery` logs identify initial sampling,
+level transitions and invalid/recovered windows. Persistent `?` means
+check ADC initialization/calibration errors and the schematic divider,
+not replace it with a fake level. High bars on USB/no battery are an
+explicit sensing limitation. No icon on a full-panel overlay or a
+source with insufficient right margin is intentional. Do not add
+STAT wiring or USB-sense circuitry while investigating this stock path.
+
 ## 1. Prepare an isolated SBX
 
 Use your session's worktree, never the primary checkout. Keep Git operations on the host. SBX is the `sbx` CLI connected to its own local `sandboxd` daemon; it is not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. Never invoke those alternatives. If SBX fails, stop and report instead of switching runtimes. Check `sbx daemon status`; if stopped, start it with `sbx daemon start`. Ask Greg before widening SBX network policy.

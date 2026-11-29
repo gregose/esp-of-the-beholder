@@ -41,3 +41,4 @@ CONFIG_CODEC_ES8311_SUPPORT=y
 # replaying stale buffers; the underrun callback is IRAM_ATTR with a static
 # internal-RAM context.
 CONFIG_I2S_ISR_IRAM_SAFE=y
+CONFIG_BEHOLDER_BATTERY_STATUS=y

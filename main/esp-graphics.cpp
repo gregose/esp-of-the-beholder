@@ -261,7 +261,7 @@ void EspGraphicsManager::updateScreen() {
 
 	scanout_source_t src = {};
 	Common::Rect &dirty = _overlayVisible ? _overlayDirty : _dirty;
-	if (dirty.isEmpty() && !_sourceDirty && !_cursorDirty) {
+	if (dirty.isEmpty() && !_sourceDirty && !_cursorDirty && !board_display_needs_present()) {
 		xSemaphoreGive(_panelLock);
 		return;
 	}

@@ -8,6 +8,11 @@
 #include "board_display.h"
 #include "board_waveshare_esp32_p4_wifi6_touch_lcd_5.h"
 #include "panel_rotate.h"
+#include "sdkconfig.h"
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+#include "battery_indicator.h"
+#include "board_waveshare_esp32_p4_wifi6_touch_lcd_5_battery.h"
+#endif
 
 #include <string.h>
 
@@ -59,6 +64,11 @@ static int64_t present_window_started_us;
 static uint64_t rotate_us_total;
 static uint32_t rotate_us_max;
 static uint64_t rotated_pixels_total;
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+static battery_indicator_buffer_t battery_buffers[2];
+static battery_level_t battery_presented = BATTERY_UNKNOWN;
+static bool battery_visible;
+#endif
 
 /* Runs with cache disabled (CONFIG_LCD_DSI_ISR_CACHE_SAFE): keep it in IRAM and
  * touch only internal RAM. */
@@ -203,6 +213,13 @@ esp_err_t board_display_init(void)
                  PANEL_WIDTH, PANEL_HEIGHT, WIDTH, HEIGHT,
                  (unsigned)WAVESHARE_P4_PANEL_ROTATION * 90,
                  framebuffers[0], framebuffers[1]);
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+        const esp_err_t battery_err = waveshare_battery_start();
+        if (battery_err != ESP_OK) {
+            ESP_LOGE(TAG, "battery sensor init failed: %s; showing unknown",
+                     esp_err_to_name(battery_err));
+        }
+#endif
     }
     return err;
 }
@@ -393,6 +410,15 @@ panel_rect_t board_display_placement(int src_width, int src_height)
     return panel_fit_rect(WIDTH, HEIGHT, src_width, src_height);
 }
 
+bool board_display_needs_present(void)
+{
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+    return battery_visible && waveshare_battery_level() != battery_presented;
+#else
+    return false;
+#endif
+}
+
 static void log_present_stats(int64_t now)
 {
     if (!present_window_started_us) {
@@ -446,10 +472,23 @@ esp_err_t board_display_present(const scanout_source_t *src, const display_rect_
     }
     int row_start = PANEL_HEIGHT, row_end = 0;
     rotate_rects(target, presenter->written, presenter->written_count, &row_start, &row_end);
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+    const panel_rect_t placement = src->pixels && src->format != SCANOUT_BLANK
+        ? board_display_placement(src->width, src->height) : (panel_rect_t){0};
+    const battery_level_t battery_level = waveshare_battery_level();
+    const panel_rect_t icon = battery_indicator_compose(
+        &battery_buffers[target], shadows[target], WIDTH, HEIGHT, placement,
+        battery_level, presenter->written, presenter->written_count);
+    if (icon.w) rotate_rects(target, &icon, 1, &row_start, &row_end);
+#endif
     const int64_t composed = esp_timer_get_time();
     err = screen_present(target, row_start, row_end);
     const int64_t finished = esp_timer_get_time();
     if (err == ESP_OK) {
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+        battery_visible = battery_indicator_placement(WIDTH, HEIGHT, placement).w > 0;
+        battery_presented = battery_level;
+#endif
         display_present_record_time(presenter, (uint32_t)(composed - started),
                                     (uint32_t)(finished - started));
         log_present_stats(finished);
