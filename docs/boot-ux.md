@@ -276,6 +276,7 @@ that each edge case below was exercised; the wording correction came later.
 | Tap the other game while one game has a record | That game's own record or autosave only | P `records_are_per_game...` | - (EOB2 data not on the card) |
 | Manual save with Game auto save Off, reset, tap | Loads the manual save; no periodic autosave | P `saves_are_recorded_whatever...` | - |
 | Toggle Game auto save Off/On | Record unchanged; tap still continues the last save | P `toggling_game_auto_save_keeps...` | - |
+| Tap/hold with Game auto save Off and On | Same tap, hold and manual-save recording in both states; only the autosave interval differs (0 / period) | P `selector_loading_is_the_same_with_game_auto_save_off_or_on` | - |
 | Reset or power cycle during play | Selector; tap continues the last written save | P `tap_continues...` | - |
 | Reset while a save is loading, or a crash | Selector; tap tries the same save again, hold starts normally | P `every_tap_tries_the_save_again` | - |
 | Title menu "Exit to DOS" | Restart into the selector; record and saves kept | n/a | Greg confirmed: restarts to the selector |
