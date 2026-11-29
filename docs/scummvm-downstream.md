@@ -11,6 +11,9 @@ remain in `third_party/scummvm`.
   `--game` filter to matches in the scanned directory itself as well as child
   directories, so the #71 selector cannot start a different game when several
   are detected in the same folder.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: on ESP, signal a
+  quit when either EOB title menu returns its Exit action; the backend then
+  clears the resume record and restarts to the #71 selector.
 
 ## 2026-11-23
 
