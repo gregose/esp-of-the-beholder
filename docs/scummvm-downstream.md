@@ -251,3 +251,33 @@ off the automap is unchanged.
 - `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
   compass area, button geometry, hit tests, floor stepping and tap
   resolution, used by the host tests.
+
+Optional swipe pad in place of the EOB movement arrows (#33, 2026-11-28); see
+"Swipe pad movement option" in `docs/touch-controls.md` and D-020 in
+`docs/decisions.md`. Touch mode only, low-res EOB (not SegaCD); default and
+touch mode off are unchanged. Replaces an unmerged 3D-view swipe attempt.
+
+- `third_party/scummvm/engines/kyra/kyra_v1.h`, `engine/kyra_v1.cpp`: a
+  virtual `interceptPointerEvent` hook (default: no) called by `updateInput`
+  before an event is queued, so EOB can own a whole pad stroke and no poll
+  loop can split a quick flick; a `beforeInputPoll` hook (2026-11-29) also
+  lets EOB invalidate pending gestures when a nested loop starts polling.
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: the pad (owned area and
+  live gates, setup from the PLAYFLD arrow art in `gui_drawPlayField`, idle and
+  flash drawing, stroke capture, one-command dispatch through the stock arrow
+  callbacks, lost-release handling, dropping strokes polled by nested loops,
+  i.e. with `_isSaveAllowed` clear, and draining events accumulated during a
+  non-polling callback as nested input (2026-11-29)), a redraw after the camp menu, and the
+  Preferences "Movement: Arrows / Swipe pad" row (cases 0x8011/0x8012,
+  `updateOptionsStrings`, `getMenuString`).
+- `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp`: one extra
+  Preferences button def per layout, appended after Done so stock indices are
+  unchanged, enabled with `_prefMenuMovePad`.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`: pad and stroke
+  state, the `eob_touch_move_pad` (application domain, saved),
+  `eob_touch_swipe_distance` (20), `eob_touch_swipe_max_ms` (1000) and
+  `eob_touch_pad_flash_ms` (250) settings, and the call from `runLoop` before
+  `checkInput()`.
+- `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
+  pad area, stroke classification, direction-to-arrow mapping, arrow-art
+  measurement and pad rendering, used by the host tests.

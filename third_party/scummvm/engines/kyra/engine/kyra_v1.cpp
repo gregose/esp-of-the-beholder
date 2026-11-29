@@ -441,11 +441,14 @@ void KyraEngine_v1::setupKeyMap() {
 }
 
 void KyraEngine_v1::updateInput() {
+	beforeInputPoll();
 	Common::Event event;
 
 	bool updateScreen = false;
 
 	while (_eventMan->pollEvent(event)) {
+		if (interceptPointerEvent(event)) // downstream (#33)
+			continue;
 		switch (event.type) {
 		case Common::EVENT_KEYDOWN:
 			if (event.kbd.keycode == Common::KEYCODE_PERIOD || event.kbd.keycode == Common::KEYCODE_ESCAPE ||
