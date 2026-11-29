@@ -187,8 +187,10 @@ public:
 		posixesp_watch_saves(Common::String(), nullptr);
 		resumeArmed = false;
 #endif
-		Common::EventManager *events = getEventManager();
-		if (!events->shouldQuit() && !events->shouldReturnToLauncher())
+		// Engine::quitGame() (EOB's Camp Quit) only queues EVENT_QUIT; the
+		// engine can exit before it is polled, so check Engine::shouldQuit(),
+		// which also covers the event manager's quit/return flags.
+		if (!Engine::shouldQuit())
 			return;
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		resumeAtTitle();
