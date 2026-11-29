@@ -402,11 +402,11 @@ Change them in the board's `sdkconfig.defaults`, never in `build/sdkconfig`:
 | `BEHOLDER_AUDIO_TASK_CORE` / `_PRIORITY` | 0 / 6 | ScummVM runs on core 1 at priority 4; touch uses priority 5 |
 
 Speaker volume (#64) is a player setting, not a Kconfig option. EOB's
-**Camp → Preferences** menu gets a "Volume: N of 7" row directly under "Sounds
-are ON/OFF". Each tap steps to the next level and wraps from 7 back to 1.
+**Camp → Preferences** menu gets a "Volume: N of 9" row directly under "Sounds
+are ON/OFF". Each tap steps to the next level and wraps from 9 back to 1.
 "Sounds are ON/OFF" and "Bar Graphs" behave as before.
 
-- **Settings.** The backend registers `device_volume_levels`=7 and
+- **Settings.** The backend registers `device_volume_levels`=9 and
   `device_volume`=3. The engine shows the row only when those defaults exist,
   so it doesn't appear on Sunton, on other platforms or in stock ScummVM. It
   is also limited to DOS and to non-Chinese menus.
@@ -415,15 +415,40 @@ are ON/OFF". Each tap steps to the next level and wraps from 7 back to 1.
   `OSystem::applyBackendSettings()`. The backend maps the level with
   `audio_volume_db()` in `main/audio_pcm.c` and passes it to the sink's
   `set_volume_db`, which on the P4 is the ES8311 DAC gain over I2C.
-- **Levels.** 1–7 are −24, −18, −12, −9, −6, −3 and 0 dB. Level 3 keeps the
-  −12 dB that passed the listening test. Level 7 requests 0 dB, a 12 dB
-  increase in the codec gain setting over level 3.
+- **Levels.** 1–9 are −24, −18, −12, −9, −6, −3, 0, +3 and +6 dB. Level 3
+  keeps the −12 dB that passed the listening test. Levels 8 and 9 were
+  added after Greg found level 7 quieter than expected. Saved levels 1–7
+  keep their meaning. Out-of-range values clamp to 1 or 9.
+- **Codec mapping.** esp_codec_dev 1.6.2 subtracts the board's declared
+  amplifier/codec gain offset (20·log10(3.3 V / 5 V) ≈ −3.6 dB), then writes
+  ES8311 DAC volume register 0x32 (0x00 = −95.5 dB, 0xBF = 0 dB, 0xFF =
+  +32 dB, 0.5 dB steps). The sink reads the register back and logs
+  `waveshare-p4-audio: volume X dB: DAC register 0xNN, ±G dB digital`.
+  Read-back values on the device:
+
+  | Level | Request | Register | DAC digital gain | Mixer peak limit before DAC clipping |
+  |---|---|---|---|---|
+  | 1 | −24 dB | 0x96 | −20.5 dB | — |
+  | 2 | −18 dB | 0xA2 | −14.5 dB | — |
+  | 3 | −12 dB | 0xAE | −8.5 dB | — |
+  | 4 | −9 dB | 0xB4 | −5.5 dB | — |
+  | 5 | −6 dB | 0xBA | −2.5 dB | — |
+  | 6 | −3 dB | 0xC0 | +0.5 dB | 30,934 |
+  | 7 | 0 dB | 0xC6 | +3.5 dB | 21,899 |
+  | 8 | +3 dB | 0xCC | +6.5 dB | 15,503 |
+  | 9 | +6 dB | 0xD2 | +9.5 dB | 10,975 |
+
+  Levels 4–9 were read back; levels 1 and 2 are computed. No register or
+  clamp caps levels 8 and 9, since 0xD2 is well below 0xFF. Level 6 and
+  above add digital gain in the DAC, so a loud enough mixer peak can clip
+  there.
 - **Persistence.** Leaving the camp menu flushes the level with the other
   settings (`writeSettings()`), and boot applies it before the game starts.
 - **Logging.** Each change logs
-  `scummvm: device volume level N/7 (X dB)`.
+  `scummvm: device volume level N/9 (X dB)`.
 
-Device evidence (2026-11-28, source `05ae6f910b5`): the partition table
+Device evidence for the first, seven-level build (2026-11-28, source
+`05ae6f910b5`): the partition table
 matched, so only the app was flashed, with the hash verified; the saves
 were kept.
 
@@ -440,14 +465,35 @@ Greg reported that the volume control worked well, but the highest setting
 sounded quieter than expected. No new default was selected, so it remains
 level 3.
 
-**Unverified:** whether each level is audible, whether level 7 is clearly
-louder than level 3, and whether changing level causes pops or distortion.
+Levels 8 and 9 (2026-11-28, source `c6e3608e817`, app SHA-256
+`a56f12802cdf61b12367e23c2c0c24834df3d30edaa8e839f396d0bb490e6084`,
+4,335,472 bytes): the partition table matched, so the app was written app-only
+with the hash verified and the saves were kept. Greg's saved level 4 loaded
+as `4/9`, and Preferences showed "Volume: 4 of 9". Taps logged levels 5 to 9
+with the register values in the table above. After leaving the camp and
+resetting, boot applied 9/9. At level 9 (`headroom=10975`):
+
+- Intro music peaked at 4,957 per 10 s window, which is about 14,800
+  (−6.9 dBFS) after DAC gain.
+- In-dungeon weapon and step effects peaked at about 2,300.
+- `over=0`, `underruns=0` and `late=0` throughout, with `cpu` at 13–26%.
+
+Real monster combat was not reached over serial.
+
+**Unverified:** whether levels 8 and 9 sound louder than 7, whether the
+amplifier or speaker distorts at 9, and whether loud combat over music
+exceeds the measured peaks. Serial stats cannot judge analogue distortion.
 
 Every 10 s the log prints
-`audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=...`.
+`audio: stats sink=es8311 blocks=... silent=... peak=... clipped=... short=... underruns=... late=... dropped=... mix_avg_us=... mix_max_us=... budget_us=... cpu=...% stack_free=... codec_gain_half_db=... headroom=... over=...`.
 `underruns` counts I2S DMA send-queue overflows, meaning the codec replayed
 silence. `late` and `dropped` count blocks the pacer discarded to recover.
-`cpu` is the mixer's share of the block budget. Boot shows
+`cpu` is the mixer's share of the block budget. `clipped` counts samples
+the mixer saturated before any gain. `codec_gain_half_db` is the DAC digital
+gain read back from the codec, in 0.5 dB steps. `headroom` is the largest
+mixer sample that gain leaves under full scale (32768 means no positive
+gain), and `over` counts samples above it. A non-zero `over` means the
+DAC clipped. Boot shows
 `waveshare-p4-audio: ES8311 at 0x18, 44100 Hz ...` and `audio: mixer ...`.
 If the codec setup fails, the backend logs a warning and continues silent on
 `NullMixerManager`.
@@ -489,7 +535,10 @@ Troubleshooting:
   shares it). A touch failure at boot also points to the bus.
 - Stats look normal but there is no sound: check the speaker on the `SPK`
   header and the amplifier line. Set `BEHOLDER_AUDIO_TEST_TONE_MS` to rule
-  out game state, and raise the Camp → Preferences volume towards 7 of 7.
+  out game state, and raise the Camp → Preferences volume towards 9 of 9.
+- Distortion at high levels: check `over` in the stats. If it is non-zero, the
+  DAC clipped digitally, so lower the level. If `over=0` and it still
+  distorts, the amplifier or speaker is the limit.
 - Volume row missing from Preferences: look for the boot line
   `device volume level ...`. Without it, the sink failed to open or has no
   volume control.
