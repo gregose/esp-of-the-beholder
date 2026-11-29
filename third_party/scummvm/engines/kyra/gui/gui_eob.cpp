@@ -1690,6 +1690,7 @@ bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {
 		if (!EoBTouch::areaContains(pad, x, y) || !touch_movePadOwnsArea())
 			return false;
 		_touchPadStroke = true;
+		_touchPadStrokeMain = _isSaveAllowed;
 		_touchPadX = x;
 		_touchPadY = y;
 		_touchPadMaxMove = 0;
@@ -1712,6 +1713,9 @@ bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {
 			_configTouchSwipeDistance, _configTouchSwipeMaxMs);
 		if (EoBTouch::swipeArrowDef(r) < 0)
 			debugC(kDebugLevelTouch, "eob-touch: pad %s dx=%d dy=%d -> none", EoBTouch::swipeName(r), dx, dy);
+		else if (!_touchPadStrokeMain || !_isSaveAllowed)
+			// Polled by a nested loop (a move, a "more" prompt): drop it, never replay it later.
+			debugC(kDebugLevelTouch, "eob-touch: pad %s -> none (nested)", EoBTouch::swipeName(r));
 		else if (!touch_movePadLive())
 			debugC(kDebugLevelTouch, "eob-touch: pad %s -> none (swap)", EoBTouch::swipeName(r));
 		else if (_touchPadCommand != EoBTouch::kSwipePending)
@@ -1735,7 +1739,11 @@ bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {
 void EoBCoreEngine::touch_updateMovePad() {
 	if (!_touchPadReady)
 		return;
+	// Main-loop poll, like checkInput(_activeButtons, true): strokes polled
+	// with _isSaveAllowed false come from a nested loop and are dropped.
+	_isSaveAllowed = true;
 	updateInput();
+	_isSaveAllowed = false;
 
 	if (_touchPadStroke && !(_eventMan->getButtonState() & Common::EventManager::LBUTTON)) {
 		// Another loop polled the release away (e.g. a screen shake).

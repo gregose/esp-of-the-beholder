@@ -916,6 +916,7 @@ protected:
 	uint8 _touchPadArt[kTouchPadArtW * kTouchPadArtH];
 	uint8 _touchPadBuf[kTouchPadArtW * kTouchPadArtH];
 	bool _touchPadStroke;
+	bool _touchPadStrokeMain;
 	int _touchPadX;
 	int _touchPadY;
 	int _touchPadMaxMove;

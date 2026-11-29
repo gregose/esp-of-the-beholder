@@ -166,7 +166,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_touchPadReady = false;
 	memset(_touchPadArt, 0, sizeof(_touchPadArt));
 	memset(_touchPadBuf, 0, sizeof(_touchPadBuf));
-	_touchPadStroke = false;
+	_touchPadStroke = _touchPadStrokeMain = false;
 	_touchPadX = _touchPadY = 0;
 	_touchPadMaxMove = 0;
 	_touchPadStart = 0;
