@@ -14,6 +14,7 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 ## Feature guides
 
+- [Boot splash and game selector](boot-ux.md) (#71): no boot colour bars, splash with build info, EOB1/EOB2 selector, asset spec and converter, resume/quit semantics and the hands-on check.
 - [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
 
 ### Muted battery estimate (#66)
@@ -833,7 +834,8 @@ the first autosave there is no row, and the Save menu never shows it, so a
 manual slot is never consumed or overwritten.
 
 Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
-the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
+the Waveshare defaults; on the Sunton, Camp → Quit Game restarts into the
+game selector (#71). The
 backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
 launcher. With the option on, the backend sets the transient
 `eob_quit_to_title` (vendored), and EOB Camp → Quit Game → Yes ends the main
@@ -847,9 +849,11 @@ in-game load does; Start a New Party (or a party transfer) first releases
 level data, reloads item definitions and clears the characters and party
 state. Other ways the engine ends with a quit or a return-to-launcher request
 (`Engine::shouldQuit()`, which includes an engine's own `quitGame()` request
-as well as the event manager's flags) still make `engineDone()` write `title`
-and restart the device: the main menu's Quit, cancelling the load menu after
-the party dies, and the global menu's Return to Launcher. Boots with a `title` record set the transient
+as well as the event manager's flags) make `engineDone()` clear the resume
+record and restart the device into the game selector (#71, on both boards;
+see [boot-ux.md](boot-ux.md)): the main menu's Quit, cancelling the load menu
+after the party dies, and the global menu's Return to Launcher. Saves and the
+autosave stay on flash. Boots with a `title` record set the transient
 `eob_skip_intro` (vendored), so EoB/Darkmoon open at the main menu without
 the intro; this also applies to a power cycle at the title. The autosave
 stays on flash and can be loaded from the "Autosave" row; loading it (or any
@@ -1698,7 +1702,7 @@ The boot log reports 358,015 bytes free internal heap and 8,386,156 bytes free P
 
 Two complete 800×480 RGB565 framebuffer captures on that revision decoded successfully in SBX. The first took 68.060 seconds at 115200 baud; the second device-side measurement was 68.040 seconds. Free internal heap was 279,575 bytes before and after the second transfer and free PSRAM was 7,612,052 bytes before and after. The framebuffer is locked during capture; physical input can queue, but a full queue is reported rather than silently accepted.
 
-The second capture showed changes after acknowledged injected touch/drag, key, and text commands; a separate raw log records each kind reaching the device input consumer. The framebuffer comparison is not proof of physical panel stability. Greg observed stable vertical color bars without flicker, shimmer, tearing or drift on revision `d2754e930d3de2e19fdd82e030dbe4a221d5743d`; this is a short human observation, not a long-duration stability test. During Greg's physical tap and drag test on that revision, the device log recorded GT911 down, move and up events in the input consumer, including near-edge coordinates. This is separate from the injected-input test.
+The second capture showed changes after acknowledged injected touch/drag, key, and text commands; a separate raw log records each kind reaching the device input consumer. The framebuffer comparison is not proof of physical panel stability. Greg observed stable vertical color bars (the bring-up pattern, since removed in #71) without flicker, shimmer, tearing or drift on revision `d2754e930d3de2e19fdd82e030dbe4a221d5743d`; this is a short human observation, not a long-duration stability test. During Greg's physical tap and drag test on that revision, the device log recorded GT911 down, move and up events in the input consumer, including near-edge coordinates. This is separate from the injected-input test.
 
 The local, ignored evidence under `captures/` includes `m2-final-boot.raw`, `m2-physical-touch.raw` (previous revision), `m2-final-input-and-capture.raw`, and the decoded `m2-final-screen-1.png` and `m2-final-screen-2.png`. Host-tool `m2-host-tool-input.raw` separately demonstrates `--log-output`. The normal monitor and screenshot captures have sidecars with hashes; caller-supplied build identity must be checked against the boot log. These files are not game data and are not firmware inputs.
 
