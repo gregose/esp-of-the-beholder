@@ -322,7 +322,7 @@ that each edge case below was exercised; the wording correction came later.
 | Explicit manual load from the Load menu | That save plays; the record follows the next committed save | P `tap_continues...` | - |
 | Press then slide off a tile | Nothing launches | U `press_distinguishes...` | - |
 | Absent game (greyed) | Banner; tap and hold do nothing; logs `<id> is not on the SD card` | U `selector_greys_missing...`, `press_distinguishes...` | Serial check (#71 v1): EOB2 tap did not launch |
-| EOB2 launch | Same as EOB1 | Catalogue and scan only | Unverified: EOB2 data is not on the card |
+| EOB2 launch | Same as EOB1 | Catalogue and scan only | Greg (2026-11-29): boots, imports the SD save, loads it and plays (short sample) |
 
 ## Hands-on check
 
@@ -393,7 +393,12 @@ panel stability or physical touch. The board was left at the selector.
 
 - Greg confirmed the v3 UX works well, but individual matrix edge cases,
   precise physical hold timing, and Sunton hardware behavior remain
-  unverified. EOB2 was not on the card, so launching it was not tested.
+  unverified.
+- EOB2 on the Waveshare: on 2026-11-29 Greg reported that, with DOS EOB2
+  data on the card, it "boots, imports the on sd save file, loads the save,
+  and plays". This is his short sample, not validation of the EOB2 rows in
+  the matrix above, EOB2 continuation, autosave or sustained play. The full-
+  screen flash he saw in that sample is tracked separately as #81.
 - The hand-off from the loading splash to the game's first frame has not been
   watched on a physical panel; framebuffer captures cannot show a brief black
   or partial frame.
