@@ -171,6 +171,7 @@ public:
 		// load menu, and retry a disallowed autosave as soon as saving is
 		// allowed instead of 5 minutes later.
 		ConfMan.setBool("eob_load_menu_autosave", true, Common::ConfigManager::kTransientDomain);
+		ConfMan.setBool("eob_autosave_message", true, Common::ConfigManager::kTransientDomain);
 		ConfMan.setBool("autosave_retry_when_allowed", true, Common::ConfigManager::kTransientDomain);
 		selectResumeSlot();
 #endif

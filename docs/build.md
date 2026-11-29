@@ -793,6 +793,13 @@ the Waveshare defaults; the Sunton is unchanged (#37).
 - Every file written directly in the save directory goes to
   `<name>.tmp` and is then renamed over the old file. An interrupted write
   keeps the previous autosave and manual saves; a stale `.tmp` is harmless.
+- After every successful EOB autosave, including repeated writes to slot 999,
+  the player message window shows `Game autosaved`. The backend enables the
+  transient `eob_autosave_message` option only with resume on boot. The message
+  uses EOB's existing scrolling message renderer, not a serial log or popup;
+  manual saves, deferred attempts and failed writes do not show it. Focused
+  SBX tests exercise success, repeat, failure, deferral and option-off paths;
+  its physical appearance is unverified (no device flash for this follow-up).
 - After each save is committed during gameplay, the backend records its
   file name in `/scummvm-data/resume-save` (tmp + fsync + rename, skipped when
   unchanged). Writes made before the engine first allows saving, such as

@@ -95,6 +95,12 @@ Each group is a separate `scummvm:` commit.
 
 ## 2026-11-28
 
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#68):
+  opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
+  player message window after a successful autosave. The save result and
+  manual-save paths remain unchanged; failed and deferred autosaves do not
+  print success. The backend enables it only with resume on boot.
 - `third_party/scummvm/backends/platform/esp32/components/scummvm/CMakeLists.txt`
   (#40): pass the IDF-selected optimization level and disabled-assertion
   `NDEBUG` flag to both external C and C++ compilation. Disable ScummVM
