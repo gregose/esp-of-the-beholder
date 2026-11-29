@@ -128,4 +128,13 @@ menu "ESP of the Beholder resume"
             scummvm.ini overrides it. ScummVM retries 5 minutes later when the
             game does not allow saving at the scheduled time.
 
+    config BEHOLDER_QUIT_TO_TITLE
+        bool "Restart to the game title instead of the ScummVM launcher on quit"
+        default n
+        help
+            When the engine ends with a quit or Return to Launcher request,
+            restart the device so the next boot shows the game's title instead
+            of the ScummVM launcher (#68). Engine start-up errors still show
+            ScummVM's error dialog. Enabled only in the Waveshare profile.
+
 endmenu

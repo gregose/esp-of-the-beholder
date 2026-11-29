@@ -181,13 +181,30 @@ public:
 #endif
 	}
 
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT || CONFIG_BEHOLDER_QUIT_TO_TITLE
+	// kFeatureNoQuit keeps scummvm_main running, so a quit (EOB Camp -> Quit
+	// Game, main-menu Quit, party death) or Return to Launcher would open the
+	// ScummVM launcher. With BEHOLDER_QUIT_TO_TITLE, restart instead so the
+	// next boot shows the game's title. Engine start-up errors keep ScummVM's
+	// error dialog.
 	void engineDone() override {
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		posixesp_watch_saves(Common::String(), nullptr);
 		resumeArmed = false;
-		resumeClear("game ended");
+#endif
+		Common::EventManager *events = getEventManager();
+		if (!events->shouldQuit() && !events->shouldReturnToLauncher())
+			return;
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		resumeClear("game quit");
+#endif
+#if CONFIG_BEHOLDER_QUIT_TO_TITLE
+		ESP_LOGI(TAG, "game quit; restarting to the title instead of the ScummVM launcher");
+		vTaskDelay(pdMS_TO_TICKS(50));
+		esp_restart();
 #endif
 	}
+#endif
 
 	void fatalError() override {
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
