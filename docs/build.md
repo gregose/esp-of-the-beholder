@@ -817,7 +817,10 @@ Quit to title. This is `CONFIG_BEHOLDER_QUIT_TO_TITLE`, set to `y` only in
 the Waveshare defaults; the Sunton keeps ScummVM's launcher on quit. The
 backend reports `kFeatureNoQuit`, so the end of a game drops into the ScummVM
 launcher. With the option on, when the engine ends with a quit or a
-return-to-launcher request, `engineDone()` writes `title` to the resume record
+return-to-launcher request (`Engine::shouldQuit()`, which includes an engine's
+own `quitGame()` request as well as the event manager's flags; EOB's Camp
+Quit ends the engine before its queued quit event is polled), `engineDone()`
+writes `title` to the resume record
 and restarts the device. This covers EOB Camp → Quit Game, the main menu's
 Quit, cancelling the load menu after the party dies, and the global menu's
 Return to Launcher. Boots with a `title` record set the transient
@@ -851,15 +854,74 @@ check:
 4. Human: unplug or replug USB during play and confirm it resumes nearby;
    note any audio or display hitch during an autosave.
 
-Status: built for both boards and host-tested (`tests/test_resume_state.py`).
-Device behaviour is **unverified** until the serial checks and Greg's play
-test.
+Status: built for both boards and host-tested (`tests/test_resume_state.py`,
+`tests/test_eob_save_slots.py`). Serial checks on the Waveshare (2026-11-29,
+app-only flash, RTS/EN reset as the power cut, EOB1 DOS/English):
+
+- Every gameplay reset logged `resume: reset reason 1; resuming eob.999
+  (slot 999)` at about 3.9 s and reopened the game at the autosaved position.
+- Period: a turn made 17 s after a resume was lost by a reset at 60 s; a turn
+  made 27 s after a resume survived a reset at 140 s.
+- Saving disallowed at the due time: with Camp open from 93 s to 169 s after
+  a resume, the turn made before Camp was saved on leaving Camp and survived
+  a reset 26 s later. After minutes in the title, character generation and
+  Camp, the first autosave ran within 5 s of leaving Camp.
+- Camp → Quit Game → Yes restarted to EOB's main menu, with no intro and no
+  launcher, about 18 s after the tap (screenshot polling, about 2 s
+  resolution). A reset at the title logged `resume: last session quit to the
+  title; skipping the intro` and reopened the main menu.
+- Title Load and Camp → Load listed "Autosave" first, then the manual saves
+  in slot order; the Save menu had no Autosave row. Loading "Autosave" after
+  a quit restored the autosaved position.
+- Found during these checks: EOB's Camp Quit originally reached the launcher
+  because `engineDone()` checked only the event manager's flags; it now uses
+  `Engine::shouldQuit()`.
+
+Still unverified: the absent row before the first autosave (code path only;
+the device already had one), physical USB plug/unplug (Greg's play test),
+audio or display hitches during an autosave, EOB2/Darkmoon and Kyrandia.
 
 Troubleshooting: each boot logs one `resume:` line. It reports a missing
 record (intro), a quit to the title (intro skipped), a crash reset, a save
 that no longer matches its slot, or the save being resumed. Delete
 `/scummvm-data/resume-save` to stop resuming; Camp → Quit Game returns to the
 title without deleting the autosave.
+
+### Screenshot save (neutral party)
+
+Gameplay, party and save-menu screenshots must come from this save. Greg's
+own saves hold personal character names; never capture, publish or commit
+screenshots of them. The save is a manual EOB save on the Waveshare's
+LittleFS, created and reload-checked on 2026-11-29:
+
+- Game target `eob` (Eye of the Beholder, DOS/English), manual slot 3, file
+  `/scummvm-data/saves/eob.003`, label `SCREENSHOT PARTY`.
+- Party: FIGHTER (human male fighter), CLERIC (human female cleric), MAGE (elf
+  male mage), THIEF (human male thief), at the level 1 start, facing north.
+- It is not the "Autosave" row (slot 999, `eob.999`). Play overwrites the
+  autosave every 2 minutes, and it can hold any party.
+
+Select it by its label, not by row position:
+
+1. From EOB's title: Load Game In Progress → `SCREENSHOT PARTY`.
+2. During play: Camp → Game Options → Load Game → `SCREENSHOT PARTY`.
+
+Then capture with the shared commands: `tools.host_device screenshot` on the
+host and `tools.decode_screenshot` in SBX (see the screenshot loop below).
+Navigate freely, but never save over slot 3 or rename it. Loading it makes the
+next autosave, and so the next boot's resume, this party; reload Greg's game
+or tell him before handing the device back. Load menus also show Greg's save
+labels, so crop or avoid them in published images.
+
+If the save is missing, for example after a full merged-image flash
+overwrote LittleFS or on the Sunton (which never had it), recreate it:
+
+1. Start a New Party with the four role names above.
+2. Camp → Game Options → Save Game → the first "Empty Slot", labelled
+   `SCREENSHOT PARTY`.
+3. Update the slot number here.
+
+Never copy names from Greg's saves, and never commit save files.
 
 ### Opt-in performance profile (#40)
 
@@ -1120,7 +1182,7 @@ Logs report free bytes, largest free block and summed per-heap minimum-free byte
 
 Off-device checks cover one-shot execution before ACK, malformed/unavailable requests, log capture and older-firmware rejection using the portable endpoint and mocked serial transport. Physical timing and gameplay impact remain unverified; Greg will check a short play session later. No device access, soak test or strict multi-phase scenario is required for this change.
 
-Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics:
+Request the compressed-preferred full-panel screenshot on the host and decode it straight to PNG in SBX; this is the one-command capture-to-PNG loop for agents and reviewers. Use a fresh pair of filenames for each attempt, so a failed decode cannot be confused with an older image. Use `--raw` only for raw-path diagnostics. For gameplay or party scenes, first load the neutral [screenshot save](#screenshot-save-neutral-party):
 
 ```sh
 python -m tools.host_device screenshot --port "$PORT" \
