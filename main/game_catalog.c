@@ -38,6 +38,8 @@ static bool is_marker(const char *name, size_t game)
     return false;
 }
 
+static bool is_directory(const char *parent, const struct dirent *e);
+
 bool game_catalog_dir_has_game(const char *dir, size_t game)
 {
     if (game >= game_catalog_count) return false;
@@ -45,7 +47,8 @@ bool game_catalog_dir_has_game(const char *dir, size_t game)
     if (!d) return false;
     bool found = false;
     struct dirent *e;
-    while (!found && (e = readdir(d))) found = is_marker(e->d_name, game);
+    while (!found && (e = readdir(d)))
+        found = is_marker(e->d_name, game) && !is_directory(dir, e);
     closedir(d);
     return found;
 }

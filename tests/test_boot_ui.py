@@ -116,6 +116,7 @@ class BootUiTest(unittest.TestCase):
         self.touch(".trash/LEVEL15.INF")
         (self.root / "EOBDATA3.PAK").mkdir()
         self.assertEqual(self.scan(), (0, [None, None]))
+        self.assertFalse(self.lib.game_catalog_dir_has_game(str(self.root).encode(), 0))
 
     def test_scan_is_deterministic_and_root_markers_count(self):
         self.touch("zeta/EOBDATA3.PAK")
