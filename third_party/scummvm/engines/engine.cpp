@@ -668,6 +668,11 @@ bool Engine::warnBeforeOverwritingAutosave() {
 	}
 }
 
+void Engine::setAutosaveInterval(int seconds) {
+	_autosaveInterval = MAX(seconds, 0);
+	_lastAutosaveTime = _system->getMillis();
+}
+
 void Engine::saveAutosaveIfEnabled() {
 	// Prevents recursive calls if saving the game causes the engine to poll events
 	// (as is the case with the AGS engine for example, or when showing a prompt).
