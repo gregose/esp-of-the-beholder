@@ -103,3 +103,42 @@ menu "ESP of the Beholder battery"
             The provisional thresholds do not establish cell state of charge.
 
 endmenu
+
+menu "ESP of the Beholder resume"
+
+    config BEHOLDER_RESUME_ON_BOOT
+        bool "Autosave and resume the last save on boot"
+        default n
+        help
+            Treat every boot as a possible power loss (#68). Saves in the
+            ScummVM save directory are written atomically, the backend records
+            the save last committed during gameplay in
+            /scummvm-data/resume-save, and the next boot loads it. A quit
+            records "title" so later boots open EOB's main menu without the
+            intro, with the autosave first in its Load menu; a fatal error
+            removes the record. After a panic or watchdog reset the record is
+            kept but not used for that boot. Enabled only in the Waveshare
+            profile.
+
+    config BEHOLDER_AUTOSAVE_PERIOD_S
+        int "Autosave interval (seconds)"
+        default 120
+        range 30 3600
+        depends on BEHOLDER_RESUME_ON_BOOT
+        help
+            Default for ScummVM's autosave_period (normally 300 s). A value in
+            scummvm.ini overrides it. An autosave that falls due while the game
+            does not allow saving runs as soon as saving is allowed again.
+
+    config BEHOLDER_QUIT_TO_TITLE
+        bool "Return to the game title instead of the ScummVM launcher on quit"
+        default n
+        help
+            EOB's Camp -> Quit Game returns to the game's title menu in-process,
+            without restarting (#68). When the engine itself ends with a quit or
+            Return to Launcher request (e.g. main-menu Quit, party death),
+            restart the device so the next boot shows the game's title instead
+            of the ScummVM launcher. Engine start-up errors still show
+            ScummVM's error dialog. Enabled only in the Waveshare profile.
+
+endmenu

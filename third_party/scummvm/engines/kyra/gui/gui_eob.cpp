@@ -1089,6 +1089,14 @@ int EoBCoreEngine::clickedCamp(Button *button) {
 
 	_gui->runCampMenu();
 
+	if (_returnToTitleRequested) {
+		// non-original (#68): skip redrawing the abandoned game
+		_screen->setScreenDim(cd);
+		_thumbNail.free();
+		enableSysTimer(2);
+		return button->arg;
+	}
+
 	if (_flags.platform == Common::kPlatformSegaCD) {
 		setLevelPalettes(_currentLevel);
 		_screen->sega_selectPalette(-1, 2, true);
@@ -1847,7 +1855,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 	_dlgButtonHeight2(vm && vm->game() == GI_EOB2 && vm->gameFlags().lang == Common::Language::ZH_TWN ? 17 : 14),
 	_dlgButtonLabelYOffs(vm && vm->game() == GI_EOB2 && vm->gameFlags().lang == Common::Language::ZH_TWN ? 1 : 3) {
 
-	_menuStringsPrefsTemp = new char*[4]();
+	_menuStringsPrefsTemp = new char*[5]();
 	_saveSlotStringsTemp = new char*[6];
 	for (int i = 0; i < 6; i++) {
 		_saveSlotStringsTemp[i] = new char[52]();
@@ -1855,6 +1863,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 	_saveSlotIdTemp = new int16[7];
 	memset(_saveSlotIdTemp, 0xFF, sizeof(int16) * 7);
 	_savegameOffset = 0;
+	_loadAutosaveRows = 0;
 	_saveSlotX = _saveSlotY = 0;
 
 	_specialProcessButton = _backupButtonList = 0;
@@ -1917,7 +1926,7 @@ GUI_EoB::GUI_EoB(EoBCoreEngine *vm) : GUI(vm), _vm(vm), _screen(vm ? vm->_screen
 
 GUI_EoB::~GUI_EoB() {
 	if (_menuStringsPrefsTemp) {
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < 5; i++)
 			delete[] _menuStringsPrefsTemp[i];
 		delete[] _menuStringsPrefsTemp;
 	}
@@ -2727,10 +2736,16 @@ void GUI_EoB::runCampMenu() {
 		}
 
 		if (inputFlag == _vm->_keyMap[Common::KEYCODE_KP3] || inputFlag == _vm->_keyMap[Common::KEYCODE_PAGEDOWN] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP1] || inputFlag == _vm->_keyMap[Common::KEYCODE_END]) {
-			highlightButton = _vm->gui_getButton(buttonList, _vm->_menuDefs[lastMenu].firstButtonStrId + _vm->_menuDefs[lastMenu].numButtons);
+			int index = _vm->_menuDefs[lastMenu].firstButtonStrId + _vm->_menuDefs[lastMenu].numButtons;
+			if (lastMenu == 2 && _vm->_prefMenuGameAutosave)
+				index -= _vm->_prefMenuPlatformOffset;
+			highlightButton = _vm->gui_getButton(buttonList, index);
 			inputFlag = _vm->_keyMap[Common::KEYCODE_UP];
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_KP7] || inputFlag == _vm->_keyMap[Common::KEYCODE_HOME] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP9] || inputFlag == _vm->_keyMap[Common::KEYCODE_PAGEUP]) {
-			highlightButton = _vm->gui_getButton(buttonList, _vm->_menuDefs[lastMenu].firstButtonStrId + 1);
+			int index = _vm->_menuDefs[lastMenu].firstButtonStrId + 1;
+			if (lastMenu == 2 && _vm->_prefMenuGameAutosave)
+				index -= _vm->_prefMenuPlatformOffset;
+			highlightButton = _vm->gui_getButton(buttonList, index);
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_KP8] || inputFlag == _vm->_keyMap[Common::KEYCODE_UP] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP2] || inputFlag == _vm->_keyMap[Common::KEYCODE_DOWN]) {
 			if (prevHighlightButton) {
 				int dir = (inputFlag == _vm->_keyMap[Common::KEYCODE_UP]) ? -1 : 1;
@@ -2798,6 +2813,12 @@ void GUI_EoB::runCampMenu() {
 				// fall through
 
 			case 0x8010:
+				if (inputFlag == 0x8010 && lastMenu == 2 && _vm->_prefMenuGameAutosave && _vm->_prefMenuDeviceVolume) {
+					_vm->setGameAutosaveEnabled(!ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain));
+					newMenu = 2;
+					keepButtons = true;
+					break;
+				}
 				if (_vm->gameFlags().platform == Common::kPlatformSegaCD && inputFlag == 0x8010) {
 					_vm->_configMouse ^= true;
 					newMenu = 2;
@@ -2855,8 +2876,16 @@ void GUI_EoB::runCampMenu() {
 					_vm->_inputMode = (_vm->_inputMode + 1) % 3;
 					newMenu = 2;
 				} else {
-					if (confirmDialogue(46))
-						_vm->quitGame();
+					if (confirmDialogue(46)) {
+						// non-original: back to the title menu (ESP of the Beholder #68)
+						if (_vm->_configQuitToTitle && _vm->gameFlags().platform != Common::kPlatformSegaCD) {
+							_vm->_returnToTitleRequested = true;
+							_vm->_runFlag = false;
+							runLoop = false;
+						} else {
+							_vm->quitGame();
+						}
+					}
 					newMenu = 0;
 				}
 				break;
@@ -2898,6 +2927,12 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x800F:
+				if (_vm->_prefMenuGameAutosave && !_vm->_prefMenuDeviceVolume) {
+					_vm->setGameAutosaveEnabled(!ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain));
+					newMenu = 2;
+					keepButtons = true;
+					break;
+				}
 				if (_vm->gameFlags().platform == Common::kPlatformFMTowns || _vm->gameFlags().platform == Common::kPlatformPC98 || _vm->_prefMenuDeviceVolume) {
 					if (_vm->gameFlags().platform == Common::kPlatformFMTowns)
 						_vm->_config2431 ^= true;
@@ -2911,6 +2946,10 @@ void GUI_EoB::runCampMenu() {
 				break;
 
 			case 0x8011:
+				if (lastMenu == 2 && _vm->_prefMenuGameAutosave) {
+					newMenu = 0;
+					break;
+				}
 				if (_vm->_configMouse)
 					_vm->_mouseSpeed = (_vm->_mouseSpeed + 1) % 5;
 				else
@@ -2975,7 +3014,9 @@ bool GUI_EoB::runLoadMenu(int x, int y, bool fromMainMenu) {
 		updateSaveSlotsList(_vm->_targetName);
 
 		_vm->useMainMenuGUISettings(fromMainMenu);
+		_loadAutosaveRows = loadMenuAutosaveAvailable() ? 1 : 0;
 		int slot = selectSaveSlotDialog(x, y, 1);
+		_loadAutosaveRows = 0;
 		_vm->useMainMenuGUISettings(false);
 
 		if (slot > _numSlotsVisible - 1) {
@@ -3800,8 +3841,8 @@ int GUI_EoB::selectSaveSlotDialog(int x, int y, int id) {
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_DOWN] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP2]) {
 			if (++newHighlight > (_numSlotsVisible - 1)) {
 				newHighlight = _numSlotsVisible - 1;
-				if (++_savegameOffset > (990 - _numSlotsVisible))
-					_savegameOffset = (990 - _numSlotsVisible);
+				if (++_savegameOffset > (990 + _loadAutosaveRows - _numSlotsVisible))
+					_savegameOffset = (990 + _loadAutosaveRows - _numSlotsVisible);
 				else
 					lastOffset = -1;
 			}
@@ -3815,8 +3856,8 @@ int GUI_EoB::selectSaveSlotDialog(int x, int y, int id) {
 			}
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_PAGEDOWN] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP1]) {
 			_savegameOffset += _numSlotsVisible;
-			if (_savegameOffset > (990 - _numSlotsVisible))
-				_savegameOffset = (990 - _numSlotsVisible);
+			if (_savegameOffset > (990 + _loadAutosaveRows - _numSlotsVisible))
+				_savegameOffset = (990 + _loadAutosaveRows - _numSlotsVisible);
 			else
 				lastOffset = -1;
 		} else if (inputFlag == _vm->_keyMap[Common::KEYCODE_PAGEUP] || inputFlag == _vm->_keyMap[Common::KEYCODE_KP7]) {
@@ -3826,8 +3867,8 @@ int GUI_EoB::selectSaveSlotDialog(int x, int y, int id) {
 			else
 				lastOffset = -1;
 		} else if (inputFlag == 205) {
-			if (++_savegameOffset > (990 - _numSlotsVisible))
-				_savegameOffset = (990 - _numSlotsVisible);
+			if (++_savegameOffset > (990 + _loadAutosaveRows - _numSlotsVisible))
+				_savegameOffset = (990 + _loadAutosaveRows - _numSlotsVisible);
 			else
 				lastOffset = -1;
 		} else if (inputFlag == 203) {
@@ -3859,16 +3900,17 @@ int GUI_EoB::selectSaveSlotDialog(int x, int y, int id) {
 			drawSaveSlotButton(newHighlight, 0, true);
 
 			// Display highlighted slot index in the bottom left corner to avoid people getting lost with the 990 save slots
-			int sli = (newHighlight == _numSlotsVisible) ? _savegameOffset : (_savegameOffset + newHighlight);
+			int sli = ((newHighlight == _numSlotsVisible) ? _savegameOffset : (_savegameOffset + newHighlight)) - _loadAutosaveRows;
+			Common::String sls = (sli < 0) ? Common::String("AUT/989") : Common::String::format("%03d/989", sli);
 			if (_vm->_flags.platform == Common::kPlatformSegaCD) {
 				_screen->sega_clearTextBuffer(0);
-				_vm->_txt->printShadedText(Common::String::format("%03d/989", sli).c_str(), 0, 0, 0xFF, 0xCC, -1, -1, 0, false);
+				_vm->_txt->printShadedText(sls.c_str(), 0, 0, 0xFF, 0xCC, -1, -1, 0, false);
 				_screen->sega_loadTextBufferToVRAM(0, 64, 224);
 				_screen->sega_getRenderer()->render(0, (_saveSlotX + 8) >> 3, (_saveSlotY + 152) >> 3, 7, 1);
 			} else {
 				Screen::FontId of = _screen->setFont(Screen::FID_6_FNT);
 				_screen->set16bitShadingLevel(4);
-				_screen->printText(Common::String::format("%03d/989", sli).c_str(), _saveSlotX + 5, _saveSlotY + 135, _vm->guiSettings()->colors.frame2, _vm->guiSettings()->colors.fill);
+				_screen->printText(sls.c_str(), _saveSlotX + 5, _saveSlotY + 135, _vm->guiSettings()->colors.frame2, _vm->guiSettings()->colors.fill);
 				_screen->set16bitShadingLevel(0);
 				_screen->setFont(of);
 			}
@@ -5179,12 +5221,21 @@ void GUI_EoB::updateOptionsStrings() {
 		_menuStringsPrefsTemp[3] = new char[volume.size() + 1];
 		Common::strlcpy(_menuStringsPrefsTemp[3], volume.c_str(), volume.size() + 1);
 	}
+	if (_vm->_prefMenuGameAutosave) {
+		const Common::String autosave = Common::String::format("Game auto save: %s",
+			_vm->_menuStringsOnOff[ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain) ? 0 : 1]);
+		delete[] _menuStringsPrefsTemp[4];
+		_menuStringsPrefsTemp[4] = new char[autosave.size() + 1];
+		Common::strlcpy(_menuStringsPrefsTemp[4], autosave.c_str(), autosave.size() + 1);
+	}
 }
 
 const char *GUI_EoB::getMenuString(int id) {
 	static const char empty[] = "";
 
-	if (id >= 69)
+	if (id == 73 && _vm->_prefMenuGameAutosave)
+		return _menuStringsPrefsTemp[4];
+	else if (id >= 69)
 		return _vm->_menuStringsTransfer[id - 69];
 	else  if (id == 68)
 		return _vm->_transferStringsScummVM[0];
@@ -5260,12 +5311,30 @@ void GUI_EoB::releaseButtons(Button *list) {
 	_vm->gui_notifyButtonListChanged();
 }
 
+bool GUI_EoB::loadMenuAutosaveAvailable() {
+	if (!_vm->_configLoadMenuAutosave || _vm->gameFlags().platform == Common::kPlatformSegaCD)
+		return false;
+	KyraEngine_v1::SaveHeader header;
+	Common::InSaveFile *in = _vm->openSaveForReading(_vm->getSavegameFilename(_vm->getAutosaveSlot()), header);
+	if (!in)
+		return false;
+	delete in;
+	return true;
+}
+
 void GUI_EoB::setupSaveMenuSlots() {
 	for (int i = 0; i < _numSlotsVisible; ++i) {
-		if (_savegameOffset + i < _savegameListSize) {
-			if (_savegameList[i + _savegameOffset]) {
+		// non-original: in the load menu, row 0 may be the autosave; manual entries keep their slot ids
+		const int entry = i + _savegameOffset - _loadAutosaveRows;
+		if (entry < 0) {
+			Common::strlcpy(_saveSlotStringsTemp[i], "Autosave", 25);
+			_saveSlotIdTemp[i] = _vm->getAutosaveSlot();
+			continue;
+		}
+		if (entry < _savegameListSize) {
+			if (_savegameList[entry]) {
 				memset(_saveSlotStringsTemp[i], 0, 25);
-				Common::strlcpy(_saveSlotStringsTemp[i], _savegameList[i + _savegameOffset], 25);
+				Common::strlcpy(_saveSlotStringsTemp[i], _savegameList[entry], 25);
 
 				if (!(_vm->gameFlags().lang == Common::JA_JPN && _vm->gameFlags().platform == Common::kPlatformSegaCD &&
 				      Common::String(_saveSlotStringsTemp[i]).contains('\r')) && (_vm->gameFlags().lang == Common::JA_JPN || (_vm->gameFlags().lang == Common::ZH_TWN && _vm->game() != GI_EOB2) || _vm->gameFlags().platform == Common::kPlatformSegaCD)) {
@@ -5279,7 +5348,7 @@ void GUI_EoB::setupSaveMenuSlots() {
 						}
 				}
 
-				_saveSlotIdTemp[i] = i + _savegameOffset;
+				_saveSlotIdTemp[i] = entry;
 				continue;
 			}
 		}

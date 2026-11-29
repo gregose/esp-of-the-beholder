@@ -135,6 +135,9 @@ private:
 	Button *linkButton(Button *list, Button *newbt);
 
 	void setupSaveMenuSlots();
+	// non-original: autosave row at the top of the load menu (ESP of the Beholder #68)
+	bool loadMenuAutosaveAvailable();
+	int _loadAutosaveRows;
 	virtual int getHighlightSlot();
 	void sortSaveSlots() override;
 

@@ -39,6 +39,16 @@ static constexpr uint32 kReadBufferSize = 4096;
 alignas(4) static DRAM_ATTR uint8_t readBuffer[kReadBufferSize];
 static StaticSemaphore_t readBufferLockStorage;
 static SemaphoreHandle_t readBufferLock;
+static Common::String watchedSaveDirectory;
+static posixesp_save_committed_fn saveCommitted;
+
+static bool isWatchedSave(const Common::String &path) {
+	if (watchedSaveDirectory.empty() || !path.hasPrefix(watchedSaveDirectory) ||
+	    path.size() <= watchedSaveDirectory.size() + 1 ||
+	    path[watchedSaveDirectory.size()] != '/')
+		return false;
+	return strchr(path.c_str() + watchedSaveDirectory.size() + 1, '/') == nullptr;
+}
 
 class ReadOnlyFileStream final : public Common::SeekableReadStream {
 public:
@@ -139,8 +149,8 @@ private:
 
 class FileWriteStream final : public Common::SeekableWriteStream {
 public:
-	FileWriteStream(int fd, const Common::String &path, bool atomic)
-		: _fd(fd), _path(path), _atomic(atomic) {}
+	FileWriteStream(int fd, const Common::String &path, bool atomic, bool watched)
+		: _fd(fd), _path(path), _atomic(atomic), _watched(watched) {}
 	~FileWriteStream() override {
 		if (_fd >= 0) finalize();
 	}
@@ -184,6 +194,8 @@ public:
 				_error = true;
 			}
 		}
+		if (_watched && !_error && saveCommitted)
+			saveCommitted(_path);
 	}
 	int64 pos() const override {
 		off_t result = ::lseek(_fd, 0, SEEK_CUR);
@@ -210,6 +222,7 @@ private:
 	int _fd;
 	Common::String _path;
 	bool _atomic;
+	bool _watched;
 	mutable bool _error = false;
 };
 
@@ -258,13 +271,17 @@ public:
 	Common::SeekableWriteStream *createWriteStream(bool atomic) override {
 		if (_readOnly) return nullptr;
 		Common::String path = getPath();
+		// ScummVM's save manager writes in place; a power cut mid-write must
+		// not destroy the previous save (#68).
+		const bool watched = isWatchedSave(path);
+		atomic = atomic || watched;
 		Common::String output = atomic ? path + ".tmp" : path;
 		int fd = ::open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
 		if (fd < 0) {
 			ESP_LOGE(TAG, "open write failed path=%s errno=%d", output.c_str(), errno);
 			return nullptr;
 		}
-		return new FileWriteStream(fd, path, atomic);
+		return new FileWriteStream(fd, path, atomic, watched);
 	}
 
 	bool createDirectory() override {
@@ -331,6 +348,14 @@ private:
 };
 
 } // namespace
+
+void posixesp_watch_saves(const Common::String &directory, posixesp_save_committed_fn committed) {
+	Common::String normalized = directory.empty() ? directory : Common::normalizePath(directory, '/');
+	while (normalized.size() > 1 && normalized.lastChar() == '/')
+		normalized.deleteLastChar();
+	watchedSaveDirectory = normalized;
+	saveCommitted = committed;
+}
 
 POSIXESPFilesystemFactory::POSIXESPFilesystemFactory()
 {

@@ -30,6 +30,7 @@
 #include "kyra/sound/sound.h"
 #include "kyra/text/text_eob_segacd.h"
 
+#include "common/config-manager.h"
 #include "common/system.h"
 
 namespace Kyra {
@@ -103,6 +104,10 @@ Common::Error EoBEngine::init() {
 	Common::Error err = EoBCoreEngine::init();
 	if (err.getCode() != Common::kNoError)
 		return err;
+
+	// non-original: start at the title menu instead of the intro (ESP of the Beholder #68)
+	if (ConfMan.getBool("eob_skip_intro"))
+		_menuChoiceInit = 0;
 
 	initStaticResource();
 
