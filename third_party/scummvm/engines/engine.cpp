@@ -679,6 +679,13 @@ void Engine::saveAutosaveIfEnabled() {
 	_autoSaving = true;
 
 	bool saveFlag = canSaveAutosaveCurrently();
+	// non-original (ESP of the Beholder #68): when the backend sets
+	// autosave_retry_when_allowed, an autosave that is not allowed yet (menus,
+	// dialogues) runs at the first poll that allows it, not 5 minutes later.
+	if (!saveFlag && ConfMan.hasKey("autosave_retry_when_allowed") && ConfMan.getBool("autosave_retry_when_allowed")) {
+		_autoSaving = false;
+		return;
+	}
 	const Common::String autoSaveName = Common::convertFromU32String(_("Autosave"));
 
 	// First check for an existing savegame in the slot, and if present, if it's an autosave
