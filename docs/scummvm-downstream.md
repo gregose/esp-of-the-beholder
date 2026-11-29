@@ -260,12 +260,14 @@ touch mode off are unchanged. Replaces an unmerged 3D-view swipe attempt.
 - `third_party/scummvm/engines/kyra/kyra_v1.h`, `engine/kyra_v1.cpp`: a
   virtual `interceptPointerEvent` hook (default: no) called by `updateInput`
   before an event is queued, so EOB can own a whole pad stroke and no poll
-  loop can split a quick flick.
+  loop can split a quick flick; a `beforeInputPoll` hook (2026-11-29) also
+  lets EOB invalidate pending gestures when a nested loop starts polling.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: the pad (owned area and
   live gates, setup from the PLAYFLD arrow art in `gui_drawPlayField`, idle and
   flash drawing, stroke capture, one-command dispatch through the stock arrow
   callbacks, lost-release handling, dropping strokes polled by nested loops,
-  i.e. with `_isSaveAllowed` clear), a redraw after the camp menu, and the
+  i.e. with `_isSaveAllowed` clear, and draining events accumulated during a
+  non-polling callback as nested input (2026-11-29)), a redraw after the camp menu, and the
   Preferences "Movement: Arrows / Swipe pad" row (cases 0x8011/0x8012,
   `updateOptionsStrings`, `getMenuString`).
 - `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp`: one extra

@@ -234,7 +234,7 @@ struct EoBCoreEngine {
 	const int *script = nullptr;
 	int count = 0, next = 0;
 	bool pollAllowed = false;
-	int nestedAt = -1;
+	int nestedAt = -1, deferredAt = -1;
 	// prompt: events from promptFrom to promptTo are polled by a nested
 	// non-main loop (textPageBreak's checkInput(0, false)) with the arrows active.
 	int promptFrom = -1, promptTo = -1;
@@ -291,9 +291,12 @@ struct EoBCoreEngine {
 			pollAllowed = true;
 			updateInput();
 		}
+		if (deferredAt >= 0 && next == deferredAt)
+			pollAllowed = true;
 		return 0;
 	}
 	void updateInput() {
+		beforeInputPoll();
 		bool first = true;
 		while (pollAllowed && next < count) {
 			const int *f = script + next * 4;
@@ -365,7 +368,8 @@ struct EoBCoreEngine {
 	void runFrame() {
 		if (next == promptFrom)
 			pageBreak();
-		sys.ms += script[next * 4 + 3] < 0 ? 0 : script[next * 4 + 3];
+		if (next < count)
+			sys.ms += script[next * 4 + 3] < 0 ? 0 : script[next * 4 + 3];
 		pollAllowed = true;
 		if (_configTouchControls)
 			touch_updateMovePad();
@@ -385,6 +389,7 @@ struct EoBCoreEngine {
 	void touch_setupMovePad();
 	void touch_drawMovePad(int page, int flash);
 	void touch_refreshMovePad();
+	void beforeInputPoll();
 	bool interceptPointerEvent(const Common::Event &event);
 	void touch_updateMovePad();
 };
@@ -397,7 +402,7 @@ int Callback::operator()(Button *) { return vm->move(def); }
 // out: moves n, moves..., flashes..., states n, states..., taps, arrow presses,
 // compass releases, leaked, queued, stroke open, ready
 extern "C" void run(const int *script, int count, int padMode, int arrows, int exchange, int keyboard,
-                    int updateFlags, int art, int nestedAt, int promptFrom, int promptTo, int *out) {
+                    int updateFlags, int art, int nestedAt, int deferredAt, int promptFrom, int promptTo, int *out) {
 	using namespace Kyra;
 	EoBCoreEngine vm;
 	vm._configTouchMovePad = padMode != 0;
@@ -410,6 +415,7 @@ extern "C" void run(const int *script, int count, int padMode, int arrows, int e
 	vm.script = script;
 	vm.count = count;
 	vm.nestedAt = nestedAt;
+	vm.deferredAt = deferredAt;
 	vm.promptFrom = promptFrom;
 	vm.promptTo = promptTo;
 	vm.states.push_back(vm.padState(0));
@@ -435,6 +441,29 @@ extern "C" void run(const int *script, int count, int padMode, int arrows, int e
 	out[n++] = (int)vm._eventList.size();
 	out[n++] = vm._touchPadStroke;
 	out[n++] = vm._touchPadReady;
+}
+
+// A completed main-loop swipe can be waiting when a prompt begins.
+extern "C" int pending_at_prompt() {
+	using namespace Kyra;
+	EoBCoreEngine vm;
+	vm._configTouchMovePad = true;
+	vm.setArrows(true);
+	vm.drawPlayField(true);
+	vm.makeRefs();
+	const int script[] = {1, 34, 148, 8, 3, 34, 125, -1, 2, 34, 125, -1};
+	vm.script = script;
+	vm.count = 3;
+	vm._isSaveAllowed = true;
+	vm.pollAllowed = true;
+	vm.updateInput();
+	vm._isSaveAllowed = false;
+	if (vm._touchPadCommand == EoBTouch::kSwipePending)
+		return -1;
+	// A nested poll can be empty, as with a waiting text prompt.
+	vm.updateInput();
+	vm.touch_updateMovePad();
+	return (int)vm.moves.size();
 }
 
 // Preferences switching: toggles through setTouchMovePad + touch_refreshMovePad
@@ -636,6 +665,7 @@ class MovePadLoopTests(unittest.TestCase):
             "void EoBCoreEngine::touch_setupMovePad() {",
             "void EoBCoreEngine::touch_drawMovePad(int page, int flash) {",
             "void EoBCoreEngine::touch_refreshMovePad() {",
+            "void EoBCoreEngine::beforeInputPoll() {",
             "bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {",
             "void EoBCoreEngine::touch_updateMovePad() {",
         ))
@@ -647,11 +677,11 @@ class MovePadLoopTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def run_loop(self, frames, pad=True, arrows=True, exchange=-1, keyboard=False, update_flags=0, art=True,
-                 nested_at=-1, prompt=(-1, -1)):
+                 nested_at=-1, deferred_at=-1, prompt=(-1, -1)):
         flat = (ctypes.c_int * (4 * len(frames) + 1))(*[v for f in frames for v in f])
         out = (ctypes.c_int * 512)()
         self.lib.run(flat, len(frames), int(pad), int(arrows), exchange, int(keyboard), update_flags, int(art),
-                     nested_at, prompt[0], prompt[1], out)
+                     nested_at, deferred_at, prompt[0], prompt[1], out)
         n = out[0]
         moves = list(out[1:1 + n])
         flashes = list(out[1 + n:1 + 2 * n])
@@ -723,6 +753,22 @@ class MovePadLoopTests(unittest.TestCase):
         self.assertEqual(r["moves"], [54, 53])
         self.assert_clean(r)
 
+    def test_unpolled_flick_during_move_is_drained_without_backlog(self):
+        first = stroke(CENTRE, (64, 148))
+        delayed = flick(CENTRE, (34, 125))
+        fresh = stroke(CENTRE, (5, 148))
+        r = self.run_loop(first + delayed + idle(1) + fresh + idle(), deferred_at=len(first))
+        self.assertEqual((r["moves"], r["flashes"]), ([54, 53], [G_RIGHT, G_LEFT]))
+        self.assert_clean(r)
+        held = [(DOWN, *CENTRE, FRAME_MS), (MOVE, 34, 125, FRAME_MS), (UP, 34, 125, FRAME_MS)]
+        r = self.run_loop(first + held + fresh + idle(), deferred_at=len(first))
+        self.assertEqual(r["moves"], [54, 53])
+        self.assert_clean(r)
+        # Draining the pad must not eat unrelated real input.
+        r = self.run_loop(first + delayed + [(DOWN, 110, 50, SAME)] + idle(),
+                          deferred_at=len(first))
+        self.assertEqual((r["moves"], r["taps"], r["leaked"]), ([54], 1, 0))
+
     def test_strokes_during_a_text_prompt_are_dropped(self):
         # textPageBreak polls checkInput(0, false) while the arrow list is active.
         for during in (stroke(CENTRE, (34, 125)), flick(CENTRE, (5, 148)),
@@ -736,6 +782,15 @@ class MovePadLoopTests(unittest.TestCase):
         r = self.run_loop(lead + stroke(CENTRE, (34, 125)) + stroke(CENTRE, (34, 172)) + idle(),
                           prompt=(len(lead), len(lead) + 5))
         self.assertEqual(r["moves"], [50])
+        self.assert_clean(r)
+
+    def test_pending_or_in_progress_swipe_is_cancelled_by_empty_prompt_poll(self):
+        self.assertEqual(self.lib.pending_at_prompt(), 0)
+        frames = [(DOWN, *CENTRE, FRAME_MS)] + idle(1) + [
+            (MOVE, 34, 125, FRAME_MS), (UP, 34, 125, FRAME_MS),
+        ] + idle()
+        r = self.run_loop(frames, prompt=(1, 2))
+        self.assertEqual((r["moves"], r["states"]), ([], [IDLE]))
         self.assert_clean(r)
 
     def test_blocked_step_still_flashes(self):
