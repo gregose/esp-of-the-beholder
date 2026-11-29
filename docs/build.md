@@ -1455,10 +1455,10 @@ LittleFS `/scummvm-data`; use a throwaway slot.
 
 ### Simple-menu stale touch highlight (#61)
 
-**Status: host-tested; not verified on either board.** Character creation
-(race/sex, class, alignment), the EOB1 title menu and the EOB2 main and
-utility menus share `GUI_EoB::simpleMenu_process`. In touch mode it now
-hit-tests the pointer only on a fresh press, so the coordinate left by the
+**Status: Greg accepted the Waveshare play test; Sunton is unverified.**
+Character creation (race/sex, class, alignment), the EOB1 title menu and the
+EOB2 main and utility menus share `GUI_EoB::simpleMenu_process`. In touch
+mode it now hit-tests the pointer only on a fresh press, so the coordinate left by the
 previous screen's tap no longer highlights a row of the next menu; see
 [touch-controls.md](touch-controls.md). The change is in shared engine code,
 so it applies to both boards.
@@ -1500,7 +1500,13 @@ written at `0x10000` at 921600, erasing `0x10000`-`0x43afff`, with the hash
 verified. The boot reported that source, mounted the SD read-only (EOB1
 detected) and LittleFS, resumed `eob.999` and passed the `kyra.dat` checksum.
 On the Waveshare, reach character creation with Camp → Quit Game → Yes, then
-Start a New Party. The menu behaviour has not yet been checked on the panel.
+Start a New Party. The subsequent `ca06cce103f` commit records the flash
+evidence only; the installed firmware is from `87eda317f66`.
+
+Manual validation (2026-11-28): after the requested EOB1 character-creation
+play check on that Waveshare image, Greg reported "looks good, validated and
+ready for a PR". Individual steps were not separately reported. Sunton and
+EOB2 menu paths remain unverified on hardware.
 
 ### Save/load slot page buttons check (#53)
 
