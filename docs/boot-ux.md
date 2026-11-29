@@ -9,10 +9,12 @@ The firmware draws its own boot screens before ScummVM starts:
 3. **Game selector.** A touch-first screen listing the supported games (EOB1
    and EOB2). Each found game is captioned "Tap to enter"; games whose data is
    not found on the SD card are greyed out with "Not found on SD card". Tapping
-   an available game starts ScummVM on that game.
+   an available game shows the splash again with a loading cue and starts
+   ScummVM on that game.
 
-A resume record (#68) still skips the selector. A deliberate quit
-(title menu Quit) clears the resume record and restarts to the selector.
+Every boot, including a reset or power cycle mid-game, waits at the selector.
+Choosing a game decides whether it resumes its autosave (#68); see
+[Resume and quit semantics](#resume-and-quit-semantics).
 
 ## Boot artwork asset spec
 
@@ -144,7 +146,10 @@ and `BOARD_NAME`.
 
 Host tests: `tests/test_boot_assets.py` (converter), `tests/test_boot_ui.py`
 (pure-C rendering, layout, hit-testing, greying and the game scan, compiled
-with the host compiler) and `tests/test_resume_state.py` (record format).
+with the host compiler), `tests/test_resume_state.py` (record format and the
+resume decision), `tests/test_eob_autosave_preference.py` (selection, resume,
+setting and quit sequences through the backend code) and
+`tests/test_battery_status.py` (gauge hiding).
 
 ## Boot flow
 
@@ -160,14 +165,25 @@ with the host compiler) and `tests/test_resume_state.py` (record format).
    entries are skipped, names match case-insensitively, subdirectories are
    visited in sorted order and the first match wins. Log:
    `game scan: F/N found in N ms`.
-5. When `CONFIG_BEHOLDER_RESUME` is on and the resume record names a catalogue
-   game that is present, that game starts directly (record path preferred).
-   Log: `resuming <game> (<save>) from <path>`.
-6. Otherwise the splash is held for at least
-   `CONFIG_BEHOLDER_SPLASH_MIN_MS` (default 1500 ms) from when it appeared,
-   and the selector is shown.
-7. The canvas is freed and ScummVM starts with `--game=<id> --path=<dir>`.
-   Log: `selected <id> at <dir>`.
+5. The splash is held for at least `CONFIG_BEHOLDER_SPLASH_MIN_MS` (default
+   1500 ms) from when it appeared, and the selector is shown. There is no
+   resume shortcut past it.
+6. After a game is chosen (`selected <id> at <dir>`), the splash is drawn
+   again with "Loading <title>..." in place of the build info and the
+   "Powered by ScummVM" credit kept (`loading splash: ESP_OK`). The canvas is
+   freed and ScummVM starts with `--game=<id> --path=<dir>`.
+7. The backend marks ScummVM's own launch splash (the orange logo and its
+   600 ms hold) as already shown, and its graphics manager no longer presents
+   blank frames on start-up, so the loading splash stays until the game's
+   first frame. The game's own intro then plays unless the game resumes.
+
+Battery gauge (Waveshare with `CONFIG_BEHOLDER_BATTERY_STATUS`): the first
+reading needs five 2-second windows, about 10 s after the display starts, so
+the splash appeared with an unknown-reading "?" before this change. Through
+`board_display_set_status_mode()`, the splash and loading splash now hide the
+gauge, the selector shows it only once a genuine reading exists (the selector
+re-presents while idle when it arrives), and game frames show it as before,
+including "?" while a reading is unknown. The Sunton ignores the mode.
 
 Selector controls:
 
@@ -184,35 +200,89 @@ selector stays up showing both games greyed out; insert the card and reset.
 
 ## Resume and quit semantics
 
-The record at `/scummvm-data/resume-save` now has three lines
-(`game=`, `path=`, `save=`). The legacy single-line form reads as game `eob`
-with no path. A record for a game that is no longer on the card is ignored, and
-the selector is shown.
+With `CONFIG_BEHOLDER_RESUME_ON_BOOT` (Waveshare), each game has its own
+record, `/scummvm-data/resume-<game id>`, with the lines `game=`, `path=`,
+`save=` and, while a resume is being attempted, `attempt=1`. The backend writes
+it whenever a save (autosave slot 999 or a manual save) is committed during
+gameplay, that is, after the engine first allows saving. Before per-game
+records, all games shared `/scummvm-data/resume-save`; it is still read, but
+only for the game it names and only while that game has no record of its own.
+Nothing deletes records, saves or autosaves.
 
-| Event | Record | Next boot |
+When a game is chosen in the selector, `resume_decide()`
+(`main/resume_state.c`) runs between engine construction and `Engine::run()`.
+The checks run in this order. The first match decides, and only the last
+loads a save:
+
+| Check | Log (`resume: <game>: ...`) | Result |
 | --- | --- | --- |
-| Autosave or manual save during play | `save=<slot file>` | Resumes that game at that save. |
-| Camp → Quit Game → Yes (`CONFIG_BEHOLDER_QUIT_TO_TITLE`, Waveshare) | `save=title` | Back to that game's title in-process; a power cycle opens that game's title without the intro. |
-| Title menu Quit, party death then cancel, Return to Launcher | cleared | The device restarts into the selector. Saves and autosaves stay on flash. |
+| Game auto save is Off | `game auto save is off` | Intro and title |
+| No readable record for this game | `no resume save` | Intro and title |
+| Legacy record names another game | `resume save belongs to another game` | Intro and title |
+| Record is `save=title` (auto save toggled since the last save) | `no resume save since auto save was toggled` | Intro and title |
+| Record has `attempt=1` | `previous resume did not reach gameplay` | Intro and title, once |
+| Boot followed a panic or watchdog reset | `boot followed a crash` | Intro and title, record kept |
+| Save missing, unreadable (not listed by the engine) or named for another target | `resume save is missing or unreadable` | Intro and title |
+| Otherwise | `resuming <save> (slot N)` | Loads the save |
 
-Leaving gameplay for the selector therefore takes two steps on the Waveshare:
-Camp → Quit Game, then Quit on the title menu. On the Sunton (no in-process
-quit to title), Camp → Quit Game goes straight to the selector. This replaces
-the Sunton's previous drop into ScummVM's launcher.
+Before loading, the record is rewritten with `attempt=1`. If that write fails,
+the game starts normally instead. When the engine next allows saving
+(`<save> reached gameplay`), the marker is removed. A load that fails (a fatal
+error) or a power cut before gameplay therefore leaves `attempt=1`: the next
+selection starts normally instead of looping, and the save stays in the Load
+menu. The next save committed during gameplay replaces the record and makes
+it resumable again.
+
+Game auto save (EOB Options) semantics: On (default) autosaves every
+`CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` and resumes at selection; Off disables
+autosaves, recording and resuming, and leaves the record untouched. Toggling
+it in-game writes `save=title` for that game, so switching back On never
+resurrects an older save. Before #71 v2, Off opened the title without the
+intro; now every non-resume start plays the game's normal intro.
+
+### Expected and observed behaviour
+
+"Host" names the fixture in `tests/test_eob_autosave_preference.py` (P) or
+`tests/test_resume_state.py` (R) that runs the production code for that case.
+"Hardware" is what has been observed on the Waveshare. A dash means not yet
+observed on hardware.
+
+| Case | Expected | Host | Hardware |
+| --- | --- | --- | --- |
+| Cold boot or USB power cycle | Torchgate splash (no gauge), then the selector | n/a | See the serial check below |
+| Reset or power cycle after an autosave | Selector; choosing that game resumes the autosave | P `on_with_usable_autosave...` | See the serial check below |
+| Title menu "Exit to DOS" | Restart into the selector; record and saves kept | n/a | Greg confirmed: restarts to the selector |
+| Camp → Game → Exit → Yes | The game's own title in-process, without reloading the autosave | P `camp_exit_does_not_reload...` | Serial check (#71 v1): returned to the title |
+| Reset after a camp exit | Selector; choosing the game re-evaluates and resumes its latest gameplay save | P `camp_exit_does_not_reload...` | - |
+| Select a game, On, usable autosave | Resume it | P, R `decision_matrix` | See the serial check below |
+| Select a game, On, no record | Intro and title | R `decision_matrix` | - |
+| Select a game, On, save missing or unreadable | Intro and title; record kept | P `missing_or_unreadable...`, R | - |
+| Select a game, On, record names another game's save | Intro and title | P `save_named_for_another_target...`, P `legacy_record...` | - |
+| Select the other game while one game has a record | That game's own record only | P `records_are_per_game` | - (EOB2 data not on the card) |
+| Select a game, Off, any record | Intro and title; record unchanged | P `off_starts_normally...`, R | - |
+| Toggle Off then On, reset, select | Intro and title until a new save | P `reenable_starts_new_period...` | #68: verified for the old title marker |
+| Resume fails or loses power before gameplay | Next selection starts normally (no loop); a later save re-arms resume | P `failed_resume_is_not_retried...` | - |
+| Reset after a panic or watchdog | Intro and title once; record kept | P `crash_reset_skips_one_resume...` | - |
+| Explicit manual load from the Load menu | That save plays; the record follows the next committed save | P `manual_save_from_gameplay...` | - |
+| Absent game (greyed) | Tap does nothing; logs `<id> is not on the SD card` | `tests/test_boot_ui.py` (greying, hit-test) | Serial check (#71 v1): EOB2 tap did not launch |
+| EOB2 launch | Same as EOB1 | Catalogue and scan only | Unverified: EOB2 data is not on the card |
 
 ## Hands-on check
 
 Greg's short check on the Waveshare (then optionally the Sunton), with only
 EOB1 on the card:
 
-1. Cold boot: no colour bars; black, then the splash with build info; after
-   about 1.5 s, the selector shows EOB1 available and EOB2 greyed with
-   "Not found on SD card".
-2. Tap EOB2: nothing happens. Tap EOB1: the game starts with its intro.
-3. Camp → Quit Game → Yes, then Quit on the title: the device restarts into the
-   selector. Load in EOB1 still lists "Autosave" and the manual saves.
-4. Play until an autosave, then unplug and replug: the selector is skipped and
-   the game resumes.
+1. Cold boot: no colour bars; black, then the splash with build info and no
+   battery gauge; after about 1.5 s, the selector shows EOB1 available and
+   EOB2 greyed with "Not found on SD card". Leave it idle: the gauge appears
+   about 10 s after power-on once a reading exists.
+2. Tap EOB2: nothing happens. Tap EOB1: the splash shows "Loading Eye of the
+   Beholder..." with no orange ScummVM logo, then the game resumes its
+   autosave (or plays its intro when there is none).
+3. Camp → Game → Exit → Yes: the EOB title, without reloading the autosave.
+   Exit to DOS: the device restarts into the selector.
+4. Play until an autosave, then unplug and replug: the selector appears;
+   tapping EOB1 resumes the autosave.
 
 Off-device: 235 host tests passed in SBX and both debug board builds succeeded.
 
@@ -234,8 +304,9 @@ panel stability or physical touch. The board was left at the selector.
 
 - Greg's hands-on check, physical touch, and Sunton hardware behavior remain
   unverified. EOB2 was not on the card, so launching it was not tested.
-- ScummVM's graphics initialisation presents a blank frame, so a short black
-  frame may appear between the selector and ScummVM's logo.
+- The hand-off from the loading splash to the game's first frame has not been
+  watched on a physical panel; framebuffer captures cannot show a brief black
+  or partial frame.
 - Splash and selector timing on hardware has not been measured independently
   of serial capture; the P4 scan timing above is one observation.
 - EOB2 detection uses `LEVEL15.INF` from the DOS releases. Other releases have
@@ -247,5 +318,6 @@ panel stability or physical touch. The board was left at the selector.
 | --- | --- |
 | Black screen, backlight off | The first present failed. Look for `boot splash:` and `present failed` in the log. |
 | A game you have is greyed | Its marker file must be within two directory levels of `/sdcard/games`, and must be a file, not a directory. Check the `game scan` log line. |
-| The selector is skipped | A resume record exists. Quit from the title menu to clear it. |
+| A game starts with its intro instead of resuming | Read the `resume: <game>: ...` log line; the table above lists each reason. After `previous resume did not reach gameplay`, play until the next autosave to re-arm it. |
+| The battery gauge never appears on the selector | No genuine reading yet: the sampler logs `level=` once ready. The selector shows nothing rather than "?". |
 | The build fails converting assets | The converter names the PNG and the rule it broke; see the spec above. |

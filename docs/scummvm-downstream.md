@@ -13,7 +13,7 @@ remain in `third_party/scummvm`.
   are detected in the same folder.
 - `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: on ESP, signal a
   quit when either EOB title menu returns its Exit action; the backend then
-  clears the resume record and restarts to the #71 selector.
+  restarts to the #71 selector (the resume record and saves are kept).
 
 ## 2026-11-23
 
@@ -222,6 +222,7 @@ backend sets its transient key.
   `third_party/scummvm/engines/kyra/engine/darkmoon.cpp`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: `eob_skip_intro`
   starts at the main menu instead of the intro after a quit-to-title restart.
+  Since #71 v2 the backend no longer sets it, so it is inactive.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`:
   `eob_load_menu_autosave` lists a readable autosave (slot 999) as the first
