@@ -15,7 +15,8 @@ UNITY = 32768
 
 class Stats(ctypes.Structure):
     _fields_ = [(name, ctypes.c_uint32) for name in (
-        "blocks", "frames", "silent_blocks", "clipped_samples", "short_writes", "underruns")
+        "blocks", "frames", "silent_blocks", "clipped_samples", "short_writes", "underruns",
+        "over_headroom")
     ] + [("peak", ctypes.c_uint16)]
 
 
@@ -32,7 +33,7 @@ class AudioPcmTests(unittest.TestCase):
         (Path(cls.temp.name) / "esp_err.h").write_text("typedef int esp_err_t;\n", encoding="utf-8")
         subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-shared", "-fPIC", "-I", cls.temp.name, str(ROOT / "main/audio_pcm.c"),
-                        "-o", str(library)],
+                        "-o", str(library), "-lm"],
                        check=True)
         lib = ctypes.CDLL(str(library))
         lib.audio_pcm_clamp_gain.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
@@ -52,6 +53,10 @@ class AudioPcmTests(unittest.TestCase):
         lib.audio_pcm_pacer_dropped.argtypes = [ctypes.POINTER(Pacer), ctypes.c_int64]
         lib.audio_volume_db.argtypes = [ctypes.c_int]
         lib.audio_volume_db.restype = ctypes.c_int
+        lib.audio_pcm_headroom_limit.argtypes = [ctypes.c_int]
+        lib.audio_pcm_headroom_limit.restype = ctypes.c_uint32
+        lib.audio_pcm_note_headroom.argtypes = [ctypes.POINTER(Stats), ctypes.POINTER(ctypes.c_int16),
+                                                ctypes.c_size_t, ctypes.c_uint32]
         cls.lib = lib
 
     @classmethod
@@ -156,10 +161,27 @@ class AudioPcmTests(unittest.TestCase):
         self.lib.audio_pcm_pacer_queued(ctypes.byref(pacer), 6000)
         self.assertEqual(pacer.drained_at_us, 7000)
 
-    def test_volume_levels_keep_the_default_and_top_out_at_full_scale(self):
-        levels = [self.lib.audio_volume_db(level) for level in range(-1, 10)]
+    def test_volume_levels_keep_1_to_7_and_add_two_boosts(self):
+        levels = [self.lib.audio_volume_db(level) for level in range(-1, 12)]
         # Out-of-range levels clamp; level 3 keeps the accepted -12 dB output.
-        self.assertEqual(levels, [-24, -24, -24, -18, -12, -9, -6, -3, 0, 0, 0])
+        self.assertEqual(levels, [-24, -24, -24, -18, -12, -9, -6, -3, 0, 3, 6, 6, 6])
+
+    def test_headroom_counts_samples_a_downstream_boost_would_clip(self):
+        limit = self.lib.audio_pcm_headroom_limit
+        self.assertEqual([limit(g) for g in (-24, 0)], [32768, 32768])
+        # ES8311 register steps at levels 7, 8 and 9: +3.5, +6.5 and +9.5 dB.
+        for half_db in (7, 13, 19):
+            with self.subTest(half_db=half_db):
+                value = limit(half_db)
+                self.assertLessEqual(value * 10 ** (half_db / 40), 32767)
+                self.assertGreater((value + 1) * 10 ** (half_db / 40), 32767)
+        stats = Stats()
+        top = limit(19)
+        buf = (ctypes.c_int16 * 6)(top, -top, top + 1, -top - 1, -32768, 0)
+        self.lib.audio_pcm_note_headroom(ctypes.byref(stats), buf, 6, top)
+        self.assertEqual(stats.over_headroom, 3)
+        self.lib.audio_pcm_note_headroom(ctypes.byref(stats), buf, 6, limit(0))
+        self.assertEqual(stats.over_headroom, 3)
 
 
 if __name__ == "__main__":

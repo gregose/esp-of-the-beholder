@@ -15,9 +15,9 @@ extern "C" {
 #define AUDIO_PCM_UNITY_Q15 32768u
 
 // Speaker volume levels offered to the player (1..AUDIO_VOLUME_LEVELS). The
-// default keeps the first accepted -12 dB output; the top is 0 dB, the
-// codec's clean full scale at the amplifier.
-#define AUDIO_VOLUME_LEVELS 7
+// default keeps the first accepted -12 dB output. Level 7 is 0 dB; levels 8
+// and 9 are +3 and +6 dB boosts that may clip loud passages.
+#define AUDIO_VOLUME_LEVELS 9
 #define AUDIO_VOLUME_DEFAULT_LEVEL 3
 
 // Codec output gain in dB for a level; out-of-range levels are clamped.
@@ -30,8 +30,18 @@ typedef struct {
     uint32_t clipped_samples;  // full-scale samples produced by the mixer, before gain
     uint32_t short_writes;     // sink accepted fewer bytes than offered
     uint32_t underruns;        // sink reported it ran dry (e.g. I2S DMA starved)
+    uint32_t over_headroom;    // samples the sink's digital gain pushes past full scale
     uint16_t peak;             // largest |sample| after gain since the last reset
 } audio_pcm_stats_t;
+
+// Largest |sample| that still fits in 16 bits after a downstream digital gain
+// of gain_half_db (0.5 dB units). Non-positive gains return 32768, which no
+// sample exceeds.
+uint32_t audio_pcm_headroom_limit(int gain_half_db);
+
+// Counts samples whose magnitude exceeds limit into stats->over_headroom.
+void audio_pcm_note_headroom(audio_pcm_stats_t *stats, const int16_t *samples, size_t count,
+                             uint32_t limit);
 
 uint32_t audio_pcm_clamp_gain(uint32_t requested_q15, uint32_t limit_q15);
 

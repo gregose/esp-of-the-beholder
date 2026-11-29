@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio_pcm.h"
 
+#include <math.h>
+
 uint32_t audio_pcm_clamp_gain(uint32_t requested_q15, uint32_t limit_q15)
 {
     if (limit_q15 > AUDIO_PCM_UNITY_Q15) limit_q15 = AUDIO_PCM_UNITY_Q15;
@@ -30,6 +32,24 @@ uint16_t audio_pcm_apply(int16_t *samples, size_t count, uint32_t gain_q15,
         if (peak > stats->peak) stats->peak = peak;
     }
     return peak;
+}
+
+uint32_t audio_pcm_headroom_limit(int gain_half_db)
+{
+    if (gain_half_db <= 0) return 32768u;
+    return (uint32_t)(32767.0 / pow(10.0, gain_half_db / 40.0));
+}
+
+void audio_pcm_note_headroom(audio_pcm_stats_t *stats, const int16_t *samples, size_t count,
+                             uint32_t limit)
+{
+    if (!stats || limit >= 32768u) return;
+    uint32_t over = 0;
+    for (size_t i = 0; i < count; ++i) {
+        int32_t s = samples[i];
+        if ((uint32_t)(s < 0 ? -s : s) > limit) ++over;
+    }
+    stats->over_headroom += over;
 }
 
 void audio_pcm_note_write(audio_pcm_stats_t *stats, size_t offered_bytes, size_t written_bytes)
@@ -92,7 +112,7 @@ void audio_pcm_tone(int16_t *stereo, size_t frames, uint32_t rate, uint32_t freq
 
 int audio_volume_db(int level)
 {
-    static const int8_t db[AUDIO_VOLUME_LEVELS] = {-24, -18, -12, -9, -6, -3, 0};
+    static const int8_t db[AUDIO_VOLUME_LEVELS] = {-24, -18, -12, -9, -6, -3, 0, 3, 6};
     if (level < 1) level = 1;
     if (level > AUDIO_VOLUME_LEVELS) level = AUDIO_VOLUME_LEVELS;
     return db[level - 1];

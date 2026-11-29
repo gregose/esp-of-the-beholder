@@ -26,12 +26,19 @@ enum {
     AUDIO_PA_GPIO = 53,
 };
 
+// ES8311 DAC volume register: 0.5 dB steps, 0xBF is 0 dB and 0xFF is +32 dB.
+enum {
+    ES8311_DAC_VOLUME_REG = 0x32,
+    ES8311_DAC_VOLUME_0DB = 0xBF,
+};
+
 static const char *TAG = "waveshare-p4-audio";
 
 typedef struct {
     i2s_chan_handle_t tx;
     const audio_codec_if_t *codec;
     uint32_t underruns;
+    int dac_gain_half_db;
 } sink_ctx_t;
 
 // Static storage keeps the ISR context in internal RAM, as an IRAM-safe I2S
@@ -58,12 +65,33 @@ static uint32_t sink_take_underruns(void *ctx)
     return __atomic_exchange_n(&((sink_ctx_t *)ctx)->underruns, 0, __ATOMIC_RELAXED);
 }
 
+// esp_codec_dev subtracts the 3.3 V DAC / 5 V amplifier gain (-3.6 dB) before
+// writing the DAC register, so requests above about -3.6 dB become digital
+// gain inside the codec. Reading the register back records what was applied.
+static esp_err_t set_codec_volume(sink_ctx_t *ctx, const audio_codec_if_t *codec, int db)
+{
+    int reg = 0;
+    if (codec->set_vol(codec, (float)db) != ESP_CODEC_DEV_OK ||
+        codec->get_reg(codec, ES8311_DAC_VOLUME_REG, &reg) != ESP_CODEC_DEV_OK) {
+        return ESP_FAIL;
+    }
+    const int half_db = (reg & 0xFF) - ES8311_DAC_VOLUME_0DB;
+    __atomic_store_n(&ctx->dac_gain_half_db, half_db, __ATOMIC_RELAXED);
+    const int magnitude = half_db < 0 ? -half_db : half_db;
+    ESP_LOGI(TAG, "volume %d dB: DAC register 0x%02x, %c%d.%d dB digital", db, reg & 0xFF,
+             half_db < 0 ? '-' : '+', magnitude / 2, magnitude % 2 * 5);
+    return ESP_OK;
+}
+
 static esp_err_t sink_set_volume_db(void *ctx, int db)
 {
-    const audio_codec_if_t *codec = ((sink_ctx_t *)ctx)->codec;
-    // esp_codec_dev subtracts the amplifier supply gain, so 0 dB is full scale
-    // at the amplifier; the I2C master driver serialises this with touch.
-    return codec->set_vol(codec, (float)db) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+    // The I2C master driver serialises this with touch.
+    return set_codec_volume((sink_ctx_t *)ctx, ((sink_ctx_t *)ctx)->codec, db);
+}
+
+static int sink_digital_gain_half_db(void *ctx)
+{
+    return __atomic_load_n(&((sink_ctx_t *)ctx)->dac_gain_half_db, __ATOMIC_RELAXED);
 }
 
 static esp_err_t start_i2s(i2s_chan_handle_t *tx)
@@ -136,7 +164,7 @@ static esp_err_t start_codec(i2c_master_bus_handle_t bus, uint8_t address)
     };
     // Set the level before enable() powers the amplifier and unmutes.
     if (codec->set_fs(codec, &fs) == ESP_CODEC_DEV_OK &&
-        codec->set_vol(codec, (float)audio_volume_db(AUDIO_VOLUME_DEFAULT_LEVEL)) == ESP_CODEC_DEV_OK &&
+        set_codec_volume(&sink_ctx, codec, audio_volume_db(AUDIO_VOLUME_DEFAULT_LEVEL)) == ESP_OK &&
         codec->enable(codec, true) == ESP_CODEC_DEV_OK) {
         sink_ctx.codec = codec;
         return ESP_OK;
@@ -191,6 +219,7 @@ const audio_sink_t *board_audio_open(void)
         .write = sink_write,
         .take_underruns = sink_take_underruns,
         .set_volume_db = sink_set_volume_db,
+        .digital_gain_half_db = sink_digital_gain_half_db,
     };
     ESP_LOGI(TAG, "ES8311 at 0x%02x, %u Hz 16-bit I2S, MCLK 256fs (APLL), %u x %u-frame DMA, "
              "default volume %d dB, amplifier GPIO%d on",

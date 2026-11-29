@@ -99,6 +99,10 @@ void EspMixerManager::run() {
 	// Discard underruns counted while the sink idled before the first block.
 	_sink->take_underruns(_sink->ctx);
 
+	// Codec digital gain (0.5 dB units) and the matching largest clean sample.
+	int codecGain = 0;
+	uint32_t headroom = audio_pcm_headroom_limit(0);
+
 	uint32_t phase = 0;
 	uint32_t toneFrames = (uint64_t)CONFIG_BEHOLDER_AUDIO_TEST_TONE_MS * _sink->sample_rate / 1000;
 	if (toneFrames)
@@ -119,6 +123,14 @@ void EspMixerManager::run() {
 		if (_sink->mono)
 			audio_pcm_downmix_mono(_block, _frames);
 		audio_pcm_apply(_block, _frames * 2, _gainQ15, &stats);
+		if (_sink->digital_gain_half_db) {
+			const int gain = _sink->digital_gain_half_db(_sink->ctx);
+			if (gain != codecGain) {
+				codecGain = gain;
+				headroom = audio_pcm_headroom_limit(gain);
+			}
+			audio_pcm_note_headroom(&stats, _block, _frames * 2, headroom);
+		}
 		const int64_t mixed = esp_timer_get_time();
 		const uint32_t mixUs = (uint32_t)(mixed - start);
 		mixUsTotal += mixUs;
@@ -152,14 +164,15 @@ void EspMixerManager::run() {
 			const uint32_t avgUs = stats.blocks ? (uint32_t)(mixUsTotal / stats.blocks) : 0;
 			ESP_LOGI(TAG, "stats sink=%s blocks=%u silent=%u peak=%u clipped=%u short=%u "
 			         "underruns=%u late=%u dropped=%u mix_avg_us=%u mix_max_us=%u budget_us=%u "
-			         "cpu=%u%% stack_free=%u",
+			         "cpu=%u%% stack_free=%u codec_gain_half_db=%d headroom=%u over=%u",
 			         _sink->name, (unsigned)stats.blocks, (unsigned)stats.silent_blocks,
 			         (unsigned)stats.peak, (unsigned)stats.clipped_samples,
 			         (unsigned)stats.short_writes, (unsigned)stats.underruns,
 			         (unsigned)lateBlocks, (unsigned)droppedBlocks, (unsigned)avgUs,
 			         (unsigned)mixUsMax, (unsigned)budgetUs,
 			         (unsigned)(budgetUs ? avgUs * 100 / budgetUs : 0),
-			         (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+			         (unsigned)uxTaskGetStackHighWaterMark(nullptr), codecGain,
+			         (unsigned)headroom, (unsigned)stats.over_headroom);
 			stats = {};
 			mixUsTotal = 0;
 			mixUsMax = 0;

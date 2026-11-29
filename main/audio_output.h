@@ -30,6 +30,9 @@ typedef struct {
     // Sets the output gain in dB (0 is full scale); NULL when the sink has no
     // volume control. Called from the game task, concurrently with write().
     esp_err_t (*set_volume_db)(void *ctx, int db);
+    // Digital gain in 0.5 dB units that the sink applies after write(), so
+    // the mixer can count samples it pushes past full scale; NULL means none.
+    int (*digital_gain_half_db)(void *ctx);
 } audio_sink_t;
 
 #ifdef __cplusplus
