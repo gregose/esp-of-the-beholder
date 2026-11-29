@@ -55,6 +55,15 @@ automatic saving or shutdown. `CONFIG_BEHOLDER_BATTERY_CAL_OFFSET_MV`
 is a signed battery-voltage correction (default 0, range ±200 mV);
 change it only after meter comparison.
 
+Glyph spacing (#66 follow-up): every interior mark keeps clear
+background inside the outline. Bars are 6×9 pixels with 2-pixel gaps
+and 3 pixels from the outline; the reserve sliver is the bottom 6×3 of
+the first bar slot; `!` and `?` use 2-pixel strokes at least 2 pixels
+from the outline. `tests/test_battery_status.py` asserts that moat for
+every level from raster output. The revised state matrix is rendered
+from the production compositor pixels; the future bolt is drawn to the
+same rule but is not firmware.
+
 **Physical state → displayed state (stock versus future STAT):**
 
 | Physical condition | Stock board, implemented now | Future electrically validated STAT input only |
@@ -74,7 +83,7 @@ calibration, on-battery thresholds, and charger/no-battery behavior remain
 unverified; the stated 2000 mAh capacity does not establish them.
 
 **Composition and title coverage.** A 48×28 logical-pixel footprint
-(45×21 lit glyph) sits at y=16, centered in the right black border when
+(45×21 lit glyph: 3-pixel outline plus terminal) sits at y=16, centered in the right black border when
 at least 56 pixels are available. The board never rescales the source
 to make room or draws over game art. Full-panel ScummVM overlays and
 surfaces without sufficient right margin hide it; returning to a
@@ -112,6 +121,59 @@ not replace it with a fake level. High bars on USB/no battery are an
 explicit sensing limitation. No icon on a full-panel overlay or a
 source with insufficient right margin is intentional. Do not add
 STAT wiring or USB-sense circuitry while investigating this stock path.
+
+**Reported limitation: USB plug/unplug restarts the board (#67).**
+Greg observed a restart when connecting or disconnecting USB with a
+battery on J2. The cause has not yet been measured. One possible
+explanation is the power path in [schematic page 1](https://raw.githubusercontent.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1/hardware/schematic/ESP32-P4-WIFI6-Touch-LCD-5-Schematic.pdf).
+Q5 (BSS138, gate from
+`VCC'_5V` through R67) holds the U17 SCT12A0 boost `EN` low whenever USB
+is present. While the boost is disabled, `Boost_5V` is only the battery
+through the converter's body diode; the resulting voltage may be below
+the MP1658 (U2, `Core_5V` → `ESP_3V3`) undervoltage lockout threshold.
+
+On unplug, the boost cannot start until `VCC'_5V` falls below Q5's
+threshold, then must soft-start. On plug-in, Q5 can disable it before
+USB is high enough to carry the rail. Either transition might interrupt
+`ESP_3V3`; the timing and rail voltages have not been measured. Both
+Type-C ports feed `VCC'_5V`, so their power-path behavior is expected to
+be similar, but host serial control signals could differ.
+
+Brownout settings remain at their defaults; do not disable protection
+or modify the hardware as a workaround. Greg chose autosave and
+resume-on-boot as a separately tracked mitigation, not a way to prevent
+the electrical reset. The reset history below can help compare events,
+but cannot by itself prove a rail collapse or distinguish a power-on
+reset from an EN reset.
+
+**Reset history diagnostic (`CONFIG_BEHOLDER_RESET_HISTORY`).** The option
+is enabled only in the Waveshare defaults; the Kconfig default is off,
+and the source is a no-op when disabled.
+
+- At each boot, firmware logs `esp_reset_reason()` and the core-0 ROM
+  reset cause and appends them to an 8-entry ring in the existing
+  24 KiB NVS partition (namespace `resethist`).
+- A second write marks `alive_60s` once the boot has run for 60 s.
+- NVS is never erased on an init error; the history is disabled instead.
+- NVS was blank before first use on the development board.
+- Read the ring without resetting the board:
+  `python -m tools.host_device memory --port "$PORT" --log-output captures/reset.raw`.
+  It logs `reset-history: seq=… reason=… rom_reason=… alive_60s=…`
+  lines alongside the memory checkpoint.
+- RTC memory is not used: the power-path collapse may clear it.
+- A pin/EN reset and a true power loss can both report `POWERON`.
+  Compare a power-only wall charger with a computer port to separate
+  host DTR/RTS effects from power-path resets.
+
+The spacing fix and diagnostic were app-only flashed as debug revision
+`5c236f000e5387949114aa6be827d05bba309fe3`, app SHA-256
+`d072df3e82a155f6abf6156bb5601093d2246bd68999092770fae811dce8c97f`.
+An existing save was loaded without overwriting it, and a CRC-validated
+gameplay capture showed the revised icon. Reset history recorded two
+`POWERON` boots; one occurred during serial use for an unexplained reason.
+Another serial open did not reset the device. These observations do not
+isolate USB transitions or establish the cause; the wall-charger comparison
+is still pending.
 
 **Bounded device evidence (2026-11-28).** Debug firmware at
 `a43b39ec5903b90570c098709b8b1ed6d6eaed6e` built in the pinned SBX.
