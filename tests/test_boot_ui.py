@@ -39,7 +39,13 @@ class Rect(ctypes.Structure):
                 ("h", ctypes.c_int)]
 
 
+class Press(ctypes.Structure):
+    _fields_ = [("slot", ctypes.c_int), ("start_ms", ctypes.c_uint32), ("active", ctypes.c_bool)]
+
+
 Lines = (ctypes.c_char * 65) * 3
+NONE, TAP, HOLD = range(3)
+TIP = b"Tap: continue last save | Hold: title & intro"
 
 
 class BootUiTest(unittest.TestCase):
@@ -70,9 +76,16 @@ class BootUiTest(unittest.TestCase):
             [ctypes.c_char_p] * 3
         lib.boot_ui_render_selector.argtypes = [ctypes.c_void_p, ctypes.POINTER(Image),
                                                 ctypes.POINTER(Entry), ctypes.c_size_t,
-                                                ctypes.c_int]
+                                                ctypes.c_int, ctypes.c_int, ctypes.c_char_p]
         lib.boot_ui_render_splash.argtypes = [ctypes.c_void_p, ctypes.POINTER(Image), Lines]
         lib.boot_ui_loading_info.argtypes = [Lines, ctypes.c_char_p, ctypes.c_char_p]
+        lib.boot_ui_notice_info.argtypes = [Lines] + [ctypes.c_char_p] * 3
+        lib.boot_ui_press_down.argtypes = [ctypes.POINTER(Press), ctypes.c_int, ctypes.c_bool,
+                                           ctypes.c_uint32]
+        lib.boot_ui_press_move.argtypes = [ctypes.POINTER(Press), ctypes.c_int]
+        lib.boot_ui_press_up.argtypes = [ctypes.POINTER(Press), ctypes.c_int, ctypes.c_uint32]
+        lib.boot_ui_press_tick.argtypes = [ctypes.POINTER(Press), ctypes.c_uint32,
+                                           ctypes.POINTER(ctypes.c_int)]
         cls.count = ctypes.c_size_t.in_dll(lib, "game_catalog_count").value
         cls.tiles = {name: ctypes.pointer(Image.in_dll(lib, f"boot_image_tile_{name}"))
                      for name in ("eob", "eob2")}
@@ -129,13 +142,15 @@ class BootUiTest(unittest.TestCase):
         self.root = self.root / "missing"
         self.assertEqual(self.scan(), (0, [None, None]))
 
-    def test_hit_test_covers_tiles_frames_and_captions(self):
+    def test_hit_test_covers_tiles_and_frames_not_the_tip_band(self):
         left, right = self.lib.boot_ui_slot_rect(0, 2), self.lib.boot_ui_slot_rect(1, 2)
         self.assertEqual((left.x, right.x, left.y, left.w, left.h), (28, 172, 31, 120, 150))
         hit = self.lib.boot_ui_hit_test
         self.assertEqual(hit(28, 31, 2), 0)
         self.assertEqual(hit(25, 28, 2), 0)
-        self.assertEqual(hit(250, 195, 2), 1)
+        self.assertEqual(hit(250, 183, 2), 1)
+        self.assertEqual(hit(250, 184, 2), -1)
+        self.assertEqual(hit(250, 195, 2), -1)
         self.assertEqual(hit(160, 100, 2), -1)
         self.assertEqual(hit(100, 10, 2), -1)
         self.assertEqual(hit(60, 100, 1), -1)
@@ -165,38 +180,97 @@ class BootUiTest(unittest.TestCase):
             self.assertLessEqual(len(line) * 5, W)
 
     def render_selector(self, available, selected, titles=(b"Eye of the Beholder",
-                                                         b"Eye of the Beholder II")):
+                                                         b"Eye of the Beholder II"),
+                        permille=0, tip=TIP):
         canvas = (ctypes.c_uint16 * (W * H))()
         entries = (Entry * 2)(Entry(titles[0], self.tiles["eob"], available[0]),
                               Entry(titles[1], self.tiles["eob2"], available[1]))
-        self.lib.boot_ui_render_selector(canvas, None, entries, 2, selected)
+        self.lib.boot_ui_render_selector(canvas, None, entries, 2, selected, permille, tip)
         return canvas
 
-    def test_selector_greys_missing_games_and_frames_selection(self):
+    def test_selector_greys_missing_games_with_a_banner_and_frames_selection(self):
         both = self.render_selector((True, True), 0)
         missing = self.render_selector((True, False), 0)
         right = self.lib.boot_ui_slot_rect(1, 2)
         left = self.lib.boot_ui_slot_rect(0, 2)
-        inside = lambda c, r: [c[y * W + x] for y in range(r.y, r.y + r.h)
-                               for x in range(r.x, r.x + r.w)]
-        self.assertEqual(inside(both, left), inside(missing, left))
-        self.assertEqual(inside(missing, right),
-                         [self.lib.boot_ui_grey(p) for p in inside(both, right)])
+        rows = lambda c, r, y0, y1: [c[y * W + x] for y in range(y0, y1)
+                                     for x in range(r.x, r.x + r.w)]
+        self.assertEqual(rows(both, left, left.y, left.y + left.h),
+                         rows(missing, left, left.y, left.y + left.h))
+        band = right.y + (right.h - 14) // 2
+        # Greyed outside the banner; the banner is dark with light text.
+        self.assertEqual(rows(missing, right, right.y, band),
+                         [self.lib.boot_ui_grey(p) for p in rows(both, right, right.y, band)])
+        banner = rows(missing, right, band, band + 14)
+        self.assertEqual(set(banner), {0x0000, 0xF716})
+        self.assertGreater(banner.count(0x0000), banner.count(0xF716))
         self.assertEqual(both[(left.y - 2) * W + left.x], 0xE588)
         self.assertNotEqual(both[(right.y - 2) * W + right.x], 0xE588)
-        caption = lambda c: [c[y * W + x] for y in range(189, 197)
-                             for x in range(right.x - 10, right.x + right.w + 10)]
-        self.assertIn(0xA490, caption(missing))
-        self.assertNotIn(0xA490, caption(both))
-        # Found games show the same action caption, not their title.
-        renamed = self.render_selector((True, True), 0, (b"X", b"Y"))
-        self.assertEqual(caption(both), caption(renamed))
+        # One generic tip in the caption band, not per-game text.
+        caption = lambda c: [c[y * W + x] for y in range(189, 198) for x in range(W)]
+        self.assertEqual(caption(both), caption(missing))
+        self.assertEqual(caption(both), caption(self.render_selector((True, True), 0, (b"X", b"Y"))))
         self.assertIn(0xF716, caption(both))
+        self.assertNotIn(0xA490, caption(missing))
+        self.assertLessEqual(len(TIP) * 5, W)
+        self.assertNotIn(0xF716, caption(self.render_selector((False, False), 0)))
+        self.assertNotIn(0xF716, caption(self.render_selector((True, True), 0, tip=None)))
+
+    def test_hold_progress_fills_the_frame_clockwise(self):
+        r = self.lib.boot_ui_slot_rect(0, 2)
+        top_left, top_right = (r.y - 2) * W + r.x - 2, (r.y - 2) * W + r.x + r.w + 1
+        bottom_left = (r.y + r.h + 1) * W + r.x - 2
+        for permille, expected in ((0, (0xE588,) * 3), (10, (0xE588, 0x72C4, 0x72C4)),
+                                   (300, (0xE588, 0xE588, 0x72C4)),
+                                   (999, (0xE588, 0xE588, 0xE588)),
+                                   (1000, (0xE588,) * 3)):
+            canvas = self.render_selector((True, True), 0, permille=permille)
+            self.assertEqual((canvas[top_left], canvas[top_right], canvas[bottom_left]),
+                             expected, permille)
+        # Halfway: top and right sides filled, bottom and left not yet.
+        half = self.render_selector((True, True), 0, permille=500)
+        self.assertEqual(half[(r.y + r.h - 1) * W + r.x + r.w + 1], 0xE588)
+        self.assertEqual(half[(r.y + r.h + 1) * W + r.x + r.w // 2], 0x72C4)
+        self.assertEqual(half[(r.y + r.h // 2) * W + r.x - 2], 0x72C4)
+
+    def press(self, events):
+        """Feed ("down", slot, available, ms) / ("move", slot) / ("up", slot, ms) /
+        ("tick", ms); return the non-NONE results and the last progress."""
+        state, results, progress = Press(), [], ctypes.c_int(-1)
+        for event in events:
+            kind = event[0]
+            if kind == "down":
+                self.lib.boot_ui_press_down(ctypes.byref(state), *event[1:])
+            elif kind == "move":
+                self.lib.boot_ui_press_move(ctypes.byref(state), event[1])
+            elif kind == "up":
+                results.append(self.lib.boot_ui_press_up(ctypes.byref(state), *event[1:]))
+            else:
+                results.append(self.lib.boot_ui_press_tick(ctypes.byref(state), event[1],
+                                                           ctypes.byref(progress)))
+        return [r for r in results if r != NONE], progress.value, state.slot
+
+    def test_press_distinguishes_tap_hold_cancel_and_missing(self):
+        self.assertEqual(self.press([("down", 1, True, 1000), ("tick", 1300), ("up", 1, 1599)]),
+                         ([TAP], 500, 1))
+        self.assertEqual(self.press([("down", 0, True, 1000), ("tick", 1599), ("tick", 1600),
+                                     ("up", 0, 1700)]), ([HOLD], 1000, 0))
+        # Sliding off cancels; sliding back does not restart it.
+        self.assertEqual(self.press([("down", 0, True, 0), ("move", 0), ("move", -1),
+                                     ("move", 0), ("tick", 700), ("up", 0, 800)]), ([], 0, 0))
+        self.assertEqual(self.press([("down", 0, True, 0), ("up", 1, 10)]), ([], -1, 0))
+        # Missing tiles and empty space ignore tap and hold.
+        for slot in (1, -1):
+            self.assertEqual(self.press([("down", slot, False, 0), ("tick", 900),
+                                         ("up", slot, 950)])[0], [])
+        # Wraparound of the millisecond clock.
+        self.assertEqual(self.press([("down", 0, True, 0xFFFFFF00), ("tick", 0x200)])[0],
+                         [HOLD])
 
     def test_missing_tile_art_falls_back_to_stone(self):
         canvas = (ctypes.c_uint16 * (W * H))()
         entries = (Entry * 1)(Entry(b"Eye of the Beholder", None, True))
-        self.lib.boot_ui_render_selector(canvas, None, entries, 1, -1)
+        self.lib.boot_ui_render_selector(canvas, None, entries, 1, -1, 0, None)
         r = self.lib.boot_ui_slot_rect(0, 1)
         self.assertEqual(canvas[(r.y + 2) * W + r.x + 2], 0x4209)
         self.assertIn(0xF716, list(canvas))
@@ -217,6 +291,14 @@ class BootUiTest(unittest.TestCase):
         self.lib.boot_ui_loading_info(lines, b"Eye of the Beholder II", b"v2026.4.0")
         self.assertEqual([line.value.decode() for line in lines], [
             "", "Loading Eye of the Beholder II...", "Powered by ScummVM v2026.4.0"])
+
+    def test_notice_info_keeps_the_credit(self):
+        lines = Lines()
+        self.lib.boot_ui_notice_info(lines, b"Last save not found or unreadable",
+                                     b"Opening the title...", b"v2026.4.0")
+        self.assertEqual([line.value.decode() for line in lines], [
+            "Last save not found or unreadable", "Opening the title...",
+            "Powered by ScummVM v2026.4.0"])
 
 
 if __name__ == "__main__":

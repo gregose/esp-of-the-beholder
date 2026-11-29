@@ -79,12 +79,13 @@ void app_main(void)
     ESP_LOGI(TAG, "game scan: %u/%u found in %lld ms", (unsigned)found,
              (unsigned)game_catalog_count, (esp_timer_get_time() - scan_us) / 1000);
 
-    /* Every boot waits at the selector; choosing a game decides whether it
-     * resumes its autosave (scummvm_backend.cpp, #71). */
+    /* Every boot waits at the selector: tap continues the game's last save,
+     * hold starts it normally (scummvm_backend.cpp, #71). */
     const int64_t remaining_us =
         (int64_t)CONFIG_BEHOLDER_SPLASH_MIN_MS * 1000 - (esp_timer_get_time() - splash_us);
     if (remaining_us > 0) vTaskDelay(pdMS_TO_TICKS(remaining_us / 1000));
-    const size_t game = boot_screen_select(presence);
+    bool continue_save = false;
+    const size_t game = boot_screen_select(presence, &continue_save);
     err = boot_screen_loading(game_catalog[game].title);
     ESP_LOGI(TAG, "loading splash: %s", esp_err_to_name(err));
     boot_screen_release();
@@ -92,6 +93,6 @@ void app_main(void)
     ESP_LOGI(TAG, "starting ScummVM; free internal=%u psram=%u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    err = scummvm_backend_start(game_catalog[game].id, presence[game].path);
+    err = scummvm_backend_start(game_catalog[game].id, presence[game].path, continue_save);
     ESP_LOGI(TAG, "ScummVM task start: %s", esp_err_to_name(err));
 }

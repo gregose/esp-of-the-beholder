@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *const AVAILABLE = "Tap to enter";
 static const char *const NOT_FOUND = "Not found on SD card";
 
 uint16_t boot_ui_grey(uint16_t color)
@@ -109,6 +108,16 @@ void boot_ui_loading_info(char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1], 
     copy_line(lines[2], text);
 }
 
+void boot_ui_notice_info(char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1], const char *line1,
+                         const char *line2, const char *scummvm_version)
+{
+    char text[160];
+    copy_line(lines[0], line1 ? line1 : "");
+    copy_line(lines[1], line2 ? line2 : "");
+    snprintf(text, sizeof(text), "Powered by ScummVM %s", scummvm_version ? scummvm_version : "");
+    copy_line(lines[2], text);
+}
+
 void boot_ui_render_splash(uint16_t *canvas, const boot_image_t *splash,
                            const char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1])
 {
@@ -127,33 +136,63 @@ boot_ui_rect_t boot_ui_slot_rect(size_t index, size_t count)
     return (boot_ui_rect_t){x, BOOT_UI_TILE_Y, BOOT_UI_TILE_W, BOOT_UI_TILE_H};
 }
 
+/* Frame ring around `r`, filled clockwise from the top-left for `permille`. */
+static void draw_frame(uint16_t *canvas, boot_ui_rect_t r, int permille)
+{
+    const int f = BOOT_UI_FRAME;
+    const int x0 = r.x - f, y0 = r.y - f, w = r.w + 2 * f, h = r.h + 2 * f;
+    const long total = 2L * (w + h);
+    for (int y = y0; y < y0 + h; ++y) {
+        for (int x = x0; x < x0 + w; ++x) {
+            const bool top = y < y0 + f, bottom = y >= y0 + h - f;
+            const bool left = x < x0 + f, right = x >= x0 + w - f;
+            if (!top && !bottom && !left && !right) continue;
+            uint16_t color = BOOT_UI_FRAME_COLOR;
+            if (permille > 0) {
+                long pos;
+                if (top) pos = x - x0;
+                else if (right && !bottom) pos = w + (y - y0);
+                else if (bottom) pos = w + h + (x0 + w - 1 - x);
+                else pos = 2L * w + h + (y0 + h - 1 - y);
+                if (pos * 1000 >= (long)permille * total) color = BOOT_UI_FRAME_TRACK;
+            }
+            put(canvas, x, y, color);
+        }
+    }
+}
+
 void boot_ui_render_selector(uint16_t *canvas, const boot_image_t *background,
-                             const boot_ui_entry_t *entries, size_t count, int selected)
+                             const boot_ui_entry_t *entries, size_t count, int selected,
+                             int hold_permille, const char *tip)
 {
     if (count > BOOT_UI_SLOTS) count = BOOT_UI_SLOTS;
     if (background)
         boot_ui_draw_image(canvas, background, 0, 0, false);
     else
         fill(canvas, (boot_ui_rect_t){0, 0, BOOT_UI_W, BOOT_UI_H}, 0);
+    bool any = false;
     for (size_t i = 0; i < count; ++i) {
         const boot_ui_entry_t *e = &entries[i];
         boot_ui_rect_t r = boot_ui_slot_rect(i, count);
-        const int f = BOOT_UI_FRAME;
-        if ((int)i == selected) {
-            fill(canvas, (boot_ui_rect_t){r.x - f, r.y - f, r.w + 2 * f, r.h + 2 * f},
-                 BOOT_UI_FRAME_COLOR);
-        }
+        any |= e->available;
+        if ((int)i == selected) draw_frame(canvas, r, hold_permille);
         if (e->tile && e->tile->width == r.w && e->tile->height == r.h) {
             boot_ui_draw_image(canvas, e->tile, r.x, r.y, !e->available);
         } else {
             uint16_t stone = e->available ? BOOT_UI_STONE : boot_ui_grey(BOOT_UI_STONE);
             fill(canvas, r, stone);
-            draw_centred(canvas, e->title, r.x + r.w / 2, r.y + r.h / 2 - BOOT_FONT_H / 2,
+            draw_centred(canvas, e->title, r.x + r.w / 2,
+                         e->available ? r.y + r.h / 2 - BOOT_FONT_H / 2 : r.y + r.h / 4,
                          e->available ? BOOT_UI_TEXT : BOOT_UI_DIM);
         }
-        draw_centred(canvas, e->available ? AVAILABLE : NOT_FOUND, r.x + r.w / 2,
-                     BOOT_UI_CAPTION_Y, e->available ? BOOT_UI_TEXT : BOOT_UI_DIM);
+        if (!e->available) {
+            const int band_y = r.y + (r.h - BOOT_UI_BANNER_H) / 2;
+            fill(canvas, (boot_ui_rect_t){r.x, band_y, r.w, BOOT_UI_BANNER_H}, BOOT_UI_BANNER);
+            draw_centred(canvas, NOT_FOUND, r.x + r.w / 2,
+                         band_y + (BOOT_UI_BANNER_H - BOOT_FONT_H) / 2, BOOT_UI_TEXT);
+        }
     }
+    if (any && tip) draw_centred(canvas, tip, BOOT_UI_W / 2, BOOT_UI_CAPTION_Y, BOOT_UI_TEXT);
 }
 
 int boot_ui_hit_test(int x, int y, size_t count)
@@ -162,7 +201,40 @@ int boot_ui_hit_test(int x, int y, size_t count)
     for (size_t i = 0; i < count; ++i) {
         boot_ui_rect_t r = boot_ui_slot_rect(i, count);
         const int f = BOOT_UI_FRAME;
-        if (x >= r.x - f && x < r.x + r.w + f && y >= r.y - f && y < BOOT_UI_H) return (int)i;
+        if (x >= r.x - f && x < r.x + r.w + f && y >= r.y - f && y < r.y + r.h + f)
+            return (int)i;
     }
     return -1;
+}
+
+void boot_ui_press_down(boot_ui_press_t *press, int slot, bool available, uint32_t now_ms)
+{
+    *press = (boot_ui_press_t){.slot = slot, .start_ms = now_ms, .active = slot >= 0 && available};
+}
+
+void boot_ui_press_move(boot_ui_press_t *press, int slot)
+{
+    if (press->active && slot != press->slot) press->active = false;
+}
+
+boot_ui_press_result_t boot_ui_press_up(boot_ui_press_t *press, int slot, uint32_t now_ms)
+{
+    const bool tap = press->active && slot == press->slot &&
+                     (uint32_t)(now_ms - press->start_ms) < BOOT_UI_HOLD_MS;
+    press->active = false;
+    return tap ? BOOT_UI_PRESS_TAP : BOOT_UI_PRESS_NONE;
+}
+
+boot_ui_press_result_t boot_ui_press_tick(boot_ui_press_t *press, uint32_t now_ms, int *permille)
+{
+    if (permille) *permille = 0;
+    if (!press->active) return BOOT_UI_PRESS_NONE;
+    const uint32_t elapsed = now_ms - press->start_ms;
+    if (elapsed >= BOOT_UI_HOLD_MS) {
+        press->active = false;
+        if (permille) *permille = 1000;
+        return BOOT_UI_PRESS_HOLD;
+    }
+    if (permille) *permille = (int)(elapsed * 1000 / BOOT_UI_HOLD_MS);
+    return BOOT_UI_PRESS_NONE;
 }

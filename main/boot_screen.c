@@ -10,8 +10,10 @@
 #include "esp_heap_caps.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 #ifndef PROJECT_SOURCE_REV
 #error "PROJECT_SOURCE_REV must be supplied by the reproducible build"
@@ -36,6 +38,8 @@ enum {
 };
 
 static uint16_t *canvas;
+/* A hold launched while the finger (or key) is still down. */
+static bool release_pending;
 
 static bool ensure_canvas(void)
 {
@@ -91,7 +95,42 @@ esp_err_t boot_screen_loading(const char *title)
     boot_ui_loading_info(lines, title, BOOT_SCUMMVM_VERSION);
     boot_ui_render_splash(canvas, &boot_image_splash, lines);
     board_display_set_status_mode(BOARD_STATUS_HIDE);
-    return present();
+    esp_err_t err = present();
+    /* Swallow the held finger's release so it does not reach the game. */
+    device_input_event_t input;
+    for (int64_t until = esp_timer_get_time() + 2000000;
+         release_pending && esp_timer_get_time() < until;) {
+        if (!device_poll_input(&input)) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (input.opcode == 0x21 && input.length == 3) {
+            release_pending = input.payload[0] != 0;
+        } else if ((input.opcode == 0x23 && input.length == 6) ||
+                   (input.opcode == 0x20 && input.length == 5)) {
+            release_pending = input.payload[0] != 2;
+        }
+    }
+    release_pending = false;
+    return err;
+}
+
+void boot_screen_notice(const char *line1, const char *line2)
+{
+    if (!ensure_canvas()) return;
+    char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1];
+    boot_ui_notice_info(lines, line1, line2, BOOT_SCUMMVM_VERSION);
+    boot_ui_render_splash(canvas, &boot_image_splash, lines);
+    board_display_set_status_mode(BOARD_STATUS_HIDE);
+    ESP_LOGI(TAG, "notice: %s / %s", lines[0], lines[1]);
+    if (present() == ESP_OK) vTaskDelay(pdMS_TO_TICKS(2000));
+    boot_screen_release();
+    board_display_set_status_mode(BOARD_STATUS_SHOW);
+}
+
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
 /* Map a logical display point to canvas coordinates. */
@@ -103,7 +142,7 @@ static bool map_point(int panel_x, int panel_y, int *x, int *y)
     return panel_map_point(&dst, width, height, BOOT_UI_W, BOOT_UI_H, panel_x, panel_y, x, y);
 }
 
-size_t boot_screen_select(const game_presence_t *presence)
+size_t boot_screen_select(const game_presence_t *presence, bool *continue_save)
 {
     size_t count = game_catalog_count < BOOT_UI_SLOTS ? game_catalog_count : BOOT_UI_SLOTS;
     boot_ui_entry_t entries[BOOT_UI_SLOTS];
@@ -121,37 +160,65 @@ size_t boot_screen_select(const game_presence_t *presence)
                  presence[i].found ? presence[i].path : "not found on SD card");
     }
     if (!any) ESP_LOGW(TAG, "no supported game found under the SD card games directory");
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+    const char *tip = BOOT_UI_TIP_RESUME;
+#else
+    const char *tip = BOOT_UI_TIP_START; /* no resume: tap and hold both start normally */
+#endif
 
     device_input_event_t input;
     while (device_poll_input(&input)) {
         /* Drop taps and keys queued while the splash was showing. */
     }
-    int pressed = -1;
+    boot_ui_press_t press = {0};
+    unsigned press_key = 0;
     int chosen = -1;
+    boot_ui_press_result_t result = BOOT_UI_PRESS_NONE;
+    int shown_permille = -1;
     bool dirty = true;
     /* The battery gauge appears once its first genuine reading settles, even
      * while nobody touches the selector. */
     board_display_set_status_mode(BOARD_STATUS_WHEN_KNOWN);
     while (chosen < 0) {
-        dirty |= board_display_needs_present();
-        if (dirty && ensure_canvas()) {
-            boot_ui_render_selector(canvas, &boot_image_selector, entries, count, selected);
-            dirty = present() != ESP_OK;
+        int permille;
+        if (boot_ui_press_tick(&press, now_ms(), &permille) == BOOT_UI_PRESS_HOLD) {
+            chosen = press.slot;
+            result = BOOT_UI_PRESS_HOLD;
         }
+        dirty |= permille != shown_permille || board_display_needs_present();
+        if (dirty && ensure_canvas()) {
+            boot_ui_render_selector(canvas, &boot_image_selector, entries, count, selected,
+                                    permille, tip);
+            dirty = present() != ESP_OK;
+            shown_permille = permille;
+        }
+        if (chosen >= 0) break;
         if (!device_poll_input(&input)) {
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
         int previous = selected;
         if (input.opcode == 0x21 && input.length == 3) {
+            /* Keys mirror touch: Enter, Space or 1..n press the tile; releasing
+             * it before the hold time continues, holding starts normally. */
             const unsigned code = input.payload[1] | (unsigned)input.payload[2] << 8;
-            if (!input.payload[0]) continue;
-            if (code == KEY_LEFT && selected > 0) --selected;
-            if (code == KEY_RIGHT && selected + 1 < (int)count) ++selected;
-            if (code >= KEY_1 && code < KEY_1 + count) selected = (int)(code - KEY_1);
-            if ((code == KEY_RETURN || code == KEY_KP_ENTER || code == KEY_SPACE ||
-                 (code >= KEY_1 && code < KEY_1 + count)) && entries[selected].available)
-                chosen = selected;
+            const bool digit = code >= KEY_1 && code < KEY_1 + count;
+            const bool activate = digit || code == KEY_RETURN || code == KEY_KP_ENTER ||
+                                  code == KEY_SPACE;
+            if (input.payload[0]) {
+                if (code == KEY_LEFT && selected > 0) --selected;
+                if (code == KEY_RIGHT && selected + 1 < (int)count) ++selected;
+                if (digit) selected = (int)(code - KEY_1);
+                if (activate && !press.active) {
+                    boot_ui_press_down(&press, selected, entries[selected].available, now_ms());
+                    press_key = code;
+                    if (!entries[selected].available)
+                        ESP_LOGI(TAG, "%s is not on the SD card", game_catalog[selected].id);
+                }
+            } else if (press.active && code == press_key) {
+                result = boot_ui_press_up(&press, press.slot, now_ms());
+                if (result == BOOT_UI_PRESS_TAP) chosen = press.slot;
+            }
         } else if ((input.opcode == 0x23 && input.length == 6 && input.payload[1] == 0) ||
                    (input.opcode == 0x20 && input.length == 5)) {
             const unsigned offset = input.opcode == 0x23 ? 2 : 1;
@@ -160,18 +227,24 @@ size_t boot_screen_select(const game_presence_t *presence)
             int x, y;
             int hit = map_point(px, py, &x, &y) ? boot_ui_hit_test(x, y, count) : -1;
             if (input.payload[0] == 0) {
-                pressed = hit;
                 if (hit >= 0) selected = hit;
-            } else if (input.payload[0] == 2) {
-                if (hit >= 0 && hit == pressed && entries[hit].available) chosen = hit;
-                else if (hit >= 0 && hit == pressed)
+                boot_ui_press_down(&press, hit, hit >= 0 && entries[hit].available, now_ms());
+                press_key = 0;
+                if (hit >= 0 && !entries[hit].available)
                     ESP_LOGI(TAG, "%s is not on the SD card", game_catalog[hit].id);
-                pressed = -1;
+            } else if (input.payload[0] == 1) {
+                boot_ui_press_move(&press, hit);
+            } else if (input.payload[0] == 2) {
+                result = boot_ui_press_up(&press, hit, now_ms());
+                if (result == BOOT_UI_PRESS_TAP) chosen = hit;
             }
         }
         dirty |= selected != previous;
     }
-    ESP_LOGI(TAG, "selected %s at %s", game_catalog[chosen].id, presence[chosen].path);
+    *continue_save = result == BOOT_UI_PRESS_TAP;
+    release_pending = result == BOOT_UI_PRESS_HOLD;
+    ESP_LOGI(TAG, "selected %s at %s by %s", game_catalog[chosen].id, presence[chosen].path,
+             *continue_save ? "tap (continue last save)" : "hold (start normally)");
     return (size_t)chosen;
 }
 
