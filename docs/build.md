@@ -140,80 +140,29 @@ USB is high enough to carry the rail. Either transition might interrupt
 Type-C ports feed `VCC'_5V`, so their power-path behavior is expected to
 be similar, but host serial control signals could differ.
 
-No firmware or sdkconfig change is known to avoid it. The six new
-records report `POWERON` (ROM reason 1); none report `BROWNOUT`,
-watchdog or panic. `POWERON` does not rule out a supply-voltage dip.
+No firmware or sdkconfig change is known to avoid it. In Greg's
+plug/unplug test (six transitions on one unidentified Type-C port,
+including a power-only wall charger), a temporary reset-history
+diagnostic recorded six `POWERON` boots (ROM reason 1) and none
+reported `BROWNOUT`, watchdog or panic. The wall-charger reproduction
+shows a computer's DTR/RTS is not required for the problem. The records
+had no timestamps, so mapping them to individual transitions is an
+inference; `POWERON` does not rule out a supply-voltage dip or prove a
+full `ESP_3V3` collapse, and no rail voltages were measured. The
+diagnostic was removed after the test; see the
+[#67 evidence comment](https://github.com/gregose/esp-of-the-beholder/issues/67#issuecomment-7249566664).
 Brownout settings remain at their defaults; do not disable protection
-or modify the hardware as a workaround. Greg chose
-autosave and resume-on-boot as a separately tracked mitigation, not a
-way to prevent the electrical reset.
+or modify the hardware as a workaround. Greg chose autosave and
+resume-on-boot (#68) as a separately tracked mitigation, not a way to
+prevent the electrical reset.
 
-**Reset history diagnostic (`CONFIG_BEHOLDER_RESET_HISTORY`).** The option
-is enabled only in the Waveshare defaults; the Kconfig default is off,
-and the source is a no-op when disabled.
-
-- At each boot, firmware logs `esp_reset_reason()` and the core-0 ROM
-  reset cause and appends them to an 8-entry ring in the existing
-  24 KiB NVS partition (namespace `resethist`).
-- A second write marks `alive_60s` once the boot has run for 60 s.
-- NVS is never erased on an init error; the history is disabled instead.
-- NVS was blank before first use on the development board.
-- Read the ring without resetting the board:
-  `python -m tools.host_device memory --port "$PORT" --log-output captures/reset.raw`.
-  It logs `reset-history: seq=… reason=… rom_reason=… alive_60s=…`
-  lines alongside the memory checkpoint.
-- RTC memory is not used: a power loss may clear it.
-- A pin/EN reset and a true power loss can both report `POWERON`.
-  Compare a power-only wall charger with a computer port to see whether
-  host DTR/RTS is required for the observed problem.
-
-The spacing fix and diagnostic were app-only flashed as debug revision
-`5c236f000e5387949114aa6be827d05bba309fe3`, app SHA-256
-`d072df3e82a155f6abf6156bb5601093d2246bd68999092770fae811dce8c97f`.
-An existing save was loaded without overwriting it, and a CRC-validated
-gameplay capture showed the revised icon. Reset history recorded two
-`POWERON` boots; one occurred during serial use for an unexplained reason.
-Another serial open did not reset the device. These observations do not
-isolate USB transitions or establish the cause; the wall-charger comparison
-was run afterwards (below). A Sunton debug build at `a26df4ae9db` succeeded with
-reset history disabled and its state absent from the firmware.
-
-**Plug/unplug evidence (2026-11-28, same firmware).** With the battery
-attached and gameplay running, Greg did six transitions on one Type-C
-port (silkscreen label not recorded):
-
-1. Unplug the computer cable.
-2. Plug it back in.
-3. Unplug it.
-4. Plug in a power-only wall charger.
-5. Unplug the charger.
-6. Plug the computer cable back in.
-
-He reported a restart at every plug and unplug, with gaps much shorter
-than 70 s. Read afterwards over serial without a reset, the ring held
-six new boots, seq 2–7. Each recorded `esp_reset_reason` `POWERON` and
-ROM reason 1. Only the final boot reached `alive_60s`. The raw log is
-`captures/reset67-after-plug.raw`.
-
-What this shows:
-
-- Greg observed a restart on each transition in both directions.
-- Wall-charger reproduction shows a computer's DTR/RTS is not required
-  for the problem.
-- All six new records report `POWERON` (ROM 1); none report `BROWNOUT`,
-  watchdog or panic.
-
-What it does not show:
-
-- The ring has no timestamps, so boots cannot be matched to individual
-  steps; matching six boots to six transitions is an inference.
-- The observations do not prove that every reset had the same cause.
-- `POWERON` cannot distinguish a full `ESP_3V3` collapse from another
-  chip-power or EN event, and no rail voltages or timing were measured.
-  Nor does it rule out a supply-voltage dip. The schematic mechanism
-  above stays inferred.
-- Only one, unidentified port was tested; the other port is expected,
-  not shown, to behave the same.
+**Icon-spacing device check (2026-11-28).** The spacing fix was
+app-only flashed in debug revision
+`5c236f000e5387949114aa6be827d05bba309fe3` (which also carried the
+since-removed diagnostic). An existing save was loaded without
+overwriting it, and a CRC-validated gameplay capture showed the revised
+icon with clear background between the outline and the bars. The
+removal-only change after it was rebuilt but not reflashed.
 
 **Bounded device evidence (2026-11-28).** Debug firmware at
 `a43b39ec5903b90570c098709b8b1ed6d6eaed6e` built in the pinned SBX.
