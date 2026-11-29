@@ -113,13 +113,15 @@ Each group is a separate `scummvm:` commit.
   `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp` (#68):
   add a native DOS EOB `Game auto save` On/Off Preferences row only when the
   backend registers the application-wide `game_autosave` setting. The setter
-  persists it, immediately stops/restarts the autosave timer and asks the
-  backend to invalidate the previous resume target; manual saving/loading
+  persists it, immediately stops/restarts the autosave timer and calls
+  `applyBackendSettings` (device volume only since #71 v3); manual saving/loading
   remain unchanged. Optional volume and native keyboard/touch navigation
   are preserved.
-  Since #71 v3 (2026-12-01; backend only, no vendor change) the setting only
-  controls periodic autosaving: the backend's `applyBackendSettings` no longer
-  drops the last-save record, which tracks every gameplay save.
+  Since #71 v3 (2026-11-29) the setting only controls periodic autosaving:
+  the backend's `applyBackendSettings` no longer drops the last-save record,
+  which tracks every gameplay save, and selector loading never reads the
+  setting. The only vendor change is comment wording in `eobcommon.cpp` and
+  `staticres_eob.cpp` (no longer "autosave/resume").
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
   `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#68):
   opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
@@ -225,7 +227,7 @@ backend sets its transient key.
   `third_party/scummvm/engines/kyra/engine/darkmoon.cpp`,
   `third_party/scummvm/engines/kyra/engine/eobcommon.cpp`: `eob_skip_intro`
   starts at the main menu instead of the intro after a quit-to-title restart.
-  Since #71 v3 (2026-12-01) the backend sets it only when a tap in the game
+  Since #71 v3 (2026-11-29) the backend sets it only when a tap in the game
   selector finds the recorded last save missing, unreadable or for another
   target, so the player lands on the title instead of a loop or the intro.
 - `third_party/scummvm/engines/kyra/gui/gui_eob.{h,cpp}`,

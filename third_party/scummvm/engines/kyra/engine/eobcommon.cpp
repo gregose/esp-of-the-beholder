@@ -873,7 +873,7 @@ void EoBCoreEngine::readSettings() {
 	}
 }
 
-// non-original (#68): application-wide autosave/resume preference offered by the backend.
+// non-original (#68): application-wide periodic autosave preference offered by the backend.
 void EoBCoreEngine::setGameAutosaveEnabled(bool enabled) {
 	ConfMan.setBool("game_autosave", enabled, Common::ConfigManager::kApplicationDomain);
 	setAutosaveInterval(enabled ? ConfMan.getInt("autosave_period") : 0);
