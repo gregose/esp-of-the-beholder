@@ -1453,6 +1453,61 @@ never lands on the prompt. With `--debugflags=Touch` the serial log shows
 `eob-touch: confirm tap x=N y=M` for each click. Saving over a slot writes
 LittleFS `/scummvm-data`; use a throwaway slot.
 
+### Simple-menu stale touch highlight (#61)
+
+**Status: Greg accepted the Waveshare play test; Sunton is unverified.**
+Character creation (race/sex, class, alignment), the EOB1 title menu and the
+EOB2 main and utility menus share `GUI_EoB::simpleMenu_process`. In touch
+mode it now hit-tests the pointer only on a fresh press, so the coordinate left by the
+previous screen's tap no longer highlights a row of the next menu; see
+[touch-controls.md](touch-controls.md). The change is in shared engine code,
+so it applies to both boards.
+
+Host evidence: `python -m unittest tests.test_eob_simple_menu -v` in SBX runs
+the real `simpleMenu_process` with scripted per-frame input. It reproduces the
+stock highlight with touch mode off, and with touch mode on checks a parked
+pointer, a contact held across the transition, fresh taps (including at the
+parked position), taps off the rows and keyboard navigation. It fails without
+the fix and does not cover drawing or the backend event path.
+
+Device check (either board, about one minute; no saves are written): flash
+app-only, start a new party, and in character creation tap a lower race/sex
+row that overlaps a class row. After lifting, the class screen must show the
+default focus (first row), not the row under the old tap. Repeat class to
+alignment, once keeping the finger down until the next screen appears. Then
+tap the row at the same spot: it must select on the first tap. With
+`--debugflags=Touch` each press logs `eob-touch: menu tap item=N` (`-1` off
+the rows); idle frames log nothing. Screenshots of character creation are
+acceptable evidence; never capture Greg's own party. The camp menu's separate
+hover scan was not changed and remains an audit candidate under #10.
+
+Off-device evidence (2026-11-28, pinned SBX, debug profile): source
+`2fdcfa7d219d585d5db3f42ba71a6b679abd6fbe` (clean vendor tree). Sunton merged
+image SHA-256
+`9e0a364b8000eaf65c501fc6b23b039e957c918dfe696b1a5cfd3185b66daba8`; Waveshare
+ESP32-P4-WIFI6-Touch-LCD-5 merged image SHA-256
+`5fb7bf94b56e8d4a7938b0354f3a11e5e9355b4fca34b2bace6aae69333ea6d8`. All 143
+host tests passed. Neither image was flashed.
+
+Waveshare flash (2026-11-28): after merging main (#68 autosave/resume, #70
+automap), source `87eda317f66` (clean vendor tree, debug profile) passed all
+180 host tests in SBX. esptool 5.6.0 identified an ESP32-P4 v3.2; the installed
+partition table matched the build byte for byte at 115200, and only the app
+(4,366,736 bytes, SHA-256
+`00244c60374485f5e3e802904f6aa02c451dfc119c3555da1de2684d6de6f13b`; merged
+image `9b72cd2ad54c85fb56b828bbe1d2ad549329c17c438ffe6b3a3808878539d35b`) was
+written at `0x10000` at 921600, erasing `0x10000`-`0x43afff`, with the hash
+verified. The boot reported that source, mounted the SD read-only (EOB1
+detected) and LittleFS, resumed `eob.999` and passed the `kyra.dat` checksum.
+On the Waveshare, reach character creation with Camp → Quit Game → Yes, then
+Start a New Party. The subsequent `ca06cce103f` commit records the flash
+evidence only; the installed firmware is from `87eda317f66`.
+
+Manual validation (2026-11-28): after the requested EOB1 character-creation
+play check on that Waveshare image, Greg reported "looks good, validated and
+ready for a PR". Individual steps were not separately reported. Sunton and
+EOB2 menu paths remain unverified on hardware.
+
 ### Save/load slot page buttons check (#53)
 
 **Status: play check passed (Greg, 2026-11-28).** In touch mode the save, load and transfer dialogs have ▲/▼ page buttons between the `NNN/989` counter and Cancel; see [touch-controls.md](touch-controls.md). Host coverage is `tests/test_eob_save_slots.py` and `tests/test_eob_touch.py` in SBX. Greg's check, about two minutes, on a flashed candidate:
@@ -1490,7 +1545,7 @@ Final acceptance (2026-11-28): after the checks recorded above, Greg confirmed B
 
 ### Desktop SBX harness
 
-**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons, and `tests/test_eob_automap_touch.py` for the automap screen's touch buttons. These do not cover drawing or the backend event path.
+**Pending.** Spec §7.1 asks for an SDL ScummVM build of `third_party/scummvm` in SBX. The pinned sandbox lacks `pkg-config` and `xvfb-run`; installing additional sandbox packages requires approval. EOB data is known only on Greg's read-only microSD, and the harness also needs a game-data location Greg approves. Never copy game data into the repository, firmware, CI or published artifacts. Until then, `tests/test_eob_touch.py` covers the pure decision helpers in SBX. It compiles `engines/kyra/engine/eob_touch.h` through a C++ shim. `tests/test_eob_memorize_menu.py` extracts the memorize/pray menu loop from `engines/kyra/gui/gui_eob.cpp` and runs it against a stub engine with scripted per-frame input and pointer positions; `tests/test_eob_confirm_dialogue.py` does the same for the `confirmDialogue2` Yes/No prompt, `tests/test_eob_simple_menu.py` for `simpleMenu_process`, `tests/test_eob_save_slots.py` for the save/load slot dialog's page buttons, and `tests/test_eob_automap_touch.py` for the automap screen's touch buttons. These do not cover drawing or the backend event path.
 
 ### Troubleshooting
 
