@@ -1282,7 +1282,8 @@ void Automap_EoB::setTouchButtonState(uint enabledMask, int pressed, bool redraw
 
 // Styled like the games' own menu buttons: a raised bevelled box whose bevel
 // inverts while pressed, with a shaded label, here in the map's stone and
-// gold colors. Disabled buttons keep their frame but dim the label and arrow.
+// gold colors. Disabled buttons are a flat sunken slot with the arrow and
+// label carved into the stone rather than gilded, so they read as unavailable.
 void Automap_EoB::drawTouchButtons(Graphics::Surface &surf) {
 	if (_l.btnSize <= 0)
 		return;
@@ -1301,14 +1302,19 @@ void Automap_EoB::drawTouchButtons(Graphics::Surface &surf) {
 		const Common::Rect r(x, y, x + sz, y + sz);
 
 		surf.fillRect(r, _colors[kColorStoneEdge]);
-		surf.fillRect(Common::Rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), _colors[pressed ? kColorStoneDark : kColorStone]);
-		for (int b = 1; b <= bev; ++b) {
-			const Common::Rect br(r.left + b, r.top + b, r.right - b, r.bottom - b);
-			automapBevel(surf, br, _colors[pressed ? kColorStoneEdge : kColorStoneHi], _colors[pressed ? kColorStoneHi : kColorStoneEdge]);
+		surf.fillRect(Common::Rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), _colors[(pressed || !enabled) ? kColorStoneDark : kColorStone]);
+		if (enabled) {
+			for (int b = 1; b <= bev; ++b) {
+				const Common::Rect br(r.left + b, r.top + b, r.right - b, r.bottom - b);
+				automapBevel(surf, br, _colors[pressed ? kColorStoneEdge : kColorStoneHi], _colors[pressed ? kColorStoneHi : kColorStoneEdge]);
+			}
+		} else {
+			automapBevel(surf, Common::Rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), _colors[kColorStoneEdge], _colors[kColorStone]);
 		}
 
-		const uint32 fg = _colors[enabled ? kColorGold : kColorGoldDim];
-		const uint32 shadow = _colors[kColorStoneEdge];
+		// Carved markings: dark glyph with a highlight below-right, no gold.
+		const uint32 fg = _colors[enabled ? kColorGold : kColorStoneEdge];
+		const uint32 shadow = _colors[enabled ? kColorStoneEdge : kColorStone];
 		const int push = pressed ? bev : 0;
 		const int labelH = fh * _touchLabelScl;
 
