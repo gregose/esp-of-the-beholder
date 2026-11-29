@@ -39,7 +39,7 @@ enum {
 #define BOOT_UI_BANNER 0x0000u      /* missing-game banner */
 
 /* Generic selector tips for the caption band. */
-#define BOOT_UI_TIP_RESUME "Tap: continue last save | Hold: title & intro"
+#define BOOT_UI_TIP_RESUME "Tap to continue last save. Hold to start from title."
 #define BOOT_UI_TIP_START "Tap to start"
 
 typedef struct {

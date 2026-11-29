@@ -95,7 +95,7 @@ backgrounds that contrast with them:
   frame fills clockwise from its top-left corner. Keep the background around
   the tiles plain enough for the gold frame to read.
 - **Caption band: y 186–199.** The firmware centres one 8 px line across the
-  whole width at y 189: `Tap: continue last save | Hold: title & intro` (or
+  whole width at y 189: `Tap to continue last save. Hold to start from title.` (or
   `Tap to start` on a board without resume on boot). It is omitted when no
   game is available. Keep this band dark and plain.
 - **Unavailable banner:** a black band 14 px high across the middle of a
@@ -260,6 +260,10 @@ setting no longer changes the record.
 production code for that case. "Hardware" is what has been observed on the
 Waveshare. A dash means not yet observed on hardware.
 
+Greg reported on 2026-11-29 that the v3 selector UX looks great and functions
+well on the Waveshare. This is general hands-on confirmation, not evidence
+that each edge case below was exercised; the wording correction came later.
+
 | Case | Expected | Host | Hardware |
 | --- | --- | --- | --- |
 | Cold boot or reset | Torchgate splash (no gauge), then the selector | n/a | v2 serial check: reset → splash → selector, real gauge while idle |
@@ -291,7 +295,7 @@ EOB1 on the card:
 1. Cold boot: no colour bars; black, then the splash with build info and no
    battery gauge; after about 1.5 s, the selector shows EOB1 available, EOB2
    greyed with a dark "Not found on SD card" banner, and one tip at the
-   bottom: "Tap: continue last save | Hold: title & intro".
+   bottom: "Tap to continue last save. Hold to start from title."
 2. Tap and hold EOB2: nothing happens. Press EOB1 and slide off: nothing
    launches.
 3. Hold EOB1: the gold frame fills in about 0.6 s, then "Loading Eye of the
@@ -314,7 +318,7 @@ single tip and the real gauge. An injected 900 ms hold on EOB1 did not launch:
 a physical touch on empty space at the top right arrived 120 ms after the
 injected press and cancelled it, as designed, and further physical touches
 followed. Device input stopped there because someone was using the board, so
-tap and hold launches on v3 firmware are covered by host fixtures only.
+that serial check did not verify tap or hold launches.
 
 Off-device (#71 v2, source `2af4148ffaede020cf4795630b59602a226b9146`): 247
 host tests passed in SBX and both debug board builds succeeded.
@@ -350,8 +354,9 @@ panel stability or physical touch. The board was left at the selector.
 
 ## Unverified
 
-- Greg's hands-on check, physical tap and hold timing, and Sunton hardware
-  behavior remain unverified. EOB2 was not on the card, so launching it was not tested.
+- Greg confirmed the v3 UX works well, but individual matrix edge cases,
+  precise physical hold timing, and Sunton hardware behavior remain
+  unverified. EOB2 was not on the card, so launching it was not tested.
 - The hand-off from the loading splash to the game's first frame has not been
   watched on a physical panel; framebuffer captures cannot show a brief black
   or partial frame.

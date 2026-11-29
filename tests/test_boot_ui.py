@@ -45,7 +45,7 @@ class Press(ctypes.Structure):
 
 Lines = (ctypes.c_char * 65) * 3
 NONE, TAP, HOLD = range(3)
-TIP = b"Tap: continue last save | Hold: title & intro"
+TIP = b"Tap to continue last save. Hold to start from title."
 
 
 class BootUiTest(unittest.TestCase):
@@ -54,7 +54,9 @@ class BootUiTest(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         out = Path(cls.temp.name)
         generated = out / "boot_assets_data.c"
-        generated.write_text(boot_assets.generate_c(ROOT / "assets/boot", FONT))
+        generated.write_text(boot_assets.generate_c(ROOT / "assets/boot", FONT) +
+                             '\n#include "boot_ui.h"\n'
+                             'const char *test_selector_tip(void) { return BOOT_UI_TIP_RESUME; }\n')
         library = out / "libbootui.so"
         subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L",
                         "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
@@ -69,6 +71,10 @@ class BootUiTest(unittest.TestCase):
         lib.game_catalog_dir_has_game.restype = ctypes.c_bool
         lib.boot_ui_grey.argtypes = [ctypes.c_uint16]
         lib.boot_ui_grey.restype = ctypes.c_uint16
+        lib.test_selector_tip.argtypes = []
+        lib.test_selector_tip.restype = ctypes.c_char_p
+        lib.boot_ui_draw_text.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int,
+                                          ctypes.c_int, ctypes.c_uint16, ctypes.c_bool]
         lib.boot_ui_hit_test.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_size_t]
         lib.boot_ui_slot_rect.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
         lib.boot_ui_slot_rect.restype = Rect
@@ -215,6 +221,14 @@ class BootUiTest(unittest.TestCase):
         self.assertLessEqual(len(TIP) * 5, W)
         self.assertNotIn(0xF716, caption(self.render_selector((False, False), 0)))
         self.assertNotIn(0xF716, caption(self.render_selector((True, True), 0, tip=None)))
+
+    def test_selector_tip_matches_requested_text_and_is_centred(self):
+        tip = self.lib.test_selector_tip()
+        self.assertEqual(tip, TIP)
+        self.assertLessEqual(len(tip) * 5 + 1, W)
+        expected = self.render_selector((True, False), 0, tip=None)
+        self.lib.boot_ui_draw_text(expected, tip, (W - len(tip) * 5) // 2, 189, 0xF716, True)
+        self.assertEqual(list(self.render_selector((True, False), 0, tip=tip)), list(expected))
 
     def test_hold_progress_fills_the_frame_clockwise(self):
         r = self.lib.boot_ui_slot_rect(0, 2)
