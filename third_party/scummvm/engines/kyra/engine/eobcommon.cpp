@@ -158,6 +158,13 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_touchHeldArrow = -1;
 	_touchArrowNextRepeat = 0;
 	_touchArrowRepeats = 0;
+	_configTouchSwipeDistance = 20;
+	_configTouchSwipeMaxMs = 1000;
+	_touchSwipeActive = false;
+	_touchSwipeTimedOut = false;
+	_touchSwipeX = _touchSwipeY = 0;
+	_touchSwipeMaxMove = 0;
+	_touchSwipeStart = 0;
 
 	_npcSequenceSub = 0;
 	_moveCounter = 0;
@@ -809,6 +816,8 @@ void EoBCoreEngine::registerDefaultSettings() {
 	ConfMan.registerDefault("eob_touch_repeat_delay_ms", 350);
 	ConfMan.registerDefault("eob_touch_repeat_step_ms", 250);
 	ConfMan.registerDefault("eob_touch_repeat_turn_ms", 400);
+	ConfMan.registerDefault("eob_touch_swipe_distance", 20); // #33
+	ConfMan.registerDefault("eob_touch_swipe_max_ms", 1000);
 	// non-original: resume after restarts (ESP of the Beholder #68); set by the backend
 	ConfMan.registerDefault("eob_skip_intro", false);
 	ConfMan.registerDefault("eob_load_menu_autosave", false);
@@ -832,6 +841,8 @@ void EoBCoreEngine::readSettings() {
 	_configTouchRepeatDelayMs = MAX(ConfMan.getInt("eob_touch_repeat_delay_ms"), 1);
 	_configTouchRepeatStepMs = MAX(ConfMan.getInt("eob_touch_repeat_step_ms"), 1);
 	_configTouchRepeatTurnMs = MAX(ConfMan.getInt("eob_touch_repeat_turn_ms"), 1);
+	_configTouchSwipeDistance = MAX(ConfMan.getInt("eob_touch_swipe_distance"), 1);
+	_configTouchSwipeMaxMs = MAX(ConfMan.getInt("eob_touch_swipe_max_ms"), 1);
 	_configLoadMenuAutosave = ConfMan.getBool("eob_load_menu_autosave");
 	_configQuitToTitle = ConfMan.getBool("eob_quit_to_title");
 	_configSounds = ConfMan.getBool("sfx_mute") ? 0 : 1;
@@ -894,11 +905,14 @@ void EoBCoreEngine::runLoop() {
 	_screen->setFont(_conFont);
 	_screen->setScreenDim(7);
 	_runFlag = true;
+	_touchSwipeActive = false;
 
 	while (!shouldQuit() && _runFlag) {
 		uint32 frameEnd = _system->getMillis() + 8;
 
 		checkPartyStatus(true);
+		if (_configTouchControls)
+			touch_updateSceneSwipe();
 		int inputResult = checkInput(_activeButtons, true, 0);
 		removeInputTop();
 

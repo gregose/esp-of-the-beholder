@@ -1583,6 +1583,124 @@ void EoBCoreEngine::touch_updateArrowHold(int inputResult) {
 	_touchArrowNextRepeat = _system->getMillis() + EoBTouch::repeatInterval(def, _configTouchRepeatStepMs, _configTouchRepeatTurnMs);
 }
 
+// non-original (ESP of the Beholder #33). A swipe on the 3D view may move the
+// party only where the movement arrows themselves are live: their buttons are
+// in the active list (not the camp menu, dialogue, swap mode or another modal
+// list), the spellbook is closed and no place swap or touch keyboard is up.
+bool EoBCoreEngine::touch_sceneSwipeAllowed() {
+	return _flags.platform != Common::kPlatformSegaCD && !_updateFlags && _exchangeCharacterId == -1 &&
+		!_gui->_touchKb && touch_findActiveButton(EoBTouch::kFirstArrowDef) != 0;
+}
+
+// Called once per main-loop frame in touch mode, before checkInput(). A left
+// press that starts in the 3D view is taken off the event queue and tracked
+// without blocking the game. If it stays within eob_touch_move_tolerance until
+// release or eob_touch_longpress_ms, it is put back so the stock scene buttons
+// handle it as before. Otherwise it becomes at most one movement arrow action
+// and its release is dropped, so nothing else fires.
+void EoBCoreEngine::touch_updateSceneSwipe() {
+	updateInput();
+
+	if (!_touchSwipeActive) {
+		if (_eventList.empty() || _eventList.begin()->event.type != Common::EVENT_LBUTTONDOWN || !touch_sceneSwipeAllowed())
+			return;
+		const Common::Event &down = _eventList.begin()->event;
+		int x = down.mouse.x;
+		int y = down.mouse.y - _transOffsY;
+		if (_flags.useHiRes) {
+			x >>= 1;
+			y >>= 1;
+		}
+		EoBTouch::Area view;
+		EoBTouch::sceneViewport(_sceneXoffset, view);
+		if (!EoBTouch::areaContains(view, x, y))
+			return;
+		_touchSwipeDown = *_eventList.begin();
+		_eventList.erase(_eventList.begin());
+		_touchSwipeActive = true;
+		_touchSwipeTimedOut = false;
+		_touchSwipeX = x;
+		_touchSwipeY = y;
+		_touchSwipeMaxMove = 0;
+		_touchSwipeStart = _system->getMillis();
+	}
+
+	// This stroke's release. Another press first, or the button up with no
+	// release queued, means some other input loop took the release.
+	Common::List<Event>::iterator up = _eventList.end();
+	bool lost = false;
+	for (Common::List<Event>::iterator i = _eventList.begin(); i != _eventList.end(); ++i) {
+		if (i->event.type == Common::EVENT_LBUTTONUP) {
+			up = i;
+			break;
+		}
+		if (i->event.type == Common::EVENT_LBUTTONDOWN) {
+			lost = true;
+			break;
+		}
+	}
+	const bool released = up != _eventList.end();
+	if (!released && !lost && !(_eventMan->getButtonState() & Common::EventManager::LBUTTON))
+		lost = true;
+	if (lost) {
+		debugC(kDebugLevelTouch, "eob-touch: swipe lost release -> none");
+		_touchSwipeActive = false;
+		return;
+	}
+
+	Common::Point pos;
+	if (released) {
+		pos = Common::Point(up->event.mouse.x, up->event.mouse.y - _transOffsY);
+		if (_flags.useHiRes) {
+			pos.x >>= 1;
+			pos.y >>= 1;
+		}
+	} else {
+		pos = getMousePos();
+	}
+	const int dx = pos.x - _touchSwipeX;
+	const int dy = pos.y - _touchSwipeY;
+	_touchSwipeMaxMove = MAX(_touchSwipeMaxMove, EoBTouch::moveDistance(dx, dy));
+
+	EoBTouch::SwipeResult result = EoBTouch::kSwipeTimeout;
+	if (!_touchSwipeTimedOut)
+		result = EoBTouch::classifySwipe(_system->getMillis() - _touchSwipeStart, _touchSwipeMaxMove, dx, dy, released,
+			_configTouchLongPressMs, _configTouchMoveTolerance, _configTouchSwipeDistance, _configTouchSwipeMaxMs);
+
+	if (result == EoBTouch::kSwipePending)
+		return;
+
+	if (result == EoBTouch::kSwipeTap) {
+		debugC(kDebugLevelTouch, "eob-touch: view tap x=%d y=%d -> press", _touchSwipeX, _touchSwipeY);
+		_eventList.push_front(_touchSwipeDown);
+		_touchSwipeActive = false;
+		return;
+	}
+
+	if (result == EoBTouch::kSwipeTimeout) {
+		if (!_touchSwipeTimedOut)
+			debugC(kDebugLevelTouch, "eob-touch: swipe timeout -> none");
+		_touchSwipeTimedOut = true;
+		if (released) {
+			_eventList.erase(up);
+			_touchSwipeActive = false;
+		}
+		return;
+	}
+
+	_eventList.erase(up);
+	_touchSwipeActive = false;
+
+	int def = EoBTouch::swipeArrowDef(result);
+	Button *button = (def >= 0 && touch_sceneSwipeAllowed()) ? touch_findActiveButton(def) : 0;
+	if (!button) {
+		debugC(kDebugLevelTouch, "eob-touch: swipe %s dx=%d dy=%d -> none", EoBTouch::swipeName(result), dx, dy);
+		return;
+	}
+	debugC(kDebugLevelTouch, "eob-touch: swipe %s -> %s", EoBTouch::swipeName(result), EoBTouch::arrowName(def));
+	(*button->buttonCallback)(button);
+}
+
 int EoBCoreEngine::clickedSceneThrowItem(Button *button) {
 	if (!_itemInHand)
 		return button->index;

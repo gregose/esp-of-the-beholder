@@ -892,6 +892,18 @@ protected:
 	int _touchHeldArrow;
 	uint32 _touchArrowNextRepeat;
 	int _touchArrowRepeats;
+	// non-original: swipes on the 3D view (ESP of the Beholder #33)
+	int _configTouchSwipeDistance;
+	int _configTouchSwipeMaxMs;
+	bool touch_sceneSwipeAllowed();
+	void touch_updateSceneSwipe();
+	bool _touchSwipeActive;
+	bool _touchSwipeTimedOut;
+	Event _touchSwipeDown;
+	int _touchSwipeX;
+	int _touchSwipeY;
+	int _touchSwipeMaxMove;
+	uint32 _touchSwipeStart;
 
 	Graphics::Surface _thumbNail;
 

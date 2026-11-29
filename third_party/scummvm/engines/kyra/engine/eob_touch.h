@@ -259,6 +259,84 @@ inline int automapTapAction(int pressed, int released, unsigned int enabledMask)
 	return pressed;
 }
 
+// Downstream (ESP of the Beholder #33): one-finger swipes on the 3D view.
+// The view is the 176x120 scene block KyraRpgEngine::drawVcnBlocks copies to
+// (sceneXoffset, 0); inclusive bounds as in areaContains.
+inline void sceneViewport(int sceneXoffset, Area &area) {
+	area.x = sceneXoffset;
+	area.y = 0;
+	area.w = 175;
+	area.h = 119;
+}
+
+enum SwipeResult {
+	kSwipePending = 0,
+	kSwipeTap,        // the press is a tap (or a v1 long-press): replay it
+	kSwipeForward,
+	kSwipeBack,
+	kSwipeTurnLeft,
+	kSwipeTurnRight,
+	kSwipeAmbiguous,  // moved, but too short or too diagonal: no action
+	kSwipeTimeout     // still moving after maxMs: no action
+};
+
+// Direction of a finished stroke from its press-to-release displacement
+// (game pixels, y grows downwards). The longer axis must reach minDistance and
+// be at least 1.5 times the shorter one; anything else is ambiguous. Up and
+// down step, left and right turn; there is no swipe strafe.
+inline SwipeResult swipeDirection(int dx, int dy, int minDistance) {
+	int ax = dx < 0 ? -dx : dx;
+	int ay = dy < 0 ? -dy : dy;
+	int major = ax > ay ? ax : ay;
+	int minor = ax > ay ? ay : ax;
+	if (major < minDistance || 2 * major < 3 * minor)
+		return kSwipeAmbiguous;
+	if (ay > ax)
+		return dy < 0 ? kSwipeForward : kSwipeBack;
+	return dx < 0 ? kSwipeTurnLeft : kSwipeTurnRight;
+}
+
+// Classifies a press that started in the 3D view. maxMove is the largest
+// Chebyshev distance from the press point seen so far; dx/dy is the latest
+// (release) position minus the press point. Within moveTolerance the press
+// stays a tap: on release, or when held for longPressMs (v1 behaviour, where
+// the view acted on the press). Once it moves further it can only become one
+// swipe or nothing, never a tap.
+inline SwipeResult classifySwipe(unsigned int elapsedMs, int maxMove, int dx, int dy, bool released,
+                                 unsigned int longPressMs, int moveTolerance, int minDistance, unsigned int maxMs) {
+	if (maxMove <= moveTolerance) {
+		if (released || elapsedMs >= longPressMs)
+			return kSwipeTap;
+		return kSwipePending;
+	}
+	if (elapsedMs > maxMs)
+		return kSwipeTimeout;
+	if (!released)
+		return kSwipePending;
+	return swipeDirection(dx, dy, minDistance > moveTolerance ? minDistance : moveTolerance + 1);
+}
+
+// The movement arrow (button def, see arrowArea) a swipe stands for, or -1.
+inline int swipeArrowDef(SwipeResult r) {
+	switch (r) {
+	case kSwipeForward:
+		return 49;
+	case kSwipeBack:
+		return 50;
+	case kSwipeTurnLeft:
+		return 53;
+	case kSwipeTurnRight:
+		return 54;
+	default:
+		return -1;
+	}
+}
+
+inline const char *swipeName(SwipeResult r) {
+	static const char *const names[] = { "pending", "tap", "up", "down", "left", "right", "ambiguous", "timeout" };
+	return (r >= kSwipePending && r <= kSwipeTimeout) ? names[r] : "none";
+}
+
 // Millisecond clock comparison that survives the 32-bit counter wrapping.
 inline bool timeReached(unsigned int now, unsigned int due) {
 	return (int)(now - due) >= 0;
