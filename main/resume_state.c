@@ -125,7 +125,6 @@ bool resume_record_read(const char *file, resume_record_t *record)
             if (!take_line(&cursor, "attempt", attempt, sizeof(attempt)) ||
                 strcmp(attempt, "1") || *cursor)
                 return false;
-            parsed.attempt = true;
         }
     } else {
         while (total && (buffer[total - 1] == '\n' || buffer[total - 1] == '\r')) --total;
@@ -143,9 +142,8 @@ resume_write_t resume_record_write(const char *file, const resume_record_t *reco
 {
     if (!record || !record_valid(record)) return RESUME_WRITE_ERROR;
     char text[RECORD_FILE_MAX];
-    int length = snprintf(text, sizeof(text), "game=%s\npath=%s\nsave=%s\n%s",
-                          record->game, record->path, record->save,
-                          record->attempt ? "attempt=1\n" : "");
+    int length = snprintf(text, sizeof(text), "game=%s\npath=%s\nsave=%s\n",
+                          record->game, record->path, record->save);
     if (length < 0 || length >= (int)sizeof(text)) return RESUME_WRITE_ERROR;
     char current[RECORD_FILE_MAX + 1];
     int fd = open(file, O_RDONLY);
@@ -208,35 +206,35 @@ bool resume_record_load(const char *dir, const char *legacy, const char *game,
     return legacy && resume_record_read(legacy, record);
 }
 
-resume_decision_t resume_decide(bool enabled, const resume_record_t *record, const char *game,
-                                bool crash_reset, resume_usable_fn usable, void *context,
+static bool candidate(const char *save, resume_usable_fn usable, void *context, int *slot)
+{
+    int parsed;
+    if (!resume_slot_from_name(save, &parsed) || !usable || !usable(save, parsed, context))
+        return false;
+    if (slot) *slot = parsed;
+    return true;
+}
+
+resume_decision_t resume_decide(const resume_record_t *record, const char *game,
+                                const char *autosave, resume_usable_fn usable, void *context,
                                 int *slot)
 {
-    if (!enabled) return RESUME_SKIP_DISABLED;
-    if (!record) return RESUME_SKIP_NO_RECORD;
-    if (!game || strcmp(record->game, game)) return RESUME_SKIP_OTHER_GAME;
-    if (!strcmp(record->save, RESUME_MARKER_TITLE)) return RESUME_SKIP_NO_SAVE;
-    if (record->attempt) return RESUME_SKIP_ATTEMPT;
-    if (crash_reset) return RESUME_SKIP_CRASH;
-    int parsed;
-    if (!resume_slot_from_name(record->save, &parsed) || !usable ||
-        !usable(record->save, parsed, context))
-        return RESUME_SKIP_UNUSABLE;
-    if (slot) *slot = parsed;
-    return RESUME_LOAD;
+    if (record && game && !strcmp(record->game, game) &&
+        strcmp(record->save, RESUME_MARKER_TITLE)) {
+        return candidate(record->save, usable, context, slot) ? RESUME_LOAD_RECORD
+                                                               : RESUME_START_UNUSABLE;
+    }
+    if (autosave && candidate(autosave, usable, context, slot)) return RESUME_LOAD_AUTOSAVE;
+    return RESUME_START_NO_SAVE;
 }
 
 const char *resume_decision_name(resume_decision_t decision)
 {
     switch (decision) {
-    case RESUME_LOAD: return "resuming";
-    case RESUME_SKIP_DISABLED: return "game auto save is off";
-    case RESUME_SKIP_NO_RECORD: return "no resume save";
-    case RESUME_SKIP_OTHER_GAME: return "resume save belongs to another game";
-    case RESUME_SKIP_NO_SAVE: return "no resume save since auto save was toggled";
-    case RESUME_SKIP_ATTEMPT: return "previous resume did not reach gameplay";
-    case RESUME_SKIP_CRASH: return "boot followed a crash";
-    case RESUME_SKIP_UNUSABLE: return "resume save is missing or unreadable";
+    case RESUME_LOAD_RECORD: return "continuing the last save";
+    case RESUME_LOAD_AUTOSAVE: return "no last-save record; continuing the autosave";
+    case RESUME_START_NO_SAVE: return "no save to continue; starting normally";
+    case RESUME_START_UNUSABLE: return "last save is missing or unreadable; opening the title";
     }
     return "unknown";
 }

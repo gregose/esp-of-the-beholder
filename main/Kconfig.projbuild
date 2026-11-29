@@ -113,12 +113,13 @@ menu "ESP of the Beholder resume"
             Treat every boot as a possible power loss (#68). Saves in the
             ScummVM save directory are written atomically, and the backend
             records the save last committed during each game's gameplay in
-            /scummvm-data/resume-<game>. Every boot shows the game selector;
-            choosing a game loads that save only when Game auto save is On and
-            the save is still readable, otherwise the game starts with its
-            intro (#71). A resume that never reaches gameplay, or a boot after
-            a panic or watchdog reset, is not retried. Quits keep the record
-            and saves. Enabled only in the Waveshare profile.
+            /scummvm-data/resume-<game>, manual or autosave, whatever the Game
+            auto save setting (which only controls periodic autosaving). Every
+            boot shows the game selector (#71): a tap continues that last
+            save (or an existing autosave when there is no record), a hold
+            starts the game with its intro. An unusable last save shows a
+            notice and opens the title. Quits keep the record and saves.
+            Enabled only in the Waveshare profile.
 
     config BEHOLDER_AUTOSAVE_PERIOD_S
         int "Autosave interval (seconds)"
