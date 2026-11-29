@@ -221,3 +221,26 @@ backend sets its transient key.
   the ESP backend turns into a device restart). New Party and Transfer after
   a return reset the party and level state; the engine sets the transient
   `eob_returned_to_title` for the backend. SegaCD keeps quitting.
+
+Open the EOB automap from the compass, with touch controls on the map (#70);
+see "Compass map" in `docs/touch-controls.md`. Touch mode only; with touch mode
+off the automap is unchanged.
+
+- `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: in touch mode (not
+  SegaCD, spellbook closed) give the live automap button (index 99, stock
+  0x0) the compass-plate rectangle and left-release flags. `_buttonDefs`
+  stay stock.
+- `third_party/scummvm/engines/kyra/gui/automap_eob.{h,cpp}`: in touch mode
+  lay out a stone button column left of the map with Up, Down and Back
+  buttons in the map's palette; translate completed taps into the existing
+  Down/Up/Escape key branches; draw floor buttons with no visited floor that
+  way as a flat, sunken slot with carved (stone, not gold) arrow and label
+  (changed 2026-11-28: the first dimmed-gold look was not noticed on the
+  device); return the game pointer to the compass on exit. English-only labels.
+  Because `GUI_EoB::processButtonList` returns 0 for a button release when
+  there is no button list, the map loop detects the lift of a pressed touch
+  button from `EventManager::getButtonState()` (fixed 2026-11-28 after Back
+  did not close the map on the Waveshare).
+- `third_party/scummvm/engines/kyra/engine/eob_touch.h`: pure helpers for the
+  compass area, button geometry, hit tests, floor stepping and tap
+  resolution, used by the host tests.

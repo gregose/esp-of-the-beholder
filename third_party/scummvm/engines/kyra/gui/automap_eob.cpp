@@ -25,6 +25,7 @@
 #include "graphics/fontman.h"
 #include "graphics/surface.h"
 #include "kyra/engine/eobcommon.h"
+#include "kyra/engine/eob_touch.h"
 #include "kyra/gui/automap_eob.h"
 
 
@@ -208,7 +209,8 @@ Automap_EoB::Automap_EoB(OSystem *system, LevelBlockProperty **blockData, const 
 	_system(system), _blockData(*blockData), _wllWallFlags(wllFlags), _specialWallTypes(specialWallTypes), _wllShapeMap(wllShapeMap), /*_wllVmpMap(wllVmpMap),*/ _enabled(featureEnabled), _visible(false), _background(nullptr),
 		_frame(nullptr), _specialBlockIDs(nullptr), _levelNames(nullptr), _colors(nullptr), _legendStrings(nullptr), _controlStrings(nullptr), _numLevelNames(gameID == GI_EOB1 ? 12 : (gameID == GI_EOB2 ? 16 : 0)), _l(),
 			_wallOfForceID(gameID == GI_EOB1 ? 0xFF : 74), _portalParamsLen(0), _portalParams(nullptr), _drawIcon(nullptr), _legendHeadScl(1), _legendBodyScl(1), _levelStrScl(1), _coordStrScl(1), _levelStrY(0), _coordStrY(0),
-				_partyIconColor(kColorPartyFrame0), _partyIconColorStep(1), _specialMarkers(nullptr), _numSpecialMarkers(0), _specialMarkerStrings(nullptr), _reduceSpace(0) {
+				_partyIconColor(kColorPartyFrame0), _partyIconColorStep(1), _specialMarkers(nullptr), _numSpecialMarkers(0), _specialMarkerStrings(nullptr), _reduceSpace(0),
+					_touch(false), _touchEnabled(0), _touchPressed(-1), _touchLabelScl(1) {
 	_background = new Graphics::Surface();
 	_frame = new Graphics::Surface();
 
@@ -626,6 +628,9 @@ void Automap_EoB::draw(int level, uint16 partyBlock, int8 partyDirection) {
 		}*/
 	}
 
+	if (_touch)
+		drawTouchButtons(surf);
+
 	_system->copyRectToOverlay(surf.getPixels(), surf.pitch, 0, 0, ow, oh);
 	_system->updateScreen();
 }
@@ -652,9 +657,24 @@ Automap_EoB::AutomapLayout Automap_EoB::createLayout(int width, int height) cons
 	const int inX = l.frame, inY = l.frame;
 	const int inW = width - 2 * l.frame, inH = height - 2 * l.frame;
 
-	l.mapX = inX;
+	// Downstream (ESP of the Beholder #70): with touch controls, a button
+	// column takes the left edge and the map moves right.
+	l.colX = inX;
+	l.colY = inY;
+	l.colW = _touch ? EoBTouch::automapColumnWidth(width) : 0;
+	l.colH = inH;
+	const int colTotal = _touch ? l.colW + gap : 0;
+	EoBTouch::Area btn[EoBTouch::kNumAutomapButtons];
+	EoBTouch::automapButtons(l.colX, l.colY, l.colW, l.colH, btn);
+	for (int i = 0; i < EoBTouch::kNumAutomapButtons; ++i) {
+		l.btnX[i] = btn[i].x;
+		l.btnY[i] = btn[i].y;
+	}
+	l.btnSize = _touch ? btn[0].w : 0;
+
+	l.mapX = inX + colTotal;
 	l.mapY = inY;
-	l.mapW = inW - l.sideW - gap;
+	l.mapW = inW - l.sideW - gap - colTotal;
 	l.mapH = inH;
 	l.sideX = inX + l.mapW + gap;
 	l.sideY = inY;
@@ -728,6 +748,17 @@ void Automap_EoB::recalcScaling(int width, int height) {
 
 	_levelStrY = _l.plY + pm + (lvlBand - fh * _levelStrScl) / 2;
 	_coordStrY = _l.plY + pm + lvlBand + gap + (crdBand - fh * _coordStrScl) / 2;
+
+	// Downstream #70: one label size for all touch buttons, at most a quarter
+	// of the button height so the floor buttons keep room for their arrows.
+	_touchLabelScl = 1;
+	if (_touch && _l.btnSize > 0) {
+		int lscl = MAX<int>(1, _l.btnSize / 4 / fh);
+		const int lw = _l.btnSize - 2 * MAX<int>(4, _l.btnSize / 10);
+		for (int i = 0; i < EoBTouch::kNumAutomapButtons; ++i)
+			lscl = MIN<int>(lscl, fitString(bigFont, _touchLabels[i], lw, lscl));
+		_touchLabelScl = MAX<int>(1, lscl);
+	}
 }
 
 void Automap_EoB::createColorTable() {
@@ -1091,6 +1122,14 @@ void Automap_EoB::drawBackground(int width, int height) {
 	automapNoise(bg, sr.left, sr.top, _l.sideW, _l.sideH, _colors[kColorStoneHi], _colors[kColorStoneEdge], 0xc2b2ae35u);
 	automapBevel(bg, sr, _colors[kColorStoneEdge], _colors[kColorStoneHi]);
 
+	// Downstream #70: the touch button column uses the side panel's inset stone.
+	if (_l.colW > 0) {
+		const Common::Rect cr(_l.colX, _l.colY, _l.colX + _l.colW, _l.colY + _l.colH);
+		bg.fillRect(cr, _colors[kColorStoneDark]);
+		automapNoise(bg, cr.left, cr.top, _l.colW, _l.colH, _colors[kColorStoneHi], _colors[kColorStoneEdge], 0x27d4eb2fu);
+		automapBevel(bg, cr, _colors[kColorStoneEdge], _colors[kColorStoneHi]);
+	}
+
 	bg.fillRect(Common::Rect(_l.plX, _l.plY, _l.plX + _l.plW, _l.plY + _l.plH), _colors[kColorPlaqueEd]);
 	bg.fillRect(Common::Rect(_l.plX + 2, _l.plY + 2, _l.plX + _l.plW - 2, _l.plY + _l.plH - 2), _colors[kColorPlaqueBg]);
 
@@ -1197,6 +1236,108 @@ void Automap_EoB::drawLegend(int level,	uint flags) {
 		drawString(bg, bigFont, _controlStrings[i], _l.plX, cyy + chipPad / 2, chipW, _colors[kColorGold], _legendBodyScl);
 		drawString(bg, bigFont, _controlStrings[i + 1], _l.plX + maxW + MAX(4, _legendBodyScl * 3), cyy + (chipH - lh) / 2, _l.plW - maxW - MAX(4, _legendBodyScl * 3), _colors[kColorPanelTxt], _legendBodyScl, Graphics::kTextAlignLeft);
 		cyy += lh + MAX(4, _legendBodyScl * 3);
+	}
+}
+
+const char *const Automap_EoB::_touchLabels[] = { "Up", "Down", "Back" };
+
+void Automap_EoB::setTouchControls(bool enable) {
+	if (_touch == enable)
+		return;
+	_touch = enable;
+	// Forces draw() to rebuild the layout and background.
+	_background->free();
+	_frame->free();
+}
+
+int Automap_EoB::touchButtonAt(int x, int y) const {
+	if (!_touch || _l.btnSize <= 0)
+		return EoBTouch::kAutomapButtonNone;
+	EoBTouch::Area btn[EoBTouch::kNumAutomapButtons];
+	for (int i = 0; i < EoBTouch::kNumAutomapButtons; ++i) {
+		btn[i].x = _l.btnX[i];
+		btn[i].y = _l.btnY[i];
+		btn[i].w = btn[i].h = _l.btnSize;
+	}
+	return EoBTouch::automapButtonAt(btn, x, y);
+}
+
+void Automap_EoB::setTouchButtonState(uint enabledMask, int pressed, bool redraw) {
+	if (enabledMask == _touchEnabled && pressed == _touchPressed)
+		return;
+	_touchEnabled = enabledMask;
+	_touchPressed = pressed;
+
+	const int ow = _system->getOverlayWidth();
+	const int oh = _system->getOverlayHeight();
+	if (!redraw || !_touch || _l.colW <= 0 || _frame->w != ow || _frame->h != oh || _background->w != ow || _background->h != oh)
+		return;
+
+	const Common::Rect cr(_l.colX, _l.colY, _l.colX + _l.colW, _l.colY + _l.colH);
+	_frame->copyRectToSurface(*_background, cr.left, cr.top, cr);
+	drawTouchButtons(*_frame);
+	_system->copyRectToOverlay(_frame->getBasePtr(cr.left, cr.top), _frame->pitch, cr.left, cr.top, cr.width(), cr.height());
+	_system->updateScreen();
+}
+
+// Styled like the games' own menu buttons: a raised bevelled box whose bevel
+// inverts while pressed, with a shaded label, here in the map's stone and
+// gold colors. Disabled buttons are a flat sunken slot with the arrow and
+// label carved into the stone rather than gilded, so they read as unavailable.
+void Automap_EoB::drawTouchButtons(Graphics::Surface &surf) {
+	if (_l.btnSize <= 0)
+		return;
+
+	const Graphics::Font *bigFont = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
+	const int fh = bigFont ? bigFont->getFontHeight() : 8;
+	const int sz = _l.btnSize;
+	const int bev = MAX(1, sz / 40);
+	const int sh = MAX(1, _touchLabelScl);
+
+	for (int i = 0; i < EoBTouch::kNumAutomapButtons; ++i) {
+		const bool enabled = (_touchEnabled & (1u << i)) != 0;
+		const bool pressed = enabled && _touchPressed == i;
+		const int x = _l.btnX[i];
+		const int y = _l.btnY[i];
+		const Common::Rect r(x, y, x + sz, y + sz);
+
+		surf.fillRect(r, _colors[kColorStoneEdge]);
+		surf.fillRect(Common::Rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), _colors[(pressed || !enabled) ? kColorStoneDark : kColorStone]);
+		if (enabled) {
+			for (int b = 1; b <= bev; ++b) {
+				const Common::Rect br(r.left + b, r.top + b, r.right - b, r.bottom - b);
+				automapBevel(surf, br, _colors[pressed ? kColorStoneEdge : kColorStoneHi], _colors[pressed ? kColorStoneHi : kColorStoneEdge]);
+			}
+		} else {
+			automapBevel(surf, Common::Rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), _colors[kColorStoneEdge], _colors[kColorStone]);
+		}
+
+		// Carved markings: dark glyph with a highlight below-right, no gold.
+		const uint32 fg = _colors[enabled ? kColorGold : kColorStoneEdge];
+		const uint32 shadow = _colors[enabled ? kColorStoneEdge : kColorStone];
+		const int push = pressed ? bev : 0;
+		const int labelH = fh * _touchLabelScl;
+
+		int labelY = y + (sz - labelH) / 2;
+		if (i != EoBTouch::kAutomapBack) {
+			// Arrow above the label, pointing the way the button steps.
+			const int ah = MAX(4, sz / 5);
+			const int gapY = MAX(2, sz / 16);
+			const int top = y + (sz - ah - gapY - labelH) / 2 + push;
+			const int cx = x + sz / 2 + push;
+			for (int row = 0; row < ah; ++row) {
+				const int half = (i == EoBTouch::kAutomapFloorUp) ? row : (ah - 1 - row);
+				surf.hLine(cx - half + sh, top + row + sh, cx + half + sh, shadow);
+			}
+			for (int row = 0; row < ah; ++row) {
+				const int half = (i == EoBTouch::kAutomapFloorUp) ? row : (ah - 1 - row);
+				surf.hLine(cx - half, top + row, cx + half, fg);
+			}
+			labelY = top - push + ah + gapY;
+		}
+
+		drawString(surf, bigFont, _touchLabels[i], x + push + sh, labelY + push + sh, sz, shadow, _touchLabelScl);
+		drawString(surf, bigFont, _touchLabels[i], x + push, labelY + push, sz, fg, _touchLabelScl);
 	}
 }
 
@@ -1374,6 +1515,28 @@ int EoBCoreEngine::clickedAutomap(Button *button) {
 	_automap->markSeen(_currentBlock, _currentDirection);
 	_automap->markVisited(_currentBlock);
 
+	// Downstream (ESP of the Beholder #70): in touch mode the map screen has
+	// floor up, floor down and Back buttons. A tap acts on release over the
+	// button it pressed and is translated into the matching key below, so
+	// touch and keyboard share one path. The game pointer returns to the
+	// compass tap afterwards instead of keeping overlay coordinates.
+	const bool touch = _configTouchControls;
+	const int entryMouseX = _mouseX;
+	const int entryMouseY = _mouseY;
+	int touchPressed = EoBTouch::kAutomapButtonNone;
+	auto touchMask = [this, numLevels]() {
+		uint mask = 1u << EoBTouch::kAutomapBack;
+		if (EoBTouch::automapStepLevel(_currentLevel, -1, _hasTempDataFlags, numLevels) != _currentLevel)
+			mask |= 1u << EoBTouch::kAutomapFloorUp;
+		if (EoBTouch::automapStepLevel(_currentLevel, 1, _hasTempDataFlags, numLevels) != _currentLevel)
+			mask |= 1u << EoBTouch::kAutomapFloorDown;
+		return mask;
+	};
+	uint touchEnabled = touch ? touchMask() : 0;
+	_automap->setTouchControls(touch);
+	if (touch)
+		debugC(kDebugLevelTouch, "eob-touch: automap open level=%d", _currentLevel);
+
 	_system->showOverlay();
 
 	for (bool runLoop = true; runLoop && !shouldQuit();) {
@@ -1396,6 +1559,32 @@ int EoBCoreEngine::clickedAutomap(Button *button) {
 		}
 
 		int lvl = _currentLevel;
+
+		// With no button list, GUI_EoB::processButtonList turns a button
+		// release into 0. checkInput() still moves the pointer to the release
+		// point, so detect the lift from the button state instead.
+		if (touch && touchPressed != EoBTouch::kAutomapButtonNone && inputFlag != 199 &&
+		        !(_eventMan->getButtonState() & Common::EventManager::LBUTTON))
+			inputFlag = 200;
+
+		if (touch && (inputFlag == 199 || inputFlag == 200)) {
+			const int hit = _automap->touchButtonAt(_mouseX, _mouseY);
+			if (inputFlag == 199) {
+				touchPressed = (hit != EoBTouch::kAutomapButtonNone && (touchEnabled & (1u << hit))) ? hit : EoBTouch::kAutomapButtonNone;
+			} else {
+				const int action = EoBTouch::automapTapAction(touchPressed, hit, touchEnabled);
+				static const char *const names[] = { "up", "down", "back" };
+				if (touchPressed != EoBTouch::kAutomapButtonNone)
+					debugC(kDebugLevelTouch, "eob-touch: automap %s %s", names[touchPressed], action == EoBTouch::kAutomapButtonNone ? "cancel" : "tap");
+				touchPressed = EoBTouch::kAutomapButtonNone;
+				if (action == EoBTouch::kAutomapFloorUp)
+					inputFlag = _keyMap[Common::KEYCODE_DOWN];
+				else if (action == EoBTouch::kAutomapFloorDown)
+					inputFlag = _keyMap[Common::KEYCODE_UP];
+				else if (action == EoBTouch::kAutomapBack)
+					inputFlag = _keyMap[Common::KEYCODE_ESCAPE];
+			}
+		}
 
 		if (inputFlag == _keyMap[Common::KEYCODE_ESCAPE] || inputFlag == _keyMap[Common::KEYCODE_TAB]) {
 			runLoop = false;
@@ -1422,6 +1611,13 @@ int EoBCoreEngine::clickedAutomap(Button *button) {
 
 			_currentBlock = (currentLevel == lvl) ? currentBlock : 0xFFFF;
 			update = true;
+		}
+
+		if (touch) {
+			touchEnabled = touchMask();
+			if (touchPressed != EoBTouch::kAutomapButtonNone && !(touchEnabled & (1u << touchPressed)))
+				touchPressed = EoBTouch::kAutomapButtonNone;
+			_automap->setTouchButtonState(touchEnabled, touchPressed, !update);
 		}
 
 		if (update) {
@@ -1460,6 +1656,11 @@ int EoBCoreEngine::clickedAutomap(Button *button) {
 	_screen->copyRegion(dm->sx << 3, dm->sy, dm->sx << 3, dm->sy, dm->w << 3, dm->h, 2, 0, Screen::CR_NO_P_CHECK);
 
 	_screen->updateScreen();
+
+	if (touch) {
+		setMousePos(entryMouseX, entryMouseY);
+		debugC(kDebugLevelTouch, "eob-touch: automap close level=%d block=%d dir=%d", _currentLevel, _currentBlock, _currentDirection);
+	}
 
 	enableSysTimer(2);
 	advanceTimers(_restPartyElapsedTime);
