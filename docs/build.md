@@ -122,11 +122,11 @@ explicit sensing limitation. No icon on a full-panel overlay or a
 source with insufficient right margin is intentional. Do not add
 STAT wiring or USB-sense circuitry while investigating this stock path.
 
-**Known limitation: USB plug/unplug restarts the board (#67).**
-With a battery on J2, every USB connect and disconnect restarts the
-Waveshare, including with a power-only wall charger. This is confirmed
-on the device (evidence below); the electrical cause is inferred, not
-measured. The inferred mechanism is the power path in [schematic page 1](https://raw.githubusercontent.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1/hardware/schematic/ESP32-P4-WIFI6-Touch-LCD-5-Schematic.pdf).
+**Observed limitation: USB plug/unplug restarts the board (#67).**
+With a battery on J2, Greg observed a restart on each USB connect and
+disconnect in his test, including with a power-only wall charger. The
+electrical cause is inferred, not measured. The inferred mechanism is
+the power path in [schematic page 1](https://raw.githubusercontent.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1/hardware/schematic/ESP32-P4-WIFI6-Touch-LCD-5-Schematic.pdf).
 Q5 (BSS138, gate from
 `VCC'_5V` through R67) holds the U17 SCT12A0 boost `EN` low whenever USB
 is present. While the boost is disabled, `Boost_5V` is only the battery
@@ -140,10 +140,11 @@ USB is high enough to carry the rail. Either transition might interrupt
 Type-C ports feed `VCC'_5V`, so their power-path behavior is expected to
 be similar, but host serial control signals could differ.
 
-No firmware or sdkconfig change is known to avoid it. Every reset was
-recorded as a power-on reset, not a brownout, so brownout settings are
-not the cause. Brownout settings remain at their defaults; do not
-disable protection or modify the hardware as a workaround. Greg chose
+No firmware or sdkconfig change is known to avoid it. The six new
+records report `POWERON` (ROM reason 1); none report `BROWNOUT`,
+watchdog or panic. `POWERON` does not rule out a supply-voltage dip.
+Brownout settings remain at their defaults; do not disable protection
+or modify the hardware as a workaround. Greg chose
 autosave and resume-on-boot as a separately tracked mitigation, not a
 way to prevent the electrical reset.
 
@@ -161,10 +162,10 @@ and the source is a no-op when disabled.
   `python -m tools.host_device memory --port "$PORT" --log-output captures/reset.raw`.
   It logs `reset-history: seq=… reason=… rom_reason=… alive_60s=…`
   lines alongside the memory checkpoint.
-- RTC memory is not used: the power-path collapse may clear it.
+- RTC memory is not used: a power loss may clear it.
 - A pin/EN reset and a true power loss can both report `POWERON`.
-  Compare a power-only wall charger with a computer port to separate
-  host DTR/RTS effects from power-path resets.
+  Compare a power-only wall charger with a computer port to see whether
+  host DTR/RTS is required for the observed problem.
 
 The spacing fix and diagnostic were app-only flashed as debug revision
 `5c236f000e5387949114aa6be827d05bba309fe3`, app SHA-256
@@ -196,18 +197,21 @@ ROM reason 1. Only the final boot reached `alive_60s`. The raw log is
 
 What this shows:
 
-- One reset per transition, in both directions.
-- The charger has no data lines, so its transitions rule out host
-  DTR/RTS auto-reset as the cause.
-- None were brownout, watchdog or panic resets.
+- Greg observed a restart on each transition in both directions.
+- Wall-charger reproduction shows a computer's DTR/RTS is not required
+  for the problem.
+- All six new records report `POWERON` (ROM 1); none report `BROWNOUT`,
+  watchdog or panic.
 
 What it does not show:
 
 - The ring has no timestamps, so boots cannot be matched to individual
   steps; matching six boots to six transitions is an inference.
+- The observations do not prove that every reset had the same cause.
 - `POWERON` cannot distinguish a full `ESP_3V3` collapse from another
   chip-power or EN event, and no rail voltages or timing were measured.
-  The schematic mechanism above stays inferred.
+  Nor does it rule out a supply-voltage dip. The schematic mechanism
+  above stays inferred.
 - Only one, unidentified port was tested; the other port is expected,
   not shown, to behave the same.
 
