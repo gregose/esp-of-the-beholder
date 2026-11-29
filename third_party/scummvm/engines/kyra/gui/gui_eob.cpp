@@ -1594,10 +1594,11 @@ bool EoBCoreEngine::touch_sceneSwipeAllowed() {
 
 // Called once per main-loop frame in touch mode, before checkInput(). A left
 // press that starts in the 3D view is taken off the event queue and tracked
-// without blocking the game. If it stays within eob_touch_move_tolerance until
-// release or eob_touch_longpress_ms, it is put back so the stock scene buttons
-// handle it as before. Otherwise it becomes at most one movement arrow action
-// and its release is dropped, so nothing else fires.
+// without blocking the game. If it never strays eob_touch_swipe_distance before
+// release, or stays within eob_touch_move_tolerance for eob_touch_longpress_ms,
+// it is put back so the stock scene buttons handle it as before. Otherwise it
+// becomes at most one movement arrow action and its release is dropped, so
+// nothing else fires.
 void EoBCoreEngine::touch_updateSceneSwipe() {
 	updateInput();
 

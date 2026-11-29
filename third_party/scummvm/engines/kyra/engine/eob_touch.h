@@ -276,7 +276,7 @@ enum SwipeResult {
 	kSwipeBack,
 	kSwipeTurnLeft,
 	kSwipeTurnRight,
-	kSwipeAmbiguous,  // moved, but too short or too diagonal: no action
+	kSwipeAmbiguous,  // reached the swipe distance, but ended short or too diagonal: no action
 	kSwipeTimeout     // still moving after maxMs: no action
 };
 
@@ -298,14 +298,17 @@ inline SwipeResult swipeDirection(int dx, int dy, int minDistance) {
 
 // Classifies a press that started in the 3D view. maxMove is the largest
 // Chebyshev distance from the press point seen so far; dx/dy is the latest
-// (release) position minus the press point. Within moveTolerance the press
-// stays a tap: on release, or when held for longPressMs (v1 behaviour, where
-// the view acted on the press). Once it moves further it can only become one
-// swipe or nothing, never a tap.
+// (release) position minus the press point. A press that never strays
+// minDistance (at least moveTolerance + 1) from its start is jitter and stays a
+// tap, acting on release; within moveTolerance it also acts when held for
+// longPressMs (v1 behaviour, where the view acted on the press). Once it
+// reaches minDistance it can only become one swipe or nothing, never a tap.
 inline SwipeResult classifySwipe(unsigned int elapsedMs, int maxMove, int dx, int dy, bool released,
                                  unsigned int longPressMs, int moveTolerance, int minDistance, unsigned int maxMs) {
-	if (maxMove <= moveTolerance) {
-		if (released || elapsedMs >= longPressMs)
+	if (minDistance <= moveTolerance)
+		minDistance = moveTolerance + 1;
+	if (maxMove < minDistance) {
+		if (released || (maxMove <= moveTolerance && elapsedMs >= longPressMs))
 			return kSwipeTap;
 		return kSwipePending;
 	}
@@ -313,7 +316,7 @@ inline SwipeResult classifySwipe(unsigned int elapsedMs, int maxMove, int dx, in
 		return kSwipeTimeout;
 	if (!released)
 		return kSwipePending;
-	return swipeDirection(dx, dy, minDistance > moveTolerance ? minDistance : moveTolerance + 1);
+	return swipeDirection(dx, dy, minDistance);
 }
 
 // The movement arrow (button def, see arrowArea) a swipe stands for, or -1.
