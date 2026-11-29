@@ -782,6 +782,18 @@ loss, and the goal is to make a restart cheap.
 Resume on boot. This is `CONFIG_BEHOLDER_RESUME_ON_BOOT`, set to `y` only in
 the Waveshare defaults; the Sunton is unchanged (#37).
 
+- Camp → Preferences → `Game auto save: On/Off` controls both autosave and
+  automatic loading on boot. It defaults to On and persists as
+  `game_autosave` in the application section of `/scummvm-data/scummvm.ini`.
+  Off immediately disables the autosave timer and its success messages,
+  ignores save targets at boot and opens EOB's title without the intro.
+  Existing autosaves and manual saves are not deleted, and manual Save/Load
+  remain available. Each toggle replaces the resume marker with `title`;
+  switching back On starts a fresh autosave period and resumes only after a
+  new save is committed, never by resurrecting the old marker.
+  The row uses the native Preferences buttons and On/Off labels; DOS EOB
+  targets have it only when the backend offers the setting, with or without
+  the Volume row. Sunton does not offer it.
 - ScummVM's own autosave writes Kyra/EOB slot 999. The default period is
   `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` (Waveshare: 120 s; upstream: 300 s).
   An explicit `autosave_period` in `scummvm.ini` overrides it.
@@ -931,6 +943,18 @@ title without deleting the autosave and logs `resume: returned to the title
 in-process` (no boot lines follow). If a Camp Quit shows boot output instead,
 the image was built without `CONFIG_BEHOLDER_QUIT_TO_TITLE` or for a SegaCD
 target, which keeps the restart.
+
+Autosave preference follow-up: focused SBX checks exercise the production
+setting setter, boot selection, marker updates and autosave scheduler with
+stub config/engine interfaces, including persistence, Off with an existing
+manual-save resume target, re-enable and continued manual saves. The toggle
+and `Game autosaved` message have not been flashed or physically checked;
+no hardware acceptance is claimed. To check later, use SCREENSHOT PARTY,
+toggle Off, make a manual save in an unused slot (never slot 3), reset and
+confirm the title, load manually, toggle On, play for a full period and
+confirm the message and resumed position after another reset. If the row is
+missing, confirm the Waveshare resume-enabled firmware and a DOS EOB target;
+other engines/platforms do not expose this native EOB preference.
 
 ### Screenshot save (neutral party)
 

@@ -75,12 +75,13 @@ public:
 };
 %(scheduler)s
 %(save)s
-extern "C" int run_save(int enabled, int autosave, int success, int allowed, int repeats,
+extern "C" int run_save(int enabled, int autosave, int success, int allowed, int repeats, int interval,
                        int *writes, int *errors, int *result, int *busy) {
     ConfMan.message = enabled;
     systemStub.errors = 0;
     EoBCoreEngine vm;
     vm.allowed = allowed;
+    vm._autosaveInterval = interval;
     vm.saveResult = success ? Common::kNoError : Common::kUnknownError;
     *result = 0;
     for (int i = 0; i < repeats; ++i) {
@@ -116,15 +117,15 @@ class AutosaveMessageTests(unittest.TestCase):
                         "-Werror", "-shared", "-fPIC", str(source), "-o", str(library)],
                        check=True)
         cls.lib = ctypes.CDLL(str(library))
-        cls.lib.run_save.argtypes = [ctypes.c_int] * 5 + [ctypes.POINTER(ctypes.c_int)] * 4
+        cls.lib.run_save.argtypes = [ctypes.c_int] * 6 + [ctypes.POINTER(ctypes.c_int)] * 4
 
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def run_save(self, enabled=True, autosave=True, success=True, allowed=True, repeats=1):
+    def run_save(self, enabled=True, autosave=True, success=True, allowed=True, repeats=1, interval=120):
         writes, errors, result, busy = (ctypes.c_int() for _ in range(4))
-        messages = self.lib.run_save(enabled, autosave, success, allowed, repeats,
+        messages = self.lib.run_save(enabled, autosave, success, allowed, repeats, interval,
                                      ctypes.byref(writes), ctypes.byref(errors),
                                      ctypes.byref(result), ctypes.byref(busy))
         self.assertEqual(busy.value, 0)
@@ -145,6 +146,10 @@ class AutosaveMessageTests(unittest.TestCase):
 
     def test_option_off_preserves_silent_autosave(self):
         self.assertEqual(self.run_save(enabled=False), (0, 1, 0, 0))
+
+    def test_zero_period_disables_due_autosaves_without_disabling_manual_saves(self):
+        self.assertEqual(self.run_save(interval=0, repeats=3), (0, 0, 0, 0))
+        self.assertEqual(self.run_save(interval=0, autosave=False), (0, 1, 0, 0))
 
 
 if __name__ == "__main__":

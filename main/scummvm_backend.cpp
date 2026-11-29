@@ -59,11 +59,23 @@ static const char *const RESUME_MARKER_PATH = "/scummvm-data/resume-save";
 // Saves written before the engine first allows saving (e.g. EOB's import of
 // the original "Quick Start Party") are not gameplay and are not recorded.
 static bool resumeArmed = false;
+static bool gameAutosaveEnabled = true;
+
+static void resumeAtTitle();
+
+static void applyGameAutosaveSetting() {
+	const bool enabled = ConfMan.getBool("game_autosave", Common::ConfigManager::kApplicationDomain);
+	if (enabled != gameAutosaveEnabled) {
+		gameAutosaveEnabled = enabled;
+		resumeArmed = false;
+		resumeAtTitle();
+	}
+}
 
 static void resumeSaveCommitted(const Common::String &path) {
 	const char *slash = strrchr(path.c_str(), '/');
 	const char *name = slash ? slash + 1 : path.c_str();
-	if (resumeArmed && resume_marker_write(RESUME_MARKER_PATH, name) == RESUME_WRITE_ERROR)
+	if (gameAutosaveEnabled && resumeArmed && resume_marker_write(RESUME_MARKER_PATH, name) == RESUME_WRITE_ERROR)
 		ESP_LOGW("resume", "cannot record resume save %s errno=%d", name, errno);
 }
 
@@ -141,6 +153,7 @@ public:
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		// Overrides ScummVM's 300 s default; an ini value still wins.
 		ConfMan.registerDefault("autosave_period", CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S);
+		ConfMan.registerDefault("game_autosave", true);
 #endif
 		Common::setTextEntryCallback(textEntryChanged, nullptr);
 		BaseBackend::initBackend();
@@ -151,6 +164,10 @@ public:
 	}
 
 	void applyBackendSettings() override {
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+		if (ConfMan.hasDefault("game_autosave"))
+			applyGameAutosaveSetting();
+#endif
 		if (!_audioSink)
 			return;
 		int level = CLIP<int>(ConfMan.getInt(DEVICE_VOLUME_KEY), 1, AUDIO_VOLUME_LEVELS);
@@ -166,6 +183,7 @@ public:
 		memory_checkpoint("engine-start");
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		resumeArmed = false;
+		applyGameAutosaveSetting();
 		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), resumeSaveCommitted);
 		// Read by the engine (vendored, #68): list the autosave first in EOB's
 		// load menu, and retry a disallowed autosave as soon as saving is
@@ -218,7 +236,7 @@ public:
 	bool pollEvent(Common::Event &event) override {
 		static_cast<DefaultTimerManager *>(getTimerManager())->checkTimers();
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		if (!resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently())
+		if (gameAutosaveEnabled && !resumeArmed && g_engine && g_engine->canSaveAutosaveCurrently())
 			resumeArmed = true;
 		// Set by the engine when Camp -> Quit Game reached the title menu
 		// in-process; boot at the title until gameplay saves again.
@@ -347,6 +365,12 @@ private:
 	// Runs between engine construction and Engine::run(), where Kyra reads
 	// save_slot, so the target and its save naming are known.
 	void selectResumeSlot() {
+		if (!gameAutosaveEnabled) {
+			ConfMan.setInt("save_slot", -1, Common::ConfigManager::kTransientDomain);
+			ConfMan.setBool("eob_skip_intro", true, Common::ConfigManager::kTransientDomain);
+			ESP_LOGI("resume", "game auto save is off; starting at the title");
+			return;
+		}
 		const esp_reset_reason_t reason = esp_reset_reason();
 		char name[RESUME_NAME_MAX];
 		int slot;

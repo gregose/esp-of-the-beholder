@@ -95,6 +95,18 @@ Each group is a separate `scummvm:` commit.
 
 ## 2026-11-28
 
+- `third_party/scummvm/engines/engine.{h,cpp}` (#68): add an explicit autosave
+  interval setter that restarts the timer and accepts zero to disable it.
+  Existing engine behavior is unchanged until a caller uses this setter.
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`,
+  `third_party/scummvm/engines/kyra/resource/staticres_eob.cpp` (#68):
+  add a native DOS EOB `Game auto save` On/Off Preferences row only when the
+  backend registers the application-wide `game_autosave` setting. The setter
+  persists it, immediately stops/restarts the autosave timer and asks the
+  backend to invalidate the previous resume target; manual saving/loading
+  remain unchanged. Optional volume and native keyboard/touch navigation
+  are preserved.
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{h,cpp}`,
   `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#68):
   opt-in `eob_autosave_message` prints `Game autosaved` in EOB's existing
