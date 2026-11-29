@@ -2,6 +2,8 @@
 #include "board.h"
 #include "board_display.h"
 
+#include <string.h>
+
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -32,6 +34,9 @@ static bool swap_pending;
 static bool swap_uncertain;
 static bool frame_sync_warning_logged;
 static bool display_ready;
+/* Off until the first intentional frame (#71); see board_display_init(). */
+static bool backlight_on;
+enum { BACKLIGHT_GPIO = 2 };
 /* Composition state for board_display_present(); guarded by render_lock. */
 static display_present_t *presenter;
 static int64_t present_window_started_us;
@@ -103,6 +108,14 @@ esp_err_t board_display_init(void)
     if (!presenter || !display_present_init(presenter, WIDTH, HEIGHT)) {
         return ESP_ERR_NO_MEM;
     }
+    /* Drive the backlight low before the panel starts scanning PSRAM, whose
+     * contents are undefined at power-on. */
+    gpio_config_t backlight = {.pin_bit_mask = 1ULL << BACKLIGHT_GPIO, .mode = GPIO_MODE_OUTPUT};
+    esp_err_t err = gpio_set_level(BACKLIGHT_GPIO, 0);
+    if (err != ESP_OK || (err = gpio_config(&backlight)) != ESP_OK ||
+        (err = gpio_set_level(BACKLIGHT_GPIO, 0)) != ESP_OK) {
+        return err;
+    }
     esp_lcd_rgb_panel_config_t config = {
         .clk_src = LCD_CLK_SRC_DEFAULT,
         .timings = {
@@ -120,7 +133,7 @@ esp_err_t board_display_init(void)
         .data_gpio_nums = {8, 3, 46, 9, 1, 5, 6, 7, 15, 16, 4, 45, 48, 47, 21, 14},
         .flags.fb_in_psram = true,
     };
-    esp_err_t err = esp_lcd_new_rgb_panel(&config, &panel);
+    err = esp_lcd_new_rgb_panel(&config, &panel);
     if (err != ESP_OK) {
         return err;
     }
@@ -137,21 +150,12 @@ esp_err_t board_display_init(void)
                                                    (void **)&framebuffers[1])) != ESP_OK) {
         return err;
     }
-    static const uint16_t colors[] = {0xffff, 0xffe0, 0x07ff, 0x07e0, 0xf81f, 0xf800, 0x001f, 0};
-    for (unsigned y = 0; y < HEIGHT; ++y) {
-        for (unsigned x = 0; x < WIDTH; ++x) {
-            framebuffers[0][y * WIDTH + x] = colors[x / 100];
-        }
-    }
+    /* Black until the first board_display_present() shows the boot splash,
+     * which also turns the backlight on. */
+    memset(framebuffers[0], 0, (size_t)WIDTH * HEIGHT * sizeof(uint16_t));
+    memset(framebuffers[1], 0, (size_t)WIDTH * HEIGHT * sizeof(uint16_t));
     displayed_framebuffer = 0;
-    if ((err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffers[0])) != ESP_OK) {
-        return err;
-    }
-    gpio_config_t backlight = {.pin_bit_mask = 1ULL << 2, .mode = GPIO_MODE_OUTPUT};
-    if ((err = gpio_config(&backlight)) != ESP_OK) {
-        return err;
-    }
-    err = gpio_set_level(2, 1);
+    err = esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffers[0]);
     display_ready = err == ESP_OK;
     return err;
 }
@@ -393,6 +397,11 @@ esp_err_t board_display_present(const scanout_source_t *src, const display_rect_
     const int64_t composed = esp_timer_get_time();
     err = screen_present(pixels);
     const int64_t finished = esp_timer_get_time();
+    if (err == ESP_OK && !backlight_on) {
+        const esp_err_t light = gpio_set_level(BACKLIGHT_GPIO, 1);
+        backlight_on = light == ESP_OK;
+        ESP_LOGI(TAG, "backlight on after first frame: %s", esp_err_to_name(light));
+    }
     if (err == ESP_OK) {
         display_present_record_time(presenter, (uint32_t)(composed - started),
                                     (uint32_t)(finished - started));
