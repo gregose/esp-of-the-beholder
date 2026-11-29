@@ -214,16 +214,30 @@ EOB1 on the card:
 4. Play until an autosave, then unplug and replug: the selector is skipped and
    the game resumes.
 
-Off-device: the full host suite passes in SBX, and both boards build.
+Off-device: 235 host tests passed in SBX and both debug board builds succeeded.
+
+**Waveshare serial check (2026-11-29):** Source
+`7236cef3929c7ab981727da502a1fa4d916ea3bb`, app SHA-256
+`21262a266996c542f832ad1b4942c7441ac01814b0b6b68aa90c924292695609`.
+The installed partition table matched and esptool verified an app-only flash;
+the flash did not erase LittleFS or write the SD card. Boot identified the
+revision, mounted the card read-only, scanned one of two games in 4 ms and
+resumed the existing EOB1 save. A serial-injected Camp → Quit Game → Yes
+returned to the title. Title Exit initially exposed a launcher bug; after the
+fix and reflash, it restarted to the selector. A serial tap on missing EOB2
+did not launch; a tap on EOB1 launched its intro and passed the `kyra.dat`
+checksum. Exiting its title returned to the selector. CRC-validated 1280x720
+framebuffer captures show the splash and selector; they do not prove physical
+panel stability or physical touch. The board was left at the selector.
 
 ## Unverified
 
-- None of this has run on a device yet. The splash and selector are checked
-  only by host rendering tests.
+- Greg's hands-on check, physical touch, and Sunton hardware behavior remain
+  unverified. EOB2 was not on the card, so launching it was not tested.
 - ScummVM's graphics initialisation presents a blank frame, so a short black
   frame may appear between the selector and ScummVM's logo.
-- Splash, scan and selector timings on hardware are unknown. Read them from the
-  `boot splash` and `game scan` log lines.
+- Splash and selector timing on hardware has not been measured independently
+  of serial capture; the P4 scan timing above is one observation.
 - EOB2 detection uses `LEVEL15.INF` from the DOS releases. Other releases have
   not been checked.
 
