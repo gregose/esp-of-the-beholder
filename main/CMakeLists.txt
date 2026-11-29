@@ -23,7 +23,7 @@ elseif(board STREQUAL "waveshare-esp32-p4-wifi6-touch-lcd-5")
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_touch.c"
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_sd.c"
         "board_waveshare_esp32_p4_wifi6_touch_lcd_5_audio.c")
-    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support esp_driver_i2s espressif__esp_codec_dev esp_adc)
+    set(board_requires esp_driver_sdmmc sdmmc esp_hw_support esp_mm esp_driver_i2s espressif__esp_codec_dev esp_adc)
     if(CONFIG_BEHOLDER_BATTERY_STATUS)
         list(APPEND board_sources "board_waveshare_esp32_p4_wifi6_touch_lcd_5_battery.c"
              "battery_status.c" "battery_indicator.c")
@@ -52,6 +52,9 @@ idf_component_register(
         "protocol_frame.c"
         "protocol_endpoint.c"
         "resume_state.c"
+        "game_catalog.c"
+        "boot_ui.c"
+        "boot_screen.c"
         ${board_sources}
         "device_input.c"
     INCLUDE_DIRS "."
@@ -59,6 +62,7 @@ idf_component_register(
         esp_driver_uart
         esp_driver_gpio
         esp_driver_i2c
+        esp_app_format
         esp_lcd
         esp_psram
         esp_timer
@@ -77,9 +81,41 @@ if(NOT PROJECT_SOURCE_REV MATCHES "^[0-9a-f]+$"
     message(FATAL_ERROR "Pass PROJECT_SOURCE_REV as the 40- or 64-character source commit")
 endif()
 
+# Boot splash and selector art (#71): committed PNGs under assets/boot are
+# converted to C arrays in the build directory; see docs/boot-ux.md.
+get_filename_component(repo_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+idf_build_get_property(python PYTHON)
+file(GLOB boot_asset_pngs "${repo_root}/assets/boot/*.png")
+set(boot_asset_font "${repo_root}/third_party/scummvm/graphics/fonts/consolefont.cpp")
+set(boot_assets_c "${CMAKE_CURRENT_BINARY_DIR}/boot_assets_data.c")
+add_custom_command(
+    OUTPUT "${boot_assets_c}"
+    COMMAND "${python}" -m tools.boot_assets generate-c
+            --asset-dir "${repo_root}/assets/boot" --font "${boot_asset_font}"
+            --out "${boot_assets_c}"
+    WORKING_DIRECTORY "${repo_root}"
+    DEPENDS ${boot_asset_pngs} "${boot_asset_font}" "${repo_root}/tools/boot_assets.py"
+    COMMENT "Converting boot splash and selector PNGs"
+    VERBATIM)
+target_sources(${COMPONENT_LIB} PRIVATE "${boot_assets_c}")
+
+# Splash build info: a vendor-dirty marker and the pinned ScummVM tag.
+set(boot_vendor_dirty 0)
+if(DEFINED ENV{PROJECT_VENDOR_DIRTY_PATHS_JSON})
+    string(JSON vendor_dirty_count ERROR_VARIABLE vendor_dirty_error
+           LENGTH "$ENV{PROJECT_VENDOR_DIRTY_PATHS_JSON}")
+    if(vendor_dirty_error OR NOT vendor_dirty_count EQUAL 0)
+        set(boot_vendor_dirty 1)
+    endif()
+endif()
+file(READ "${repo_root}/config/toolchain.lock.json" toolchain_lock)
+string(JSON boot_scummvm_version GET "${toolchain_lock}" scummvm tag)
+
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     PROJECT_SOURCE_REV="${PROJECT_SOURCE_REV}"
     BOARD_NAME="${board_name}"
+    BOOT_VENDOR_DIRTY=${boot_vendor_dirty}
+    BOOT_SCUMMVM_VERSION="${boot_scummvm_version}"
 )
 
 target_compile_options(${COMPONENT_LIB} PRIVATE

@@ -2,7 +2,8 @@
 """Run the production preference setter and resume policy against real markers.
 
 Config persistence and engine/ESP interfaces are stubs. Saving and reloading
-the application setting simulates reboot; marker writes use resume_state.c.
+the application setting simulates reboot; resume record writes use
+resume_state.c.
 """
 
 import ctypes
@@ -17,9 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_eob_memorize_menu import extract  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+TITLE = "game=eob\npath=/sdcard/games/EOB\nsave=title\n"
 
 STUB = r"""
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include "resume_state.h"
@@ -56,7 +59,10 @@ bool resetIsCrash(int) { return false; }
 static std::string markerPath;
 static const char *RESUME_MARKER_PATH;
 static bool resumeArmed = false, gameAutosaveEnabled = true;
+static char activeGame[RESUME_GAME_MAX] = "eob";
+static char activePath[RESUME_PATH_MAX] = "/sdcard/games/EOB";
 static void resumeAtTitle();
+%(write)s
 %(title)s
 %(apply)s
 %(save)s
@@ -138,6 +144,7 @@ class AutosavePreferenceTests(unittest.TestCase):
         engine = (ROOT / "third_party/scummvm/engines/kyra/engine/eobcommon.cpp").read_text()
         base = (ROOT / "third_party/scummvm/engines/engine.cpp").read_text()
         shim = STUB % {
+            "write": extract(backend, "static resume_write_t resumeWrite("),
             "title": extract(backend, "static void resumeAtTitle() {"),
             "apply": extract(backend, "static void applyGameAutosaveSetting() {"),
             "save": extract(backend, "static void resumeSaveCommitted("),
@@ -189,7 +196,7 @@ class AutosavePreferenceTests(unittest.TestCase):
         self.assertEqual(self.lib.persisted(), 0)
         self.assertEqual(self.lib.flushes(), 1)
         self.lib.committed(b"/scummvm-data/saves/eob.003")
-        self.assertEqual(self.marker.read_text(), "title\n")
+        self.assertEqual(self.marker.read_text(), TITLE)
         self.lib.boot()
         self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 1))
         self.assertEqual(self.lib.interval(), 0)
@@ -199,7 +206,7 @@ class AutosavePreferenceTests(unittest.TestCase):
         self.marker.write_text("eob.999\n")
         self.lib.boot()
         self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 1))
-        self.assertEqual(self.marker.read_text(), "title\n")
+        self.assertEqual(self.marker.read_text(), TITLE)
 
     def test_reenable_starts_new_period_and_does_not_resurrect_old_save(self):
         self.marker.write_text("eob.999\n")
@@ -213,6 +220,11 @@ class AutosavePreferenceTests(unittest.TestCase):
         self.lib.committed(b"/scummvm-data/saves/eob.003")
         self.lib.boot()
         self.assertEqual(self.lib.slot(), 3)
+
+    def test_record_for_another_game_is_not_resumed(self):
+        self.marker.write_text("game=eob2\npath=/sdcard/games/EOB2\nsave=eob.999\n")
+        self.lib.boot()
+        self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 0))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@
 #define FORBIDDEN_SYMBOL_EXCEPTION_FILE
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <sys/time.h>
@@ -40,6 +41,7 @@
 #include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
 #include "resume_state.h"
+#include "scummvm_backend.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
 #include "touch_gesture.h"
@@ -51,11 +53,16 @@ static constexpr uint32_t SCUMMVM_TASK_STACK_BYTES = 64 * 1024;
 // applyBackendSettings().
 static const char *const DEVICE_VOLUME_KEY = "device_volume";
 static const char *const DEVICE_VOLUME_LEVELS_KEY = "device_volume_levels";
+// Game chosen by the boot selector or resume record (#71).
+static char activeGame[RESUME_GAME_MAX] = RESUME_LEGACY_GAME;
+static char activePath[RESUME_PATH_MAX] = "";
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
-// Names the save file last committed during gameplay; the next boot loads it
-// (#68). A quit records RESUME_MARKER_TITLE so later boots skip the intro to
-// the title; a fatal error removes it so the next boot plays the intro.
-static const char *const RESUME_MARKER_PATH = "/scummvm-data/resume-save";
+// Names the running game, its directory and the save file last committed
+// during gameplay; the next boot skips the game selector and loads it (#68,
+// #71). Returning to the title in-process records RESUME_MARKER_TITLE so a
+// power cycle boots that game's title without the intro. A deliberate quit or
+// a fatal error removes the record so the next boot shows the selector.
+static const char *const RESUME_MARKER_PATH = RESUME_RECORD_PATH;
 // Saves written before the engine first allows saving (e.g. EOB's import of
 // the original "Quick Start Party") are not gameplay and are not recorded.
 static bool resumeArmed = false;
@@ -72,20 +79,28 @@ static void applyGameAutosaveSetting() {
 	}
 }
 
+static resume_write_t resumeWrite(const char *save) {
+	resume_record_t record = {};
+	snprintf(record.game, sizeof(record.game), "%s", activeGame);
+	snprintf(record.path, sizeof(record.path), "%s", activePath);
+	snprintf(record.save, sizeof(record.save), "%s", save);
+	return resume_record_write(RESUME_MARKER_PATH, &record);
+}
+
 static void resumeSaveCommitted(const Common::String &path) {
 	const char *slash = strrchr(path.c_str(), '/');
 	const char *name = slash ? slash + 1 : path.c_str();
-	if (gameAutosaveEnabled && resumeArmed && resume_marker_write(RESUME_MARKER_PATH, name) == RESUME_WRITE_ERROR)
+	if (gameAutosaveEnabled && resumeArmed && resumeWrite(name) == RESUME_WRITE_ERROR)
 		ESP_LOGW("resume", "cannot record resume save %s errno=%d", name, errno);
 }
 
 static void resumeAtTitle() {
-	if (resume_marker_write(RESUME_MARKER_PATH, RESUME_MARKER_TITLE) == RESUME_WRITE_ERROR)
+	if (resumeWrite(RESUME_MARKER_TITLE) == RESUME_WRITE_ERROR)
 		ESP_LOGW("resume", "cannot record quit to title errno=%d", errno);
 }
 
 static void resumeClear() {
-	if (!resume_marker_clear(RESUME_MARKER_PATH))
+	if (!resume_record_clear(RESUME_MARKER_PATH))
 		ESP_LOGW("resume", "cannot clear resume save errno=%d", errno);
 }
 
@@ -200,13 +215,13 @@ public:
 #endif
 	}
 
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT || CONFIG_BEHOLDER_QUIT_TO_TITLE
-	// kFeatureNoQuit keeps scummvm_main running, so a quit (main-menu Quit,
+	// kFeatureNoQuit keeps scummvm_main running, so a quit (title-menu Quit,
 	// party death, other engines) or Return to Launcher would open the
-	// ScummVM launcher. EOB's Camp -> Quit Game stays in the engine and
-	// returns to its title menu (see pollEvent). With BEHOLDER_QUIT_TO_TITLE, restart instead so the
-	// next boot shows the game's title. Engine start-up errors keep ScummVM's
-	// error dialog.
+	// ScummVM launcher. Restart into the boot game selector instead (#71);
+	// the resume record is cleared but saves and autosaves stay. With
+	// BEHOLDER_QUIT_TO_TITLE, EOB's Camp -> Quit Game stays in the engine and
+	// returns to its title menu (see pollEvent). Engine start-up errors keep
+	// ScummVM's error dialog.
 	void engineDone() override {
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
 		posixesp_watch_saves(Common::String(), nullptr);
@@ -218,13 +233,11 @@ public:
 		if (!Engine::shouldQuit())
 			return;
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
-		resumeAtTitle();
+		resumeClear();
 #endif
-#if CONFIG_BEHOLDER_QUIT_TO_TITLE
+		ESP_LOGI(TAG, "%s quit; restarting to the game selector", activeGame);
 		esp_restart();
-#endif
 	}
-#endif
 
 	void fatalError() override {
 #if CONFIG_BEHOLDER_RESUME_ON_BOOT
@@ -372,10 +385,14 @@ private:
 			return;
 		}
 		const esp_reset_reason_t reason = esp_reset_reason();
-		char name[RESUME_NAME_MAX];
+		resume_record_t record;
+		const char *name = record.save;
 		int slot;
-		if (!resume_marker_read(RESUME_MARKER_PATH, name, sizeof(name))) {
+		if (!resume_record_read(RESUME_MARKER_PATH, &record)) {
 			ESP_LOGI("resume", "no resume save; starting with the intro");
+		} else if (strcmp(record.game, activeGame) != 0) {
+			ESP_LOGI("resume", "resume record is for %s, not %s; starting with the intro",
+			         record.game, activeGame);
 		} else if (strcmp(name, RESUME_MARKER_TITLE) == 0) {
 			ConfMan.setBool("eob_skip_intro", true, Common::ConfigManager::kTransientDomain);
 			ESP_LOGI("resume", "last session quit to the title; skipping the intro");
@@ -418,18 +435,22 @@ private:
 
 static void scummvm_task(void *argument) {
 	(void)argument;
+	static char gameArg[16 + RESUME_GAME_MAX];
+	static char pathArg[16 + RESUME_PATH_MAX];
+	snprintf(gameArg, sizeof(gameArg), "--game=%s", activeGame);
+	snprintf(pathArg, sizeof(pathArg), "--path=%s", activePath);
 	const char *argv[] = {
 		"scummvm",
-		"--game=eob",
-		"--path=/sdcard/games",
+		gameArg,
+		pathArg,
 		"--extrapath=/scummvm-data",
 		"--auto-detect",
-		"--recursive",
 		// EOB touch decisions ("eob-touch: ...") go to the serial log for
 		// automated device checks; the channel is quiet unless touched.
 		"--debugflags=Touch",
 	};
-	ESP_LOGI(TAG, "starting recursive read-only Kyra EOB1 detection at /sdcard/games; engine data=/scummvm-data");
+	ESP_LOGI(TAG, "starting read-only %s detection at %s; engine data=/scummvm-data",
+	         activeGame, activePath);
 	ESP_LOGI(TAG, "before ScummVM free internal=%u psram=%u",
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
@@ -437,10 +458,20 @@ static void scummvm_task(void *argument) {
 	ESP_LOGI(TAG, "scummvm_main returned %d; free internal=%u psram=%u",
 	         result, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 	         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-	vTaskDelete(nullptr);
+	// Usually a detection failure. Drop the resume record so the next boot
+	// shows the selector instead of retrying the same game forever.
+#if CONFIG_BEHOLDER_RESUME_ON_BOOT
+	resumeClear();
+#endif
+	vTaskDelay(pdMS_TO_TICKS(2000));
+	esp_restart();
 }
 
-extern "C" esp_err_t scummvm_backend_start(void) {
+extern "C" esp_err_t scummvm_backend_start(const char *game, const char *path) {
+	if (!resume_game_valid(game) || !path || path[0] != '/' || !resume_path_valid(path))
+		return ESP_ERR_INVALID_ARG;
+	snprintf(activeGame, sizeof(activeGame), "%s", game);
+	snprintf(activePath, sizeof(activePath), "%s", path);
 	memory_diagnostics_init();
 	g_system = OSystem_esp32_create();
 	if (!g_system) {

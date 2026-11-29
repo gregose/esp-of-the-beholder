@@ -112,13 +112,15 @@ menu "ESP of the Beholder resume"
         help
             Treat every boot as a possible power loss (#68). Saves in the
             ScummVM save directory are written atomically, the backend records
-            the save last committed during gameplay in
-            /scummvm-data/resume-save, and the next boot loads it. A quit
-            records "title" so later boots open EOB's main menu without the
-            intro, with the autosave first in its Load menu; a fatal error
-            removes the record. After a panic or watchdog reset the record is
-            kept but not used for that boot. Enabled only in the Waveshare
-            profile.
+            the running game, its directory and the save last committed during
+            gameplay in /scummvm-data/resume-save, and the next boot skips the
+            game selector and loads it (#71). Returning to the title
+            in-process records "title" so a power cycle opens that game's main
+            menu without the intro, with the autosave first in its Load menu.
+            A deliberate quit or a fatal error removes the record so the next
+            boot shows the game selector; saves are kept. After a panic or
+            watchdog reset the record is kept but its save is not loaded for
+            that boot. Enabled only in the Waveshare profile.
 
     config BEHOLDER_AUTOSAVE_PERIOD_S
         int "Autosave interval (seconds)"
@@ -135,10 +137,25 @@ menu "ESP of the Beholder resume"
         default n
         help
             EOB's Camp -> Quit Game returns to the game's title menu in-process,
-            without restarting (#68). When the engine itself ends with a quit or
-            Return to Launcher request (e.g. main-menu Quit, party death),
-            restart the device so the next boot shows the game's title instead
-            of the ScummVM launcher. Engine start-up errors still show
-            ScummVM's error dialog. Enabled only in the Waveshare profile.
+            without restarting (#68). Without it, Camp -> Quit Game ends the
+            engine. Whenever the engine ends with a quit or Return to Launcher
+            request (e.g. title-menu Quit, party death) the device restarts
+            into the boot game selector instead of the ScummVM launcher (#71),
+            on every board. Engine start-up errors still show ScummVM's error
+            dialog. Enabled only in the Waveshare profile.
+
+endmenu
+
+menu "ESP of the Beholder boot screen"
+
+    config BEHOLDER_SPLASH_MIN_MS
+        int "Minimum boot splash time before the game selector (ms)"
+        default 1500
+        range 0 10000
+        help
+            The splash with build information is the first frame after power-on
+            (#71). If the SD card scan finishes sooner, the splash stays up for
+            this long in total before the game selector appears. Resuming a
+            game (#68) does not wait; the splash stays until ScummVM draws.
 
 endmenu
