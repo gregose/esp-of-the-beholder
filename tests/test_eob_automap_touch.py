@@ -6,11 +6,13 @@ and compiles it with the real eob_touch.h against a minimal engine and
 automap stub. Each frame's checkInput() result and pointer position come from
 a script, so the real loop decides what each tap or key does (#70). The stub
 automap hit-tests with the real button geometry for a 1280x720 overlay but
-draws nothing; drawing, the backend touch path and the compass button list
-are not covered here.
+draws nothing; the backend touch path and the compass button list are not
+covered here. AutomapButtonDrawTests separately compiles the real
+drawTouchButtons onto a plain pixel buffer to check the button states.
 """
 
 import ctypes
+import re
 import shutil
 import subprocess
 import tempfile
@@ -322,6 +324,138 @@ class AutomapTouchTests(unittest.TestCase):
         s = self.run_map(key("ESCAPE"), touch=False)
         self.assert_restored(s)
         self.assertEqual(s["mouse_sets"], 0)
+
+
+DRAW_STUB = r"""
+#include <string>
+#include "eob_touch.h"
+using namespace Kyra;
+typedef unsigned char uint8;
+typedef unsigned int uint32;
+typedef unsigned int uint;
+template<class T> T MAX(T a, T b) { return a > b ? a : b; }
+template<class T> T MIN(T a, T b) { return a < b ? a : b; }
+namespace Common {
+struct Rect { int left, top, right, bottom; Rect(int l, int t, int r, int b) : left(l), top(t), right(r), bottom(b) {} };
+typedef std::string String;
+}
+namespace Graphics {
+struct Surface {
+	int w, h; uint32 *p;
+	void set(int x, int y, uint32 c) { if (x >= 0 && y >= 0 && x < w && y < h) p[y * w + x] = c; }
+	void fillRect(const Common::Rect &r, uint32 c) { for (int y = r.top; y < r.bottom; ++y) for (int x = r.left; x < r.right; ++x) set(x, y, c); }
+	void hLine(int x0, int y, int x1, uint32 c) { for (int x = x0; x <= x1; ++x) set(x, y, c); }
+	void vLine(int x, int y0, int y1, uint32 c) { for (int y = y0; y <= y1; ++y) set(x, y, c); }
+};
+struct Font { int getFontHeight() const { return 14; } };
+struct FontManager { enum { kBigGUIFont }; const Font *getFontByUsage(int) const { static Font f; return &f; } };
+}
+static Graphics::FontManager FontMan;
+// Labels record their colors instead of rasterizing a font.
+static uint32 *labelColors;
+static int numLabels;
+void drawString(Graphics::Surface &, const Graphics::Font *, const Common::String &, int, int, int, uint32 color, int) { labelColors[numLabels++] = color; }
+struct Automap_EoB {
+	%(colors)s
+	struct { int btnSize, btnX[3], btnY[3]; } _l;
+	uint32 _colors[kNumColors];
+	uint _touchEnabled;
+	int _touchPressed, _touchLabelScl;
+	static const char *const _touchLabels[];
+	void drawTouchButtons(Graphics::Surface &surf);
+};
+const char *const Automap_EoB::_touchLabels[] = { "Up", "Down", "Back" };
+%(bevel)s
+%(draw)s
+extern "C" int draw(uint enabled, int pressed, uint32 *px, int w, int h, uint32 *labels, int *btn) {
+	Automap_EoB a;
+	for (int i = 0; i < Automap_EoB::kNumColors; ++i)
+		a._colors[i] = i + 1;
+	EoBTouch::Area b[EoBTouch::kNumAutomapButtons];
+	EoBTouch::automapButtons(20, 20, EoBTouch::automapColumnWidth(1280), 680, b);
+	a._l.btnSize = b[0].w;
+	for (int i = 0; i < EoBTouch::kNumAutomapButtons; ++i) {
+		a._l.btnX[i] = btn[2 * i] = b[i].x;
+		a._l.btnY[i] = btn[2 * i + 1] = b[i].y;
+	}
+	a._touchEnabled = enabled;
+	a._touchPressed = pressed;
+	a._touchLabelScl = 2;
+	Graphics::Surface s = { w, h, px };
+	labelColors = labels;
+	numLabels = 0;
+	a.drawTouchButtons(s);
+	return b[0].w;
+}
+"""
+
+
+class AutomapButtonDrawTests(unittest.TestCase):
+    """Unavailable floor buttons must look unavailable, not just dimmer (#70)."""
+
+    W, H = 200, 720
+
+    @classmethod
+    def setUpClass(cls):
+        source = AUTOMAP.read_text()
+        header = (KYRA / "gui/automap_eob.h").read_text()
+        colors = re.search(r"enum ColorIndex \{.*?\};", header, re.S).group(0)
+        cls.color = {name: i + 1 for i, name in enumerate(re.findall(r"\b(kColor\w+|kNumColors)\b", colors))}
+        shim = DRAW_STUB % {
+            "colors": colors,
+            "bevel": extract(source, "void automapBevel("),
+            "draw": extract(source, "void Automap_EoB::drawTouchButtons(Graphics::Surface &surf) {"),
+        }
+        cls.temp = tempfile.TemporaryDirectory()
+        path = Path(cls.temp.name) / "draw.cpp"
+        path.write_text(shim)
+        library = Path(cls.temp.name) / "draw.so"
+        subprocess.run([shutil.which("c++") or "c++", "-std=c++11", "-Wall", "-Werror",
+                        "-shared", "-fPIC", "-I", str(KYRA / "engine"), str(path),
+                        "-o", str(library)], check=True)
+        cls.lib = ctypes.CDLL(str(library))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def draw(self, enabled, pressed=-1):
+        """Return {button: (colors inside it, label colors)}."""
+        px = (ctypes.c_uint32 * (self.W * self.H))()
+        labels = (ctypes.c_uint32 * 6)()
+        btn = (ctypes.c_int * 6)()
+        size = self.lib.draw(enabled, pressed, px, self.W, self.H, labels, btn)
+        out = {}
+        for i in range(3):
+            x, y = btn[2 * i], btn[2 * i + 1]
+            inside = {px[(y + r) * self.W + x + c] for r in range(size) for c in range(size)}
+            out[i] = (inside, set(labels[2 * i:2 * i + 2]), px[(y + 1) * self.W + x + 1])
+        return out
+
+    def test_unavailable_floor_buttons_are_carved_not_gilded(self):
+        c = self.color
+        buttons = self.draw(enabled=BACK_BIT)
+        for i in (0, 1):
+            inside, labels, corner = buttons[i]
+            self.assertNotIn(c["kColorGold"], inside | labels)
+            self.assertNotIn(c["kColorGoldDim"], inside | labels)
+            self.assertNotIn(c["kColorStoneHi"], inside)
+            self.assertIn(c["kColorStoneDark"], inside)
+            self.assertNotEqual(corner, c["kColorStoneHi"])
+        inside, labels, corner = buttons[2]
+        self.assertIn(c["kColorGold"], labels)
+        self.assertEqual(corner, c["kColorStoneHi"])
+
+    def test_available_and_pressed_buttons_stay_gold(self):
+        c = self.color
+        for pressed in (-1, 0):
+            buttons = self.draw(enabled=UP_BIT | DOWN_BIT | BACK_BIT, pressed=pressed)
+            for i in range(3):
+                inside, labels, corner = buttons[i]
+                self.assertIn(c["kColorGold"], labels)
+                if i != 2:
+                    self.assertIn(c["kColorGold"], inside)
+            self.assertEqual(buttons[0][2], c["kColorStoneEdge" if pressed == 0 else "kColorStoneHi"])
 
 
 if __name__ == "__main__":

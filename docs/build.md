@@ -1472,7 +1472,7 @@ Off-device evidence (2026-11-28, pinned SBX): source `5d984cfb4b80ad8ab3cf76b8e7
 **Status: flashed and booted on the Waveshare; touch behaviour not yet play-checked.** Built for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only; host coverage is `tests/test_eob_touch.py` and `tests/test_eob_automap_touch.py` in SBX. Behaviour and limits are in [touch-controls.md](touch-controls.md). Flash the candidate app-only (preserves LittleFS saves). Greg's check, about two minutes, EOB1 (and EOB2 if available), with a party in the dungeon:
 
 1. Note the party's square and facing, and pick up an item so it is held. Tap the compass: the full-screen map opens on the current floor with a stone column on its left holding **Up**, **Down** and **Back**. Check they read as part of the map's stone frame and are easy to hit.
-2. If more than one floor has been visited, tap Up/Down: the map changes floor; a button is dimmed and does nothing when no visited floor lies that way. Press a button and slide off before lifting: nothing happens.
+2. If more than one floor has been visited, tap Up/Down: the map changes floor; a button is drawn as a flat, darker slot with a carved stone arrow and label (no gold, no bevel) and does nothing when no visited floor lies that way. Press a button and slide off before lifting: nothing happens.
 3. Tap **Back**: play resumes on the same square and facing, the held item is still held, and the party neither moved nor attacked.
 4. Open the spellbook and tap the compass area: the spellbook handles the tap and no map opens. Drag from a movement arrow onto the compass and lift: no map. Tab/Esc on a keyboard (serial) still open and close the map.
 
