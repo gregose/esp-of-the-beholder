@@ -78,7 +78,19 @@ esp_err_t boot_screen_splash(void)
                        esp_app_get_description()->date, esp_get_idf_version(),
                        BOOT_SCUMMVM_VERSION);
     boot_ui_render_splash(canvas, &boot_image_splash, lines);
+    /* Battery readings take about 10 s to settle; never show a guess here. */
+    board_display_set_status_mode(BOARD_STATUS_HIDE);
     for (int i = 0; i < BOOT_UI_INFO_LINES; ++i) ESP_LOGI(TAG, "splash: %s", lines[i]);
+    return present();
+}
+
+esp_err_t boot_screen_loading(const char *title)
+{
+    if (!ensure_canvas()) return ESP_ERR_NO_MEM;
+    char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1];
+    boot_ui_loading_info(lines, title, BOOT_SCUMMVM_VERSION);
+    boot_ui_render_splash(canvas, &boot_image_splash, lines);
+    board_display_set_status_mode(BOARD_STATUS_HIDE);
     return present();
 }
 
@@ -117,7 +129,11 @@ size_t boot_screen_select(const game_presence_t *presence)
     int pressed = -1;
     int chosen = -1;
     bool dirty = true;
+    /* The battery gauge appears once its first genuine reading settles, even
+     * while nobody touches the selector. */
+    board_display_set_status_mode(BOARD_STATUS_WHEN_KNOWN);
     while (chosen < 0) {
+        dirty |= board_display_needs_present();
         if (dirty && ensure_canvas()) {
             boot_ui_render_selector(canvas, &boot_image_selector, entries, count, selected);
             dirty = present() != ESP_OK;

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run the production preference setter and resume policy against real markers.
+"""Run the production preference setter and resume policy against real records.
 
 Config persistence and engine/ESP interfaces are stubs. Saving and reloading
-the application setting simulates reboot; resume record writes use
-resume_state.c.
+the application setting simulates reboot; choosing a game in the selector
+runs the backend's selection-time decision (#71) with resume_state.c writing
+real per-game records. Saves are files the harness never lets the code alter.
 """
 
 import ctypes
@@ -20,17 +21,25 @@ from test_eob_memorize_menu import extract  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 TITLE = "game=eob\npath=/sdcard/games/EOB\nsave=title\n"
 
+
+def record(save, game="eob", attempt=False):
+    path = "/sdcard/games/EOB2" if game == "eob2" else "/sdcard/games/EOB"
+    return f"game={game}\npath={path}\nsave={save}\n" + ("attempt=1\n" if attempt else "")
+
 STUB = r"""
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 #include "resume_state.h"
 template<class T> T MAX(T a, T b) { return a > b ? a : b; }
 namespace Common {
 enum { kPlatformDOS, kPlatformPC98, kPlatformSegaCD };
 struct String : std::string {
     using std::string::string;
+    String(const std::string &s) : std::string(s) {}
 };
 struct ConfigManager {
     enum { kApplicationDomain, kTransientDomain };
@@ -39,6 +48,7 @@ struct ConfigManager {
 struct Config {
     bool enabled = true, persisted = true, skipIntro = false;
     int slot = -1, flushes = 0;
+    std::string game = "eob";
     bool getBool(const char *, int = 0) { return enabled; }
     bool hasDefault(const char *) { return true; }
     int getInt(const char *) { return 120; }
@@ -47,30 +57,53 @@ struct Config {
         else skipIntro = value;
     }
     void setInt(const char *, int value, int) { slot = value; }
-    Common::String getActiveDomainName() { return "eob"; }
+    Common::String getActiveDomainName() { return game; }
     void flushToDisk() { persisted = enabled; ++flushes; }
     void reload() { enabled = persisted; skipIntro = false; slot = -1; }
 } ConfMan;
 using esp_reset_reason_t = int;
-int esp_reset_reason() { return 1; }
-bool resetIsCrash(int) { return false; }
+static int crashReset = 0;
+int esp_reset_reason() { return crashReset; }
+bool resetIsCrash(int reason) { return reason != 0; }
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGI(...) ((void)0)
-static std::string markerPath;
-static const char *RESUME_MARKER_PATH;
-static bool resumeArmed = false, gameAutosaveEnabled = true;
-static char activeGame[RESUME_GAME_MAX] = "eob";
-static char activePath[RESUME_PATH_MAX] = "/sdcard/games/EOB";
-static void resumeAtTitle();
-%(write)s
-%(title)s
-%(apply)s
-%(save)s
+struct SaveStateDescriptor {
+    int slot;
+    int getSaveSlot() const { return slot; }
+};
+// Readable saves per target, as the engine's listSaves reports them.
+static std::vector<std::string> readable;
+struct MetaEngine {
+    std::vector<SaveStateDescriptor> listSaves(const char *target) const {
+        std::vector<SaveStateDescriptor> list;
+        for (const std::string &name : readable) {
+            const size_t dot = name.rfind('.');
+            if (name.compare(0, dot, target) == 0) list.push_back({atoi(name.c_str() + dot + 1)});
+        }
+        return list;
+    }
+} meta;
 struct ResumeEngine {
     Common::String getSaveStateName(int slot) {
-        return slot == 999 ? "eob.999" : "eob.003";
+        char name[32];
+        snprintf(name, sizeof(name), "%%s.%%03d", ConfMan.game.c_str(), slot);
+        return Common::String(name);
     }
+    MetaEngine *getMetaEngine() { return &meta; }
 } engine, *g_engine = &engine;
+static std::string recordDir, legacyPath;
+static const char *resumeDir, *resumeLegacy;
+static bool resumeArmed = false, gameAutosaveEnabled = true, resumeAttempt = false;
+static char resumeSave[RESUME_NAME_MAX];
+static char activeGame[RESUME_GAME_MAX] = "eob";
+static char activePath[RESUME_PATH_MAX] = "/sdcard/games/EOB";
+static void resumeDropTarget();
+%(apply)s
+%(write)s
+%(save)s
+%(drop)s
+%(reached)s
+%(usable)s
 struct Backend {
     %(select)s
 } backend;
@@ -105,29 +138,39 @@ struct EoBCoreEngine : Engine {
 } vm;
 %(set)s
 %(read)s
-extern "C" void start(const char *path, int enabled) {
-    markerPath = path;
-    RESUME_MARKER_PATH = markerPath.c_str();
+extern "C" void start(const char *dir, int enabled) {
+    recordDir = dir;
+    legacyPath = recordDir + "/resume-save";
+    resumeDir = recordDir.c_str();
+    resumeLegacy = legacyPath.c_str();
+    readable.clear();
     ConfMan = Config();
     ConfMan.enabled = ConfMan.persisted = enabled;
-    gameAutosaveEnabled = true;
-    resumeArmed = false;
     vm = EoBCoreEngine();
 }
-extern "C" void boot() {
+extern "C" void set_readable(const char *name) { readable.push_back(name); }
+extern "C" void unset_readable() { readable.clear(); }
+extern "C" void set_crash(int crash) { crashReset = crash; }
+/* A reset or power cycle followed by choosing `game` in the selector: the
+ * backend's initBackend and engineInit order. */
+extern "C" void select_game(const char *game) {
     ConfMan.reload();
-    gameAutosaveEnabled = true;
-    resumeArmed = false;
+    ConfMan.game = game;
+    snprintf(activeGame, sizeof(activeGame), "%%s", game);
+    snprintf(activePath, sizeof(activePath), "%%s",
+             strcmp(game, "eob2") ? "/sdcard/games/EOB" : "/sdcard/games/EOB2");
+    gameAutosaveEnabled = ConfMan.getBool("game_autosave");
+    resumeArmed = resumeAttempt = false;
     applyGameAutosaveSetting();
     backend.selectResumeSlot();
     vm = EoBCoreEngine();
     vm.readSettings();
 }
+extern "C" void gameplay() { if (gameAutosaveEnabled && !resumeArmed) resumeGameplayReached(); }
+/* Camp -> Quit Game reached the title in-process (pollEvent). */
+extern "C" void camp_exit() { resumeArmed = false; }
 extern "C" void toggle(int enabled) { vm.setGameAutosaveEnabled(enabled); }
-extern "C" void committed(const char *name) {
-    if (gameAutosaveEnabled) resumeArmed = true;
-    resumeSaveCommitted(Common::String(name));
-}
+extern "C" void committed(const char *name) { resumeSaveCommitted(Common::String(name)); }
 extern "C" int slot() { return ConfMan.slot; }
 extern "C" int skip_intro() { return ConfMan.skipIntro; }
 extern "C" int interval() { return vm._autosaveInterval; }
@@ -144,10 +187,12 @@ class AutosavePreferenceTests(unittest.TestCase):
         engine = (ROOT / "third_party/scummvm/engines/kyra/engine/eobcommon.cpp").read_text()
         base = (ROOT / "third_party/scummvm/engines/engine.cpp").read_text()
         shim = STUB % {
-            "write": extract(backend, "static resume_write_t resumeWrite("),
-            "title": extract(backend, "static void resumeAtTitle() {"),
             "apply": extract(backend, "static void applyGameAutosaveSetting() {"),
+            "write": extract(backend, "static resume_write_t resumeWrite("),
             "save": extract(backend, "static void resumeSaveCommitted("),
+            "drop": extract(backend, "static void resumeDropTarget() {"),
+            "reached": extract(backend, "static void resumeGameplayReached() {"),
+            "usable": extract(backend, "static bool saveUsable("),
             "select": extract(backend, "void selectResumeSlot() {"),
             "set": extract(engine, "void EoBCoreEngine::setGameAutosaveEnabled("),
             "read": extract(engine, "void EoBCoreEngine::readSettings() {"),
@@ -165,8 +210,10 @@ class AutosavePreferenceTests(unittest.TestCase):
                         "-Werror", "-shared", "-fPIC", "-I", str(ROOT / "main"),
                         str(source), str(obj), "-o", str(library)], check=True)
         cls.lib = ctypes.CDLL(str(library))
-        cls.lib.start.argtypes = [ctypes.c_char_p, ctypes.c_int]
-        cls.lib.committed.argtypes = [ctypes.c_char_p]
+        for name in ("start",):
+            getattr(cls.lib, name).argtypes = [ctypes.c_char_p, ctypes.c_int]
+        for name in ("committed", "select_game", "set_readable"):
+            getattr(cls.lib, name).argtypes = [ctypes.c_char_p]
         cls.lib.last_attempt.restype = ctypes.c_uint
 
     @classmethod
@@ -175,56 +222,140 @@ class AutosavePreferenceTests(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.marker = Path(self.temp.name) / "resume-save"
-        self.manual = Path(self.temp.name) / "eob.003"
-        self.manual.write_bytes(b"manual-save-kept")
-        self.lib.start(str(self.marker).encode(), 1)
+        self.dir = Path(self.temp.name)
+        self.eob = self.dir / "resume-eob"
+        self.eob2 = self.dir / "resume-eob2"
+        self.legacy = self.dir / "resume-save"
+        self.lib.start(str(self.dir).encode(), 1)
+        self.lib.set_crash(0)
+        for name in ("eob.999", "eob.003", "eob2.999"):
+            self.lib.set_readable(name.encode())
 
     def tearDown(self):
-        self.assertEqual(self.manual.read_bytes(), b"manual-save-kept")
         self.temp.cleanup()
 
-    def test_default_on_resumes_existing_autosave(self):
-        self.marker.write_text("eob.999\n")
-        self.lib.boot()
-        self.assertEqual(self.lib.slot(), 999)
+    def select(self, game="eob"):
+        self.lib.select_game(game.encode())
+        self.assertEqual(self.lib.skip_intro(), 0)  # the intro is never skipped at boot
+        return self.lib.slot()
 
-    def test_off_persists_and_ignores_existing_manual_resume_target(self):
-        self.marker.write_text("eob.003\n")
+    def commit(self, name):
+        self.lib.committed(f"/scummvm-data/saves/{name}".encode())
+
+    def test_on_with_usable_autosave_resumes_and_clears_the_attempt(self):
+        self.eob.write_text(record("eob.999"))
+        self.assertEqual(self.select(), 999)
+        self.assertEqual(self.eob.read_text(), record("eob.999", attempt=True))
+        self.lib.gameplay()
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+        # A reset during play: the next selection resumes again.
+        self.assertEqual(self.select(), 999)
+
+    def test_failed_resume_is_not_retried_and_a_new_save_rearms_it(self):
+        self.eob.write_text(record("eob.999"))
+        self.assertEqual(self.select(), 999)
+        # Reset before gameplay (load error or power cut): no retry loop.
+        self.assertEqual(self.select(), -1)
+        self.assertEqual(self.select(), -1)
+        self.assertEqual(self.eob.read_text(), record("eob.999", attempt=True))
+        self.lib.gameplay()
+        self.commit("eob.999")
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+        self.assertEqual(self.select(), 999)
+
+    def test_missing_or_unreadable_save_starts_normally_and_keeps_the_record(self):
+        self.eob.write_text(record("eob.999"))
+        self.lib.unset_readable()
+        self.assertEqual(self.select(), -1)
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+
+    def test_crash_reset_skips_one_resume_without_marking_an_attempt(self):
+        self.eob.write_text(record("eob.999"))
+        self.lib.set_crash(1)
+        self.assertEqual(self.select(), -1)
+        self.lib.set_crash(0)
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+        self.assertEqual(self.select(), 999)
+
+    def test_camp_exit_does_not_reload_and_a_later_selection_reevaluates(self):
+        self.eob.write_text(record("eob.999"))
+        self.assertEqual(self.select(), 999)
+        self.lib.gameplay()
+        self.lib.camp_exit()
+        # Saves made before gameplay is reached again (e.g. party import) are ignored.
+        self.commit("eob.000")
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+        self.assertEqual(self.select(), 999)
+
+    def test_manual_save_from_gameplay_becomes_the_resume_target(self):
+        self.assertEqual(self.select(), -1)
+        self.lib.gameplay()
+        self.commit("eob.003")
+        self.assertEqual(self.select(), 3)
+
+    def test_off_starts_normally_without_rewriting_the_record(self):
+        self.lib.start(str(self.dir).encode(), 0)
+        for name in ("eob.999",):
+            self.lib.set_readable(name.encode())
+        self.eob.write_text(record("eob.999"))
+        self.assertEqual(self.select(), -1)
+        self.assertEqual(self.lib.interval(), 0)
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+        self.lib.gameplay()
+        self.commit("eob.003")
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+
+    def test_off_persists_and_drops_the_resume_target(self):
+        self.eob.write_text(record("eob.003"))
+        self.assertEqual(self.select(), 3)
+        self.lib.gameplay()
         self.lib.toggle(0)
         self.assertEqual(self.lib.interval(), 0)
         self.assertEqual(self.lib.persisted(), 0)
         self.assertEqual(self.lib.flushes(), 1)
-        self.lib.committed(b"/scummvm-data/saves/eob.003")
-        self.assertEqual(self.marker.read_text(), TITLE)
-        self.lib.boot()
-        self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 1))
+        self.commit("eob.003")
+        self.assertEqual(self.eob.read_text(), TITLE)
+        self.assertEqual(self.select(), -1)
         self.assertEqual(self.lib.interval(), 0)
 
-    def test_off_boot_with_preexisting_resume_target_stays_at_title(self):
-        self.lib.start(str(self.marker).encode(), 0)
-        self.marker.write_text("eob.999\n")
-        self.lib.boot()
-        self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 1))
-        self.assertEqual(self.marker.read_text(), TITLE)
-
     def test_reenable_starts_new_period_and_does_not_resurrect_old_save(self):
-        self.marker.write_text("eob.999\n")
+        self.eob.write_text(record("eob.999"))
+        self.select()
+        self.lib.gameplay()
         self.lib.toggle(0)
         self.lib.toggle(1)
         self.assertEqual(self.lib.interval(), 120)
         self.assertEqual(self.lib.last_attempt(), 230000)
         self.assertEqual(self.lib.persisted(), 1)
-        self.lib.boot()
-        self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 1))
-        self.lib.committed(b"/scummvm-data/saves/eob.003")
-        self.lib.boot()
-        self.assertEqual(self.lib.slot(), 3)
+        self.assertEqual(self.select(), -1)
+        self.lib.gameplay()
+        self.commit("eob.003")
+        self.assertEqual(self.select(), 3)
 
-    def test_record_for_another_game_is_not_resumed(self):
-        self.marker.write_text("game=eob2\npath=/sdcard/games/EOB2\nsave=eob.999\n")
-        self.lib.boot()
-        self.assertEqual((self.lib.slot(), self.lib.skip_intro()), (-1, 0))
+    def test_records_are_per_game(self):
+        self.eob.write_text(record("eob.999"))
+        self.assertEqual(self.select("eob2"), -1)
+        self.assertFalse(self.eob2.exists())
+        self.lib.gameplay()
+        self.commit("eob2.999")
+        self.assertEqual(self.eob2.read_text(), record("eob2.999", "eob2"))
+        self.assertEqual(self.eob.read_text(), record("eob.999"))
+        self.assertEqual(self.select("eob2"), 999)
+        self.assertEqual(self.select("eob"), 999)
+
+    def test_legacy_record_resumes_its_own_game_only(self):
+        self.legacy.write_text(record("eob.999"))
+        self.assertEqual(self.select("eob2"), -1)
+        self.assertEqual(self.select("eob"), 999)
+        self.assertTrue(self.legacy.exists())
+        self.assertEqual(self.eob.read_text(), record("eob.999", attempt=True))
+        self.legacy.write_text("title\\n")
+        self.eob.unlink()
+        self.assertEqual(self.select("eob"), -1)
+
+    def test_save_named_for_another_target_is_unusable(self):
+        self.eob.write_text(record("eob2.999"))
+        self.assertEqual(self.select(), -1)
 
 
 if __name__ == "__main__":

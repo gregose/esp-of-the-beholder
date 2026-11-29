@@ -89,7 +89,9 @@ void EspGraphicsManager::init() {
 
 	board_display_size(&_panelW, &_panelH);
 	_overlay.create(_panelW, _panelH, getOverlayFormat());
-	present(nullptr, nullptr, 0);
+	// The boot loading splash stays on the panel until the first game or GUI
+	// frame (#71); game frames show board status such as the battery gauge.
+	board_display_set_status_mode(BOARD_STATUS_SHOW);
 
 	// Default mapping until initSize() is called.
 	_dstX = 0;
@@ -114,8 +116,6 @@ void EspGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	_dstY = dst.y;
 	_dstW = dst.w;
 	_dstH = dst.h;
-
-	present(nullptr, nullptr, 0);
 
 	_dirty = Common::Rect(0, 0, width, height);
 	_sourceDirty = true;

@@ -343,6 +343,11 @@ bool board_display_needs_present(void)
     return false;
 }
 
+void board_display_set_status_mode(board_status_mode_t mode)
+{
+    (void)mode;
+}
+
 panel_rect_t board_display_placement(int src_width, int src_height)
 {
     return panel_fit_rect(WIDTH, HEIGHT, src_width, src_height);

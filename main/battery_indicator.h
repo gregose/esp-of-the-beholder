@@ -16,8 +16,10 @@ panel_rect_t battery_indicator_placement(int width, int height, panel_rect_t sou
 
 /* Runs after display_present_compose. Geometry changes are already cleared by
  * that compositor. Tracks each buffer separately, including overwritten icons
- * after invalidation. Returns the rectangle needing rotation, or an empty one. */
+ * after invalidation. With `show` false, an icon still in this buffer is
+ * cleared to the black border. Returns the rectangle needing rotation, or an
+ * empty one. */
 panel_rect_t battery_indicator_compose(battery_indicator_buffer_t *record,
                                        uint16_t *pixels, int width, int height,
-                                       panel_rect_t source, battery_level_t level,
+                                       panel_rect_t source, battery_level_t level, bool show,
                                        const panel_rect_t *written, size_t count);

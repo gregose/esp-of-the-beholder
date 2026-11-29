@@ -98,6 +98,17 @@ void boot_ui_build_info(char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1], co
     copy_line(lines[2], text);
 }
 
+void boot_ui_loading_info(char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1], const char *title,
+                          const char *scummvm_version)
+{
+    char text[160];
+    copy_line(lines[0], "");
+    snprintf(text, sizeof(text), "Loading %s...", title ? title : "");
+    copy_line(lines[1], text);
+    snprintf(text, sizeof(text), "Powered by ScummVM %s", scummvm_version ? scummvm_version : "");
+    copy_line(lines[2], text);
+}
+
 void boot_ui_render_splash(uint16_t *canvas, const boot_image_t *splash,
                            const char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1])
 {

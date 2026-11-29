@@ -16,7 +16,6 @@
 #include "boot_screen.h"
 #include "device_input.h"
 #include "game_catalog.h"
-#include "resume_state.h"
 #include "scummvm_backend.h"
 
 #ifndef PROJECT_SOURCE_REV
@@ -25,32 +24,6 @@
 
 static const char *TAG = "beholder";
 static const char *const GAMES_ROOT = "/sdcard/games";
-
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-/* A valid resume record for a supported game that is still on the card skips
- * the selector (#68, #71). Returns the catalog index or -1. */
-static int resume_game(game_presence_t *presence)
-{
-    resume_record_t record;
-    if (!resume_record_read(RESUME_RECORD_PATH, &record)) return -1;
-    const int game = game_catalog_find(record.game);
-    if (game < 0) {
-        ESP_LOGW(TAG, "resume record names unsupported game %s; showing the selector", record.game);
-        return -1;
-    }
-    /* Legacy records have no path; keep the scanned directory then. */
-    if (record.path[0] && game_catalog_dir_has_game(record.path, (size_t)game)) {
-        snprintf(presence[game].path, sizeof(presence[game].path), "%s", record.path);
-        presence[game].found = true;
-    }
-    if (!presence[game].found) {
-        ESP_LOGW(TAG, "resume game %s is not on the SD card; showing the selector", record.game);
-        return -1;
-    }
-    ESP_LOGI(TAG, "resuming %s (%s) from %s", record.game, record.save, presence[game].path);
-    return game;
-}
-#endif
 
 void app_main(void)
 {
@@ -106,16 +79,14 @@ void app_main(void)
     ESP_LOGI(TAG, "game scan: %u/%u found in %lld ms", (unsigned)found,
              (unsigned)game_catalog_count, (esp_timer_get_time() - scan_us) / 1000);
 
-    int game = -1;
-#if CONFIG_BEHOLDER_RESUME_ON_BOOT
-    if (sd_mounted) game = resume_game(presence);
-#endif
-    if (game < 0) {
-        const int64_t remaining_us =
-            (int64_t)CONFIG_BEHOLDER_SPLASH_MIN_MS * 1000 - (esp_timer_get_time() - splash_us);
-        if (remaining_us > 0) vTaskDelay(pdMS_TO_TICKS(remaining_us / 1000));
-        game = (int)boot_screen_select(presence);
-    }
+    /* Every boot waits at the selector; choosing a game decides whether it
+     * resumes its autosave (scummvm_backend.cpp, #71). */
+    const int64_t remaining_us =
+        (int64_t)CONFIG_BEHOLDER_SPLASH_MIN_MS * 1000 - (esp_timer_get_time() - splash_us);
+    if (remaining_us > 0) vTaskDelay(pdMS_TO_TICKS(remaining_us / 1000));
+    const size_t game = boot_screen_select(presence);
+    err = boot_screen_loading(game_catalog[game].title);
+    ESP_LOGI(TAG, "loading splash: %s", esp_err_to_name(err));
     boot_screen_release();
 
     ESP_LOGI(TAG, "starting ScummVM; free internal=%u psram=%u",

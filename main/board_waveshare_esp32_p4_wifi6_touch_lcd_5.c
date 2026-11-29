@@ -71,6 +71,15 @@ static uint64_t rotated_pixels_total;
 static battery_indicator_buffer_t battery_buffers[2];
 static battery_level_t battery_presented = BATTERY_UNKNOWN;
 static bool battery_visible;
+static bool battery_shown;
+#endif
+static volatile board_status_mode_t status_mode = BOARD_STATUS_SHOW;
+#ifdef CONFIG_BEHOLDER_BATTERY_STATUS
+static bool battery_show(battery_level_t level)
+{
+    const board_status_mode_t mode = status_mode;
+    return mode == BOARD_STATUS_SHOW || (mode == BOARD_STATUS_WHEN_KNOWN && level != BATTERY_UNKNOWN);
+}
 #endif
 
 /* Runs with cache disabled (CONFIG_LCD_DSI_ISR_CACHE_SAFE): keep it in IRAM and
@@ -411,10 +420,17 @@ panel_rect_t board_display_placement(int src_width, int src_height)
 bool board_display_needs_present(void)
 {
 #ifdef CONFIG_BEHOLDER_BATTERY_STATUS
-    return battery_visible && waveshare_battery_level() != battery_presented;
+    const battery_level_t level = waveshare_battery_level();
+    const bool show = battery_show(level);
+    return battery_visible && (show != battery_shown || (show && level != battery_presented));
 #else
     return false;
 #endif
+}
+
+void board_display_set_status_mode(board_status_mode_t mode)
+{
+    status_mode = mode;
 }
 
 static void log_present_stats(int64_t now)
@@ -474,9 +490,10 @@ esp_err_t board_display_present(const scanout_source_t *src, const display_rect_
     const panel_rect_t placement = src->pixels && src->format != SCANOUT_BLANK
         ? board_display_placement(src->width, src->height) : (panel_rect_t){0};
     const battery_level_t battery_level = waveshare_battery_level();
+    const bool battery_wanted = battery_show(battery_level);
     const panel_rect_t icon = battery_indicator_compose(
         &battery_buffers[target], shadows[target], WIDTH, HEIGHT, placement,
-        battery_level, presenter->written, presenter->written_count);
+        battery_level, battery_wanted, presenter->written, presenter->written_count);
     if (icon.w) rotate_rects(target, &icon, 1, &row_start, &row_end);
 #endif
     const int64_t composed = esp_timer_get_time();
@@ -491,6 +508,7 @@ esp_err_t board_display_present(const scanout_source_t *src, const display_rect_
 #ifdef CONFIG_BEHOLDER_BATTERY_STATUS
         battery_visible = battery_indicator_placement(WIDTH, HEIGHT, placement).w > 0;
         battery_presented = battery_level;
+        battery_shown = battery_wanted;
 #endif
         display_present_record_time(presenter, (uint32_t)(composed - started),
                                     (uint32_t)(finished - started));

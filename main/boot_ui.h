@@ -63,6 +63,11 @@ void boot_ui_build_info(char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1], co
                         const char *revision, bool vendor_dirty, const char *app_date,
                         const char *idf_version, const char *scummvm_version);
 
+/* Splash lines while the chosen game loads: a loading cue for `title` and the
+ * ScummVM credit, in the build-info band. */
+void boot_ui_loading_info(char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1], const char *title,
+                          const char *scummvm_version);
+
 void boot_ui_render_splash(uint16_t *canvas, const boot_image_t *splash,
                            const char lines[BOOT_UI_INFO_LINES][BOOT_UI_LINE_MAX + 1]);
 

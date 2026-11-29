@@ -36,9 +36,19 @@ static const uint8_t QUESTION[9] = {0x1e, 0x33, 0x30, 0x18, 0x0c, 0x0c, 0x00, 0x
 
 panel_rect_t battery_indicator_compose(battery_indicator_buffer_t *record,
                                        uint16_t *pixels, int width, int height,
-                                       panel_rect_t source, battery_level_t level,
+                                       panel_rect_t source, battery_level_t level, bool show,
                                        const panel_rect_t *written, size_t count)
 {
+    if (!show) {
+        const panel_rect_t old = record->rect;
+        const bool stale = record->valid && !intersects(old, source);
+        record->valid = false;
+        if (!stale) return (panel_rect_t){0};
+        for (int y = 0; y < old.h; ++y) {
+            for (int x = 0; x < old.w; ++x) pixels[(old.y + y) * width + old.x + x] = 0;
+        }
+        return old;
+    }
     const panel_rect_t r = battery_indicator_placement(width, height, source);
     if (!r.w) {
         record->valid = false;

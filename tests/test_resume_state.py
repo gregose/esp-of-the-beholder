@@ -5,7 +5,9 @@ The production C file is compiled as a host shared library. The tests cover
 save-name, game-id and path validation, slot parsing, legacy single-line
 records, and that record writes replace the previous record only through a
 completed ``<path>.tmp`` + rename, skip unchanged writes, and reject malformed
-record contents.
+record contents. They also cover per-game record files with the legacy
+fallback, the ``attempt=1`` line and the selection-time decision
+(``resume_decide``) for every setting, record and save state (#71).
 """
 
 import ctypes
@@ -23,7 +25,11 @@ UNCHANGED, WRITTEN, ERROR = 0, 1, -1
 
 class Record(ctypes.Structure):
     _fields_ = [("game", ctypes.c_char * 16), ("path", ctypes.c_char * 160),
-                ("save", ctypes.c_char * 64)]
+                ("save", ctypes.c_char * 64), ("attempt", ctypes.c_bool)]
+
+
+USABLE = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p)
+(LOAD, DISABLED, NO_RECORD, OTHER_GAME, NO_SAVE, ATTEMPT, CRASH, UNUSABLE) = range(8)
 
 
 EOB1 = "/sdcard/games/EOB"
@@ -52,6 +58,18 @@ class ResumeStateTests(unittest.TestCase):
         lib.resume_record_write.restype = ctypes.c_int
         lib.resume_record_clear.argtypes = [ctypes.c_char_p]
         lib.resume_record_clear.restype = ctypes.c_bool
+        lib.resume_record_file.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                           ctypes.c_char_p]
+        lib.resume_record_file.restype = ctypes.c_bool
+        lib.resume_record_load.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                                           ctypes.POINTER(Record)]
+        lib.resume_record_load.restype = ctypes.c_bool
+        lib.resume_decide.argtypes = [ctypes.c_bool, ctypes.POINTER(Record), ctypes.c_char_p,
+                                      ctypes.c_bool, USABLE, ctypes.c_void_p,
+                                      ctypes.POINTER(ctypes.c_int)]
+        lib.resume_decide.restype = ctypes.c_int
+        lib.resume_decision_name.argtypes = [ctypes.c_int]
+        lib.resume_decision_name.restype = ctypes.c_char_p
         cls.lib = lib
 
     @classmethod
@@ -80,9 +98,35 @@ class ResumeStateTests(unittest.TestCase):
         record = self.record()
         return record[2] if record else None
 
-    def write(self, name, game="eob", path=EOB1):
-        record = Record(game.encode(), path.encode(), name.encode())
-        return self.lib.resume_record_write(str(self.marker).encode(), ctypes.byref(record))
+    def write(self, name, game="eob", path=EOB1, attempt=False, file=None):
+        record = Record(game.encode(), path.encode(), name.encode(), attempt)
+        target = str(file or self.marker).encode()
+        return self.lib.resume_record_write(target, ctypes.byref(record))
+
+    def load(self, game, legacy=True):
+        record = Record()
+        ok = self.lib.resume_record_load(self.dir.name.encode(),
+                                         str(self.marker).encode() if legacy else None,
+                                         game.encode(), ctypes.byref(record))
+        return (record.game.decode(), record.save.decode(), record.attempt) if ok else None
+
+    def decide(self, game="eob", enabled=True, record=("eob", "eob.999", False), crash=False,
+               usable=("eob.999",)):
+        calls = []
+
+        def check(name, slot, _context):
+            calls.append((name.decode(), slot))
+            return name.decode() in usable
+
+        callback = USABLE(check)
+        slot = ctypes.c_int(-1)
+        value = None
+        if record:
+            value = Record(record[0].encode(), EOB1.encode(), record[1].encode(), record[2])
+        decision = self.lib.resume_decide(enabled, ctypes.byref(value) if value else None,
+                                          game.encode(), crash, callback, None,
+                                          ctypes.byref(slot))
+        return decision, slot.value, calls
 
     def test_slot_parses_target_dot_digits(self):
         self.assertEqual(self.slot("eob.999"), 999)
@@ -151,7 +195,10 @@ class ResumeStateTests(unittest.TestCase):
                         b"game=EOB\npath=/x\nsave=eob.1\n", b"game=eob\npath=x\nsave=eob.1\n",
                         b"game=eob\npath=/a/../b\nsave=eob.1\n",
                         b"game=eob\nsave=eob.1\npath=/x\n",
-                        b"game=eob\npath=/x\nsave=eob.1\nextra=1\n"):
+                        b"game=eob\npath=/x\nsave=eob.1\nextra=1\n",
+                        b"game=eob\npath=/x\nsave=eob.1\nattempt=0\n",
+                        b"game=eob\npath=/x\nsave=eob.1\nattempt=1",
+                        b"game=eob\npath=/x\nsave=eob.1\nattempt=1\nmore=1\n"):
             self.marker.write_bytes(content)
             self.assertIsNone(self.read(), content)
         self.marker.write_bytes(b"eob.999\r\n")
@@ -181,6 +228,63 @@ class ResumeStateTests(unittest.TestCase):
         self.assertEqual(self.write("eob.1", "eob", "/a/../b"), ERROR)
         self.assertEqual(self.write("eob.1", "Bad", EOB1), ERROR)
         self.assertIsNone(self.read())
+
+    def test_attempt_line_round_trips(self):
+        self.assertEqual(self.write("eob.999", attempt=True), WRITTEN)
+        self.assertEqual(self.marker.read_text(),
+                         f"game=eob\npath={EOB1}\nsave=eob.999\nattempt=1\n")
+        record = Record()
+        self.assertTrue(self.lib.resume_record_read(str(self.marker).encode(),
+                                                    ctypes.byref(record)))
+        self.assertTrue(record.attempt)
+        self.assertEqual(self.write("eob.999"), WRITTEN)
+        self.assertEqual(self.marker.read_text(), f"game=eob\npath={EOB1}\nsave=eob.999\n")
+
+    def test_record_file_is_per_game(self):
+        out = ctypes.create_string_buffer(64)
+        self.assertTrue(self.lib.resume_record_file(out, 64, b"/scummvm-data", b"eob2"))
+        self.assertEqual(out.value, b"/scummvm-data/resume-eob2")
+        self.assertFalse(self.lib.resume_record_file(out, 64, b"/d", b"../x"))
+        self.assertFalse(self.lib.resume_record_file(out, 8, b"/scummvm-data", b"eob"))
+
+    def test_load_prefers_the_game_record_and_falls_back_to_legacy(self):
+        self.assertIsNone(self.load("eob"))
+        self.assertEqual(self.write("eob.004"), WRITTEN)  # legacy resume-save
+        self.assertEqual(self.load("eob"), ("eob", "eob.004", False))
+        # The legacy record is returned whatever game it names; resume_decide
+        # turns a mismatch into OTHER_GAME.
+        self.assertEqual(self.load("eob2"), ("eob", "eob.004", False))
+        self.assertIsNone(self.load("eob", legacy=False))
+        own = Path(self.dir.name) / "resume-eob"
+        self.assertEqual(self.write("eob.999", file=own), WRITTEN)
+        self.assertEqual(self.load("eob"), ("eob", "eob.999", False))
+        # A corrupt per-game record does not fall back to an older legacy one.
+        own.write_bytes(b"bad name\n")
+        self.assertIsNone(self.load("eob"))
+        self.assertTrue(self.marker.exists())
+
+    def test_decision_matrix(self):
+        self.assertEqual(self.decide(), (LOAD, 999, [("eob.999", 999)]))
+        self.assertEqual(self.decide(enabled=False)[0], DISABLED)
+        self.assertEqual(self.decide(record=None)[0], NO_RECORD)
+        self.assertEqual(self.decide(game="eob2")[0], OTHER_GAME)
+        self.assertEqual(self.decide(record=("eob", "title", False))[0], NO_SAVE)
+        self.assertEqual(self.decide(record=("eob", "eob.999", True))[0], ATTEMPT)
+        self.assertEqual(self.decide(crash=True)[0], CRASH)
+        # Missing, unreadable or another target's save.
+        self.assertEqual(self.decide(usable=())[:2], (UNUSABLE, -1))
+        self.assertEqual(self.decide(record=("eob", "eob.bad", False))[0], UNUSABLE)
+        # A manual save recorded from gameplay resumes the same way.
+        self.assertEqual(self.decide(record=("eob", "eob.003", False),
+                                     usable=("eob.003",))[:2], (LOAD, 3))
+        self.assertEqual(self.decide(game="eob2", record=("eob2", "eob2.999", False),
+                                     usable=("eob2.999",))[:2], (LOAD, 999))
+        # Cheap checks come first: the save is not opened unless it is a candidate.
+        for kwargs in ({"enabled": False}, {"record": None}, {"game": "eob2"},
+                       {"record": ("eob", "eob.999", True)}, {"crash": True}):
+            self.assertEqual(self.decide(**kwargs)[2], [], kwargs)
+        for decision in range(8):
+            self.assertTrue(self.lib.resume_decision_name(decision))
 
 
 if __name__ == "__main__":

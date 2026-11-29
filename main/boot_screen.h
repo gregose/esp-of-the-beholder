@@ -19,6 +19,10 @@ esp_err_t boot_screen_splash(void);
  * chosen by touch, keyboard or serial input; returns its catalog index. */
 size_t boot_screen_select(const game_presence_t *presence);
 
+/* Draw the splash with a loading cue for the chosen game in place of the
+ * build info. It stays on the panel until the game's first frame. */
+esp_err_t boot_screen_loading(const char *title);
+
 /* Free the canvas. The last image stays on the panel until ScummVM draws. */
 void boot_screen_release(void);
 

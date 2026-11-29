@@ -72,6 +72,7 @@ class BootUiTest(unittest.TestCase):
                                                 ctypes.POINTER(Entry), ctypes.c_size_t,
                                                 ctypes.c_int]
         lib.boot_ui_render_splash.argtypes = [ctypes.c_void_p, ctypes.POINTER(Image), Lines]
+        lib.boot_ui_loading_info.argtypes = [Lines, ctypes.c_char_p, ctypes.c_char_p]
         cls.count = ctypes.c_size_t.in_dll(lib, "game_catalog_count").value
         cls.tiles = {name: ctypes.pointer(Image.in_dll(lib, f"boot_image_tile_{name}"))
                      for name in ("eob", "eob2")}
@@ -210,6 +211,12 @@ class BootUiTest(unittest.TestCase):
         self.assertTrue(text_rows)
         self.assertTrue(all(166 <= y < 200 for y in text_rows))
         self.assertEqual(canvas[0], 0)
+
+    def test_loading_info_replaces_build_info_and_keeps_the_credit(self):
+        lines = Lines()
+        self.lib.boot_ui_loading_info(lines, b"Eye of the Beholder II", b"v2026.4.0")
+        self.assertEqual([line.value.decode() for line in lines], [
+            "", "Loading Eye of the Beholder II...", "Powered by ScummVM v2026.4.0"])
 
 
 if __name__ == "__main__":

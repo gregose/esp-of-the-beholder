@@ -82,17 +82,17 @@ static void buffers(void) {
         src_pixels[10 * 320 + 10] = (uint16_t)(frame + 1);
         assert(display_present_compose(dp, target, fb[target], &src, fit, &dirty, 1));
         panel_rect_t drawn = battery_indicator_compose(&icons[target], fb[target], W, H,
-                                                       fit, level, dp->written, dp->written_count);
+                                                       fit, level, true, dp->written, dp->written_count);
         assert(drawn.w == 48);
         /* A fresh reference frame followed by the same small decoration. */
         scanout_frame_t f;
         assert(scanout_prepare(&f, &src, fit, W, H));
         scanout_fill(&f, reference, 0, W * H, W);
         battery_indicator_buffer_t fresh = {0};
-        battery_indicator_compose(&fresh, reference, W, H, fit, level, NULL, 0);
+        battery_indicator_compose(&fresh, reference, W, H, fit, level, true, NULL, 0);
         assert(!memcmp(fb[target], reference, W * H * 2));
         assert(!battery_indicator_compose(&icons[target], fb[target], W, H,
-                                          fit, level, NULL, 0).w);
+                                          fit, level, true, NULL, 0).w);
         /* The production rotation must carry the decoration into the panel. */
         panel_rotate_copy(PANEL_ROTATE_90, W, H, fb[target], portrait,
                           (panel_rect_t){0,0,W,H});
@@ -108,7 +108,7 @@ static void buffers(void) {
         panel_rect_t full = {0,0,W,H};
         assert(display_present_compose(dp, target, fb[target], &src, full, NULL, 0));
         assert(!battery_indicator_compose(&icons[target], fb[target], W, H, full,
-                                         BATTERY_LOW, dp->written, dp->written_count).w);
+                                         BATTERY_LOW, true, dp->written, dp->written_count).w);
         assert(!memcmp(fb[target], src_pixels, W * H * 2));
     }
     /* Returning to gameplay recreates both icons, even without game damage. */
@@ -116,7 +116,7 @@ static void buffers(void) {
     for (unsigned target = 0; target < 2; ++target) {
         assert(display_present_compose(dp, target, fb[target], &src, fit, NULL, 0));
         assert(battery_indicator_compose(&icons[target], fb[target], W, H, fit,
-                                        BATTERY_UNKNOWN, dp->written, dp->written_count).w);
+                                        BATTERY_UNKNOWN, true, dp->written, dp->written_count).w);
     }
     free(dp); free(fb[0]); free(fb[1]); free(reference); free(portrait); free(src_pixels);
 }
@@ -131,7 +131,7 @@ static void clearance(void) {
     for (int level = BATTERY_UNKNOWN; level <= BATTERY_FOUR_BARS; ++level) {
         memset(px, 0, sizeof(px));
         battery_indicator_buffer_t record = {0};
-        battery_indicator_compose(&record, px, W, H, source, (battery_level_t)level, NULL, 0);
+        battery_indicator_compose(&record, px, W, H, source, (battery_level_t)level, true, NULL, 0);
         unsigned marks = 0;
         for (int y = 3; y < 18; ++y) {
             for (int x = 3; x < 39; ++x) {
@@ -144,7 +144,36 @@ static void clearance(void) {
     }
 }
 
-int main(void) { levels(); buffers(); clearance(); return 0; }
+/* Boot screens hide the gauge (#71): an icon left in either buffer is cleared
+ * back to the border when that buffer is next presented, and never over the
+ * source. */
+static void hidden(void) {
+    enum { W = 1280, H = 720 };
+    static uint16_t fb[2][W * H], reference[W * H];
+    const panel_rect_t fit = panel_fit_rect(W, H, 320, 200);
+    battery_indicator_buffer_t icons[2] = {0};
+    for (unsigned target = 0; target < 2; ++target)
+        assert(battery_indicator_compose(&icons[target], fb[target], W, H, fit,
+                                         BATTERY_TWO_BARS, true, NULL, 0).w == 48);
+    for (unsigned target = 0; target < 2; ++target) {
+        assert(battery_indicator_compose(&icons[target], fb[target], W, H, fit,
+                                         BATTERY_TWO_BARS, false, NULL, 0).w == 48);
+        assert(!memcmp(fb[target], reference, sizeof(reference)));
+        assert(!battery_indicator_compose(&icons[target], fb[target], W, H, fit,
+                                          BATTERY_TWO_BARS, false, NULL, 0).w);
+    }
+    /* Showing again redraws it. */
+    assert(battery_indicator_compose(&icons[0], fb[0], W, H, fit, BATTERY_TWO_BARS, true,
+                                     NULL, 0).w == 48);
+    /* A source now covering the old icon is left alone. */
+    for (int i = 0; i < W * H; ++i) fb[0][i] = 0x1234;
+    const panel_rect_t full = {0, 0, W, H};
+    assert(!battery_indicator_compose(&icons[0], fb[0], W, H, full, BATTERY_TWO_BARS, false,
+                                      NULL, 0).w);
+    for (int i = 0; i < W * H; ++i) assert(fb[0][i] == 0x1234);
+}
+
+int main(void) { levels(); buffers(); clearance(); hidden(); return 0; }
 """
 
 
