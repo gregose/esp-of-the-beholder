@@ -334,6 +334,11 @@ void board_display_size(int *width, int *height)
     *height = HEIGHT;
 }
 
+bool board_display_needs_present(void)
+{
+    return false;
+}
+
 panel_rect_t board_display_placement(int src_width, int src_height)
 {
     return panel_fit_rect(WIDTH, HEIGHT, src_width, src_height);

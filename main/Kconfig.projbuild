@@ -74,3 +74,32 @@ menu "ESP of the Beholder audio"
             Keep it above the ScummVM game task (4).
 
 endmenu
+
+menu "ESP of the Beholder battery"
+
+    config BEHOLDER_BATTERY_STATUS
+        bool "Estimated battery level in unused display border"
+        default n
+        help
+            Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only; other boards reject this.
+            Read BAT/3 on GPIO20 and show static muted voltage-based bars,
+            reserve, critical or unknown in the right black border when it fits.
+            No percentage, charging, USB, full or battery-presence detection.
+            No charger control or additional wiring.
+
+    config BEHOLDER_BATTERY_SAMPLE_MS
+        int "Battery sample interval (ms)"
+        depends on BEHOLDER_BATTERY_STATUS
+        default 2000
+        range 500 10000
+
+    config BEHOLDER_BATTERY_CAL_OFFSET_MV
+        int "Battery voltage calibration offset (mV)"
+        depends on BEHOLDER_BATTERY_STATUS
+        default 0
+        range -200 200
+        help
+            Correct battery millivolts only after comparison with a meter.
+            The provisional thresholds do not establish cell state of charge.
+
+endmenu

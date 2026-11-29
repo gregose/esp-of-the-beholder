@@ -16,6 +16,195 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 - [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
 
+### Muted battery estimate (#66)
+
+Greg selected the always-visible right-border indicator with no hardware
+modification. The explicit Waveshare defaults enable
+`CONFIG_BEHOLDER_BATTERY_STATUS`; the Kconfig default is off and Sunton rejects
+enabling it. Disable it with `# CONFIG_BEHOLDER_BATTERY_STATUS is not set` in
+the selected defaults before a fresh build. No STAT GPIO or charger controls
+are implemented.
+
+The board reads existing GPIO20 / ADC1 channel 4 through curve-fitting
+calibration (`BAT` through R12 200 kΩ / R15 100 kΩ, ratio 3).
+A priority-1 task averages 16 reads every
+`CONFIG_BEHOLDER_BATTERY_SAMPLE_MS` (2000 ms default, 500–10000 range).
+The first five good windows seed the filter from their median; afterward
+the IIR time constant is approximately 30 s. Any ADC/calibration failure,
+voltage outside 2500–4450 mV, or within-window spread above 300 mV produces
+unknown, with explicit transition/error logs. Recovery needs five good
+windows. There are no heap walks in sampling or gameplay polling.
+
+These thresholds are **provisional voltage levels, not percentage/SOC**:
+
+| Icon | Filtered battery voltage | Meaning |
+| --- | --- | --- |
+| Four muted sage bars | ≥3950 mV | High voltage estimate, **not full** |
+| Three bars | 3800–3949 mV | Upper voltage estimate |
+| Two bars | 3680–3799 mV | Middle voltage estimate |
+| One bar | 3550–3679 mV | Lower voltage estimate |
+| Short reserve sliver | 3400–3549 mV | Low estimate; shape differs from one bar |
+| Empty battery with `!` | <3400 mV within the plausible range | Critical advisory; save when convenient |
+| Empty battery with `?` | Startup, invalid/unstable read, recovery | Voltage level unavailable |
+
+Downward crossings apply immediately to the filtered value. An upward
+crossing requires 40 mV hysteresis and 60 s above the next threshold,
+then advances one level. The outline is static dim pewter, bars are
+desaturated sage, and all symbols remain muted: no flashing, red alert,
+automatic saving or shutdown. `CONFIG_BEHOLDER_BATTERY_CAL_OFFSET_MV`
+is a signed battery-voltage correction (default 0, range ±200 mV);
+change it only after meter comparison.
+
+Glyph spacing (#66 follow-up): every interior mark keeps clear
+background inside the outline. Bars are 6×9 pixels with 2-pixel gaps
+and 3 pixels from the outline; the reserve sliver is the bottom 6×3 of
+the first bar slot; `!` and `?` use 2-pixel strokes at least 2 pixels
+from the outline. `tests/test_battery_status.py` asserts that moat for
+every level from raster output. The revised state matrix is rendered
+from the production compositor pixels; the future bolt is drawn to the
+same rule but is not firmware.
+
+**Physical state → displayed state (stock versus future STAT):**
+
+| Physical condition | Stock board, implemented now | Future electrically validated STAT input only |
+| --- | --- | --- |
+| Battery powering the board, USB disconnected | Estimated bars / sliver / `!` from voltage | Same if STAT is high; unpowered STAT behavior requires validation |
+| USB attached, battery charging | Same voltage icons; charging raises voltage optimistically | Stable STAT low could show a muted bolt replacing bars |
+| USB attached, charging ended | Same voltage icons, not “full” | STAT high remains the same ambiguous estimated icon |
+| USB attached, no battery | Could show high bars, low level, or `?`; presence cannot be inferred. Greg observed four bars (displayed result only; voltage not logged) | Behavior undocumented; no “no battery” claim |
+| Charger fault/stopped | Same voltage icons or `?`; **not a fault detector** | STAT behavior undocumented; cannot diagnose fault |
+| Failed/unstable voltage read | `?` | `?`; no charging claim from an invalid/unvalidated input |
+
+The future bolt is a comparison only: it is not in firmware. STAT high
+cannot distinguish battery use, USB charge-ended, no battery or fault;
+voltage cannot recover that missing distinction. Neither path supports
+precise percentage or time remaining. Battery label/chemistry, meter
+calibration, on-battery thresholds, and charger/no-battery behavior remain
+unverified; the stated 2000 mAh capacity does not establish them.
+
+**Composition and title coverage.** A 48×28 logical-pixel footprint
+(45×21 lit glyph: 3-pixel outline plus terminal) sits at y=16, centered in the right black border when
+at least 56 pixels are available. The board never rescales the source
+to make room or draws over game art. Full-panel ScummVM overlays and
+surfaces without sufficient right margin hide it; returning to a
+letterboxed game restores it. This is shared by EOB and Kyra without
+engine/Camp/font/palette edits. Each destination buffer tracks its own
+decoration; invalidation, swaps and geometry changes repaint or remove
+it before rotation. Idle-game changes request a board-owned present
+through `board_display_needs_present()`. The icon task never touches
+framebuffers, audio, SD or saves.
+
+**Verification loop.** In the pinned SBX, run
+`python -m unittest discover -s tests -p 'test_battery_status.py' -v`
+and the existing scanout/rotation tests, then a fresh debug Waveshare build.
+The pure-C tests cover threshold boundaries, median startup, recovery,
+noise rejection, asymmetric hysteresis, alternating buffers, unchanged
+frames, invalidation, rotation and authoritative full-panel overlays.
+Also build disabled Waveshare and normal Sunton configurations;
+enabling the option on Sunton must fail configuration.
+
+For the exclusively assigned ESP32-P4, identify the chip and compare the
+installed partition table before a save-preserving app-only flash
+(documented below). Capture boot logs, load an existing save without
+overwriting it, capture a gameplay frame with `tools.host_device
+screenshot`, and CRC-decode in SBX using `tools.decode_screenshot`.
+One brief movement/menu check suffices; no long discharge test.
+Greg must assess physical legibility/distraction, any unplug/replug
+comparison, cell-label information and meter calibration. Screenshots
+prove framebuffer composition, not panel stability. EOB2/Kyrandia
+hardware execution is not established by shared rendering or host tests.
+
+**Troubleshooting.** `waveshare-battery` logs identify initial sampling,
+level transitions and invalid/recovered windows. Persistent `?` means
+check ADC initialization/calibration errors and the schematic divider,
+not replace it with a fake level. High bars on USB/no battery are an
+explicit sensing limitation: Greg observed four bars on USB-only power
+with the battery disconnected. Only the displayed icon was observed, not a
+measured BAT voltage or STAT level. The likely cause is that the
+charger output holds the BAT node near its regulation voltage, but that
+is inferred. ETA6098 V1.1 lists no-battery detection on p.1, but p.3
+defines STAT only for charging (low) and termination (high-Z), so the
+STAT mod is not known to fix this case. No icon on a full-panel overlay or a
+source with insufficient right margin is intentional. Do not add
+STAT wiring or USB-sense circuitry while investigating this stock path.
+
+**Observed limitation: USB plug/unplug restarts the board (#67).**
+With a battery on J2, Greg observed a restart on each USB connect and
+disconnect in his test, including with a power-only wall charger. The
+electrical cause is inferred, not measured. The inferred mechanism is
+the power path in [schematic page 1](https://raw.githubusercontent.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1/hardware/schematic/ESP32-P4-WIFI6-Touch-LCD-5-Schematic.pdf).
+Q5 (BSS138, gate from
+`VCC'_5V` through R67) holds the U17 SCT12A0 boost `EN` low whenever USB
+is present. While the boost is disabled, `Boost_5V` is only the battery
+through the converter's body diode; the resulting voltage may be below
+the MP1658 (U2, `Core_5V` → `ESP_3V3`) undervoltage lockout threshold.
+
+On unplug, the boost cannot start until `VCC'_5V` falls below Q5's
+threshold, then must soft-start. On plug-in, Q5 can disable it before
+USB is high enough to carry the rail. Either transition might interrupt
+`ESP_3V3`; the timing and rail voltages have not been measured. Both
+Type-C ports feed `VCC'_5V`, so their power-path behavior is expected to
+be similar, but host serial control signals could differ.
+
+No firmware or sdkconfig change is known to avoid it. In Greg's
+plug/unplug test (six transitions on one unidentified Type-C port,
+including a power-only wall charger), a temporary reset-history
+diagnostic recorded six `POWERON` boots (ROM reason 1) and none
+reported `BROWNOUT`, watchdog or panic. The wall-charger reproduction
+shows a computer's DTR/RTS is not required for the problem. The records
+had no timestamps, so mapping them to individual transitions is an
+inference; `POWERON` does not rule out a supply-voltage dip or prove a
+full `ESP_3V3` collapse, and no rail voltages were measured. The
+diagnostic was removed after the test; see the
+[#67 evidence comment](https://github.com/gregose/esp-of-the-beholder/issues/67#issuecomment-7249566664).
+Brownout settings remain at their defaults; do not disable protection
+or modify the hardware as a workaround. Greg chose autosave and
+resume-on-boot (#68) as a separately tracked mitigation, not a way to
+prevent the electrical reset.
+
+**Icon-spacing device check (2026-11-28).** The spacing fix was
+app-only flashed in debug revision
+`5c236f000e5387949114aa6be827d05bba309fe3` (which also carried the
+since-removed diagnostic). An existing save was loaded without
+overwriting it, and a CRC-validated gameplay capture showed the revised
+icon with clear background between the outline and the bars. The
+removal-only change after it was rebuilt but not reflashed.
+
+**Bounded device evidence (2026-11-28).** Debug firmware at
+`a43b39ec5903b90570c098709b8b1ed6d6eaed6e` built in the pinned SBX.
+The 4,356,608-byte app SHA-256 was
+`69ccf97b8f7318f00e7759ad330464dec28e1f8aa2206404733a009f229c916b`.
+The exclusively assigned USB-UART port was identified as ESP32-P4
+revision v3.2 with host esptool 5.6.0 (the system esptool 4.7.0 did
+not identify it reliably). The installed 0x8000 partition sector
+matched the P4 table and erased padding. Only the app at 0x10000 was
+written and digest-verified at 115200 baud; erase ended at 0x438000,
+well before LittleFS at 0xc10000. High-baud read attempts were corrupt;
+no reliable rollback-app backup was acquired, and no layout/NVS/LittleFS
+write was performed.
+
+Boot logs identified that revision, mounted LittleFS and read-only SD,
+passed `kyra.dat` checksum, and restored the same volume level 6/10
+observed immediately before flashing (the older level-8 assumption was
+not current). GPIO20 sampling initialized and transitioned from unknown
+to four bars at about 10 s with filtered voltage 4089 mV. This is a
+USB-attached voltage observation, **not** proof of SOC or charge completion.
+A preserved existing save loaded, an injected left turn and Camp entry/exit
+worked without saving, and CRC-validated 1280×720 captures showed the
+static muted right-border icon in gameplay and the unchanged Camp menu.
+Early boot display windows recorded zero frame-sync timeouts; the
+check does not establish sustained performance or physical-panel stability.
+
+Normal Sunton and disabled-P4 builds succeeded, with battery sampler/
+renderer symbols absent; forced Sunton enablement failed with the
+explicit unsupported-sensor error. Battery, scanout, rotation and build-tool
+tests passed. Device low/critical/error states, unplugged calibration,
+full-screen ScummVM overlay execution, EOB2/Kyrandia execution, physical
+legibility and audio listening remain unverified; host tests cover
+classifier and composed-buffer behavior, not those physical checks.
+Local ignored evidence is in `captures/battery66-*`; the state-matrix
+artwork is labelled a design rendering, not running firmware.
+
 ## 1. Prepare an isolated SBX
 
 Use your session's worktree, never the primary checkout. Keep Git operations on the host. SBX is the `sbx` CLI connected to its own local `sandboxd` daemon; it is not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. Never invoke those alternatives. If SBX fails, stop and report instead of switching runtimes. Check `sbx daemon status`; if stopped, start it with `sbx daemon start`. Ask Greg before widening SBX network policy.

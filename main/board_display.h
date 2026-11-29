@@ -23,6 +23,10 @@ void board_display_size(int *width, int *height);
  * it only to map touch points back to source coordinates. */
 panel_rect_t board_display_placement(int src_width, int src_height);
 
+/* A board-owned decoration changed since the last successful present.
+ * Lets the backend present even when the game itself is idle. */
+bool board_display_needs_present(void);
+
 /* Show `src`. `damage` lists source rectangles changed since the previous
  * successful present; a NULL or blank source shows black. On failure the
  * caller keeps its damage and reports it again with the next present. */
