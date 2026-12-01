@@ -13,7 +13,7 @@ does, and a stand-in for checkInput()/processButtonList() acts on any press
 that still reaches the game (arrows and the 3D view act on press, a compass
 stand-in on release). The pages are plain buffers, so the test also sees what
 the pad shows on page 0 when each command runs. It does not run the real
-button list, menus or backend touch path. The choice test runs the real
+button list, menus or backend touch path. The choice test (#84) runs the real
 runDialogue loop with a stand-in for its DOS button hit test.
 
 PreferencesRowTests checks the Preferences button table: the Movement row is

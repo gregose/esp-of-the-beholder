@@ -1648,7 +1648,7 @@ Greg's visual sign-off (2026-11-29): "map looks great"; Back by finger was not s
 
 Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe pad movement option"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_move_pad -v` in SBX (classifier, layout and rendering on a synthetic panel, and the real pad functions in a scripted stub main loop; it does not run the real button list, menus, drawing or backend gesture path).
 
-**Dialogue play check (not yet verified on hardware):** Select **Swipe pad** in
+**Dialogue play check (#84, not yet verified on hardware):** Select **Swipe pad** in
 Camp → Preferences → Movement. In the EOB2 forest encounter or at “Enter Castle
 Darkmoon”, tap the left-most choice once. It should select that option without a
 pad flash or movement. Back in the dungeon, swipe once to confirm one movement
