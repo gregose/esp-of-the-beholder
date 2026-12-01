@@ -1604,12 +1604,9 @@ bool EoBCoreEngine::touch_movePadShown() const {
 	return _prefMenuMovePad && _configTouchMovePad && _touchPadReady;
 }
 
-// The pad owns its area wherever the hidden arrows would take a press: their
-// buttons are in the active list (not the camp menu, automap, dialogue or
-// another modal list) and no touch keyboard is up. It only sends commands
-// when no place swap is in progress either.
+// Dialogue choices can overlap the pad while the arrows are still registered.
 bool EoBCoreEngine::touch_movePadOwnsArea() {
-	return touch_movePadShown() && !_gui->_touchKb && touch_findActiveButton(EoBTouch::kFirstArrowDef) != 0;
+	return touch_movePadShown() && !_choosingDialogueButton && !_gui->_touchKb && touch_findActiveButton(EoBTouch::kFirstArrowDef) != 0;
 }
 
 bool EoBCoreEngine::touch_movePadLive() {

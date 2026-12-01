@@ -5,6 +5,13 @@ the vendored source so source archives retain the notices. Each entry names
 the affected paths and reason; upstream notices and bundled-component terms
 remain in `third_party/scummvm`.
 
+## 2026-12-01
+
+- `third_party/scummvm/engines/kyra/engine/eobcommon.{cpp,h}` and
+  `third_party/scummvm/engines/kyra/gui/gui_eob.cpp`: let the EOB1/EOB2
+  dialogue choice loop receive presses even where a button overlaps the swipe
+  pad. These choices do not replace the dungeon's registered arrow buttons.
+
 ## 2026-11-29
 
 - Backend-only #68/#71 feature separation: `CONFIG_BEHOLDER_GAME_AUTOSAVE`
