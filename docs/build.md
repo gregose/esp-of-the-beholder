@@ -1648,6 +1648,16 @@ Greg's visual sign-off (2026-11-29): "map looks great"; Back by finger was not s
 
 Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe pad movement option"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_move_pad -v` in SBX (classifier, layout and rendering on a synthetic panel, and the real pad functions in a scripted stub main loop; it does not run the real button list, menus, drawing or backend gesture path).
 
+**Dialogue play check (not yet verified on hardware):** Select **Swipe pad** in
+Camp → Preferences → Movement. In the EOB2 forest encounter or at “Enter Castle
+Darkmoon”, tap the left-most choice once. It should select that option without a
+pad flash or movement. Back in the dungeon, swipe once to confirm one movement
+command. EOB1 NPC choices use the same loop. The host regression exercises
+`runDialogue` with the arrow list still active and checks both two- and
+three-choice layouts and the first swipe after the dialogue; it does not load
+either game's data. Waveshare debug firmware built at `76961b9784a` in the
+pinned SBX; no USB board was attached, so this fix has not been flashed.
+
 - **Inputs:** Camp → Preferences → **Movement: Arrows** row (tap to toggle to **Swipe pad**; applies when the camp menu closes). Then one-finger strokes starting on the pad (game x 0–67, y 121–175; Waveshare logical x 64–305, y 436–633; panel = (64 + 3.6·gx, 3.6·gy)). Tunables: `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000, `eob_touch_pad_flash_ms` 250.
 - **Outputs:** at most one stock arrow command per stroke with a brief pressed flash of its glyph, the saved `eob_touch_move_pad` setting, and `eob-touch: movement …`, `pad …` lines with `--debugflags=Touch`.
 - **Safety gates:** touch mode on, low-res EOB (not SegaCD, hi-res or hi-colour), arrow art recognised at play-field load, arrow buttons in the active list, no touch keyboard; no command during a place swap. Toggling writes only the ScummVM config; moving the party changes game state in memory only.

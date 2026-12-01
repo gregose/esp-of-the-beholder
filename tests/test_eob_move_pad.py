@@ -13,7 +13,8 @@ does, and a stand-in for checkInput()/processButtonList() acts on any press
 that still reaches the game (arrows and the 3D view act on press, a compass
 stand-in on release). The pages are plain buffers, so the test also sees what
 the pad shows on page 0 when each command runs. It does not run the real
-button list, menus or backend touch path.
+button list, menus or backend touch path. The choice test runs the real
+runDialogue loop with a stand-in for its DOS button hit test.
 
 PreferencesRowTests checks the Preferences button table: the Movement row is
 appended after Done, so the stock button indices are unchanged.
@@ -121,6 +122,7 @@ void render(int flash, unsigned char *out) {
 """
 
 STUB = r"""
+#include <cstdarg>
 #include <list>
 #include <string>
 #include <string.h>
@@ -132,6 +134,7 @@ typedef unsigned char uint8;
 template<class T> T MAX(T a, T b) { return a > b ? a : b; }
 
 namespace Common {
+enum { kPlatformSegaCD = 1 };
 template<class T> using List = std::list<T>;
 enum EventType { EVENT_INVALID = 0, EVENT_LBUTTONDOWN, EVENT_LBUTTONUP, EVENT_MOUSEMOVE, EVENT_KEYDOWN,
 	EVENT_RBUTTONDOWN, EVENT_RBUTTONUP };
@@ -214,6 +217,7 @@ struct EoBCoreEngine {
 	uint8 _touchPadArt[kTouchPadArtW * kTouchPadArtH];
 	uint8 _touchPadBuf[kTouchPadArtW * kTouchPadArtH];
 	bool _touchPadStroke = false, _touchPadStrokeMain = false, _isSaveAllowed = false;
+	bool _choosingDialogueButton = false;
 	int _touchPadX = 0, _touchPadY = 0, _touchPadMaxMove = 0;
 	uint32 _touchPadStart = 0;
 	EoBTouch::SwipeResult _touchPadCommand = EoBTouch::kSwipePending;
@@ -392,11 +396,57 @@ struct EoBCoreEngine {
 	void beforeInputPoll();
 	bool interceptPointerEvent(const Common::Event &event);
 	void touch_updateMovePad();
+
+	struct { int platform = 0; } _flags;
+	struct Text { void printDialogueText(int, int) {} } text;
+	Text *txt() { return &text; }
+	void gui_drawDialogueBox() {}
+	int numChoices = 0;
+	void setupDialogueButtons(int, int count, va_list &) { numChoices = count; }
+	bool shouldQuit() const { return next >= count && _eventList.empty(); }
+	int runDialogue(int dialogueTextId, int numStr, int loopButtonId, ...);
+	int processDialogue() {
+		pollAllowed = true;
+		updateInput();
+		if (_eventList.empty())
+			return 0;
+		Common::Event e = _eventList.front().event;
+		_eventList.pop_front();
+		// DOS two- and three-choice layouts at a row overlapping the arrow panel.
+		const int positions[] = {59, 166, 4, 112, 220};
+		const int *left = positions + (numChoices == 2 ? 0 : 2);
+		for (int i = 0; i < numChoices; ++i) {
+			if (e.type == Common::EVENT_LBUTTONDOWN && e.mouse.x >= left[i] && e.mouse.x <= left[i] + 95 &&
+			    e.mouse.y >= 144 && e.mouse.y <= 153)
+				return i + 1;
+		}
+		return 0;
+	}
 };
 
 int Callback::operator()(Button *) { return vm->move(def); }
 
 %(code)s
+}
+
+extern "C" int dialogue_choice(int numChoices, int x, int *postDialogueMove) {
+	using namespace Kyra;
+	EoBCoreEngine vm;
+	vm._configTouchMovePad = true;
+	vm.setArrows(true);
+	vm.drawPlayField(true);
+	vm.makeRefs();
+	const int tap[] = {1, x, 148, 8, 2, x, 148, -1};
+	vm.script = tap;
+	vm.count = 2;
+	int choice = vm.runDialogue(-1, numChoices, -1, "a", "b", "c");
+	// Return to the dungeon without resetting the input state.
+	const int swipe[] = {1, 34, 148, 8, 2, 34, 125, -1};
+	vm.script = swipe;
+	vm.next = 0;
+	vm.runFrame();
+	*postDialogueMove = vm.moves.size() == 1 ? vm.moves.front() : -1;
+	return choice;
 }
 
 // out: moves n, moves..., flashes..., states n, states..., taps, arrow presses,
@@ -669,6 +719,8 @@ class MovePadLoopTests(unittest.TestCase):
             "bool EoBCoreEngine::interceptPointerEvent(const Common::Event &event) {",
             "void EoBCoreEngine::touch_updateMovePad() {",
         ))
+        code += "\n\n" + extract((KYRA / "engine/eobcommon.cpp").read_text(),
+                                 "int EoBCoreEngine::runDialogue(")
         cls.temp = tempfile.TemporaryDirectory()
         cls.lib = build(cls.temp.name, "loop", STUB % {"code": code, "panel": PANEL})
 
@@ -835,8 +887,17 @@ class MovePadLoopTests(unittest.TestCase):
         r = self.run_loop(stroke(CENTRE, (34, 125)) + idle(), update_flags=1)
         self.assertEqual(r["moves"], [49])
 
+    def test_dialogue_choices_receive_taps_with_dungeon_arrows_still_active(self):
+        # Tap the part of each left button that overlaps the pad, then the others.
+        for positions in ((64, 213), (51, 159, 267)):
+            for choice, x in enumerate(positions, start=1):
+                with self.subTest(count=len(positions), choice=choice):
+                    move = ctypes.c_int()
+                    self.assertEqual(self.lib.dialogue_choice(len(positions), x, ctypes.byref(move)), choice)
+                    self.assertEqual(move.value, 49)  # first dungeon swipe moves forward once
+
     def test_modal_swap_and_keyboard_gate_the_pad(self):
-        # Another button list (camp menu, automap, dialogue): its own buttons
+        # Another button list (camp menu, automap): its own buttons
         # get the touch; the pad neither strokes nor flashes.
         r = self.run_loop(stroke(CENTRE, (34, 125)) + idle(), arrows=False)
         self.assertEqual((r["moves"], r["states"], r["open"]), ([], [IDLE], 0))
