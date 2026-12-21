@@ -2,8 +2,7 @@
 
 The firmware draws its own boot screens before ScummVM starts:
 
-1. **No colour bars.** Both boards clear their framebuffers to black and keep the
-   backlight off until the first intentional frame (the splash) is presented.
+1. **No colour bars.** Both boards clear their framebuffers to black and keep the backlight off until the first intentional frame (the splash) is presented. The Waveshare also blanks the backlight before a software restart. A physical reset or power change can bypass this step. See [Waveshare restart blanking](build.md#waveshare-restart-blanking-87).
 2. **Splash.** A project-owned "ESP of the Beholder" image with build info and a
    "Powered by ScummVM" credit, shown as soon as the display is ready.
 3. **Game selector.** A touch-first screen listing the supported games (EOB1
@@ -391,6 +390,7 @@ panel stability or physical touch. The board was left at the selector.
 
 ## Unverified
 
+- The physical transition from the last lit frame through **Exit to DOS** and, separately, a hardware reset needs a human check on the Waveshare (#87). A successful splash or selector capture cannot rule out a brief teal flash.
 - Greg confirmed the v3 UX works well, but individual matrix edge cases,
   precise physical hold timing, and Sunton hardware behavior remain
   unverified.

@@ -558,6 +558,18 @@ Troubleshooting:
   the DSI PHY LDO line; on panel/rotation doubts, compare a screenshot (logical
   shadow) with what a human sees on the panel.
 
+### Waveshare restart blanking (#87)
+
+**Exit to DOS** reaches `engineDone()` and calls `esp_restart()` while the panel is lit. The backend's `quit()` and return from `scummvm_main()` use the same restart. ESP-IDF v6.1.1 runs shutdown handlers before it stops the DMA feeding the panel. Loss of scanout while lit could explain the reported teal flash; the timing and cause have not been measured. This is separate from the in-game dialogue watchdog issue (#81). Camp Quit still returns to the title without restarting on this board.
+
+The Waveshare display handler drives GPIO26 low and requests a single-pad hold before software restart. Display initialization preloads low, enables output and releases any hold before allocating buffers. The first DMA completion after submitting the splash starts transferring the selected buffer; the next confirms its transfer. The backlight waits for both within the existing 100 ms timeout. Once lit, normal swaps still wait for one completion. There is no fixed delay or change to the splash artwork, selector or save policy.
+
+**Off-device check:** 49 tests passed in pinned SBX with `python -m unittest tests.test_waveshare_backlight tests.test_boot_ui tests.test_eob_autosave_preference tests.test_resume_state tests.test_panel_rotate tests.test_scanout_fill`. The backlight fixture runs the board helpers with simulated GPIO, shutdown and DMA events, including a missing completion and counter wrap. It cannot verify electrical hold through reset or what the panel displays.
+
+**Physical check (unverified):** With exclusive access, confirm the ESP32-P4 and use the [app-only procedure](#app-only-flash-when-preserving-saves) with the [Waveshare layout and artifacts](#waveshare-esp32-p4-wifi6-touch-lcd-5-18) after matching the partition table. Tap a game with a known last save, confirm it loads, then use Camp Quit to reach its title. Watch **Exit to DOS** through black, the Torchgate splash and the selector. Separately press hardware Reset at the lit selector. Record any flash and whether the backlight returns for each path. Reset and power transitions can bypass the hook; the app cannot blank the panel before it gains control.
+
+If the flash remains, distinguish a pre-boot flash from one after `backlight on after first frame` and check for shutdown registration, GPIO hold or frame-sync warnings. If necessary, compare GPIO26 with the panel reset line (GPIO27) across restart. Neither the boot log nor a framebuffer capture proves a clean transition.
+
 ### Waveshare P4 audio (#63)
 
 Game audio plays through the onboard ES8311 codec and NS4150B mono amplifier

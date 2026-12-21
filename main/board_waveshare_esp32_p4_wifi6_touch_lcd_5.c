@@ -25,6 +25,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_ldo_regulator.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -117,7 +118,10 @@ static bool resolve_pending_swap(void)
 static bool wait_for_pending_swap(TickType_t timeout)
 {
     TickType_t started = xTaskGetTickCount();
-    while (!resolve_pending_swap()) {
+    /* IDF re-arms DMA with the selected buffer before reporting completion
+     * of the previous one. Let the first splash transfer finish in the dark. */
+    while (!resolve_pending_swap() ||
+           (!backlight_on && frame_complete_count - pending_completion_count < 2)) {
         TickType_t elapsed = xTaskGetTickCount() - started;
         if (elapsed >= timeout) {
             return false;
@@ -132,8 +136,44 @@ static void *alloc_psram(size_t size)
     return heap_caps_aligned_calloc(64, 1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
+/* esp_restart() stops the DMA feeding the panel. Hide it before that happens
+ * and latch only the backlight pad through the software reset. */
+static void backlight_shutdown(void)
+{
+    esp_err_t err = gpio_set_level(LCD_BACKLIGHT_GPIO, 0);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "backlight off before restart failed: %s", esp_err_to_name(err));
+        return;
+    }
+    err = gpio_hold_en(LCD_BACKLIGHT_GPIO);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "backlight hold failed: %s", esp_err_to_name(err));
+    }
+}
+
+static esp_err_t backlight_init(void)
+{
+    /* Preload low before enabling output or releasing a previous hold. */
+    const gpio_config_t backlight = {.pin_bit_mask = 1ULL << LCD_BACKLIGHT_GPIO,
+                                     .mode = GPIO_MODE_OUTPUT};
+    esp_err_t err = gpio_set_level(LCD_BACKLIGHT_GPIO, 0);
+    if (err != ESP_OK || (err = gpio_config(&backlight)) != ESP_OK ||
+        (err = gpio_hold_dis(LCD_BACKLIGHT_GPIO)) != ESP_OK) {
+        return err;
+    }
+    err = esp_register_shutdown_handler(backlight_shutdown);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "cannot blank backlight on restart: %s", esp_err_to_name(err));
+    }
+    return ESP_OK;
+}
+
 esp_err_t board_display_init(void)
 {
+    esp_err_t err = backlight_init();
+    if (err != ESP_OK) {
+        return err;
+    }
     screen_lock = xSemaphoreCreateMutex();
     snapshot_lock = xSemaphoreCreateMutex();
     render_lock = xSemaphoreCreateMutex();
@@ -150,13 +190,6 @@ esp_err_t board_display_init(void)
         if (!(shadows[i] = alloc_psram(frame_bytes))) {
             return ESP_ERR_NO_MEM;
         }
-    }
-
-    gpio_config_t backlight = {.pin_bit_mask = 1ULL << LCD_BACKLIGHT_GPIO,
-                               .mode = GPIO_MODE_OUTPUT};
-    esp_err_t err = gpio_config(&backlight);
-    if (err != ESP_OK || (err = gpio_set_level(LCD_BACKLIGHT_GPIO, 0)) != ESP_OK) {
-        return err;
     }
 
     static esp_ldo_channel_handle_t phy_power;
@@ -203,8 +236,7 @@ esp_err_t board_display_init(void)
         return err;
     }
 
-    /* PSRAM framebuffers start with undefined contents. Scan out black, matching
-     * the zeroed shadows used for screenshots, and keep the backlight off until
+    /* Scan out black, matching the zeroed shadows used for screenshots, until
      * the first successful board_display_present() shows the boot splash. */
     const size_t panel_bytes = (size_t)PANEL_WIDTH * PANEL_HEIGHT * sizeof(uint16_t);
     memset(framebuffers[1], 0, panel_bytes);
@@ -500,9 +532,9 @@ esp_err_t board_display_present(const scanout_source_t *src, const display_rect_
     err = screen_present(target, row_start, row_end);
     const int64_t finished = esp_timer_get_time();
     if (err == ESP_OK && !backlight_on) {
-        const esp_err_t light = gpio_set_level(LCD_BACKLIGHT_GPIO, 1);
-        backlight_on = light == ESP_OK;
-        ESP_LOGI(TAG, "backlight on after first frame: %s", esp_err_to_name(light));
+        err = gpio_set_level(LCD_BACKLIGHT_GPIO, 1);
+        backlight_on = err == ESP_OK;
+        ESP_LOGI(TAG, "backlight on after first frame: %s", esp_err_to_name(err));
     }
     if (err == ESP_OK) {
 #ifdef CONFIG_BEHOLDER_BATTERY_STATUS
