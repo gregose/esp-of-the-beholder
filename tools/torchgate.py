@@ -17,7 +17,11 @@ APP = 0x10000
 DATA = 0xC10000
 END = DATA + 0x800000
 WRITE_BLOCK = 0x4000
-ASSETS = {"index.html", "gate.jpg", "style.css", "eye.svg", "torchgate.js", "licenses.txt"}
+ASSETS = {
+    "index.html", "style.css", "eye.svg", "panel.svg", "dungeon.png", "iron.png", "stone.png",
+    "jacquard-24-latin-400-normal.woff2", "jersey-25-latin-400-normal.woff2",
+    "torchgate.js", "licenses.txt",
+}
 OFFSETS = [
     ("0x2000", "bootloader.bin"),
     ("0x8000", "partition-table.bin"),
@@ -145,6 +149,7 @@ def main():
         web / "notices.txt", modules / "esptool-js/LICENSE", modules / "pako/LICENSE",
         modules / "atob-lite/LICENSE.md",
         ROOT / "managed_components/joltwallet__littlefs/src/littlefs/LICENSE.md",
+        web / "fonts-OFL.txt",
     ]
     assets = {name: (web / name).read_bytes() for name in ASSETS - {"torchgate.js", "licenses.txt"}}
     assets["torchgate.js"] = (work / "torchgate.js").read_bytes()

@@ -176,7 +176,7 @@ byId("copy").onclick = async () => {
 
 function offer() {
   const { manifest, folder } = build;
-  byId("offered").append(` · Debug ${manifest.revision.slice(0, 12)}`);
+  byId("offered").textContent = `Debug ${manifest.revision.slice(0, 12)}`;
   if (supported) start();
   if (build.digest) {
     byId("local-info").textContent = `Build: ${manifest.revision} · Manifest SHA-256: ${build.digest}`;
@@ -206,7 +206,6 @@ async function init() {
   }
   byId("private").hidden = false;
   if (!supported) return;
-  status("Select manifest.json, app.bin and install.bin together.");
   const access = byId("access");
   const picker = byId("picker");
   access.hidden = false;

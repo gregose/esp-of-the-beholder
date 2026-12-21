@@ -49,13 +49,34 @@ const noop = () => {};
 test("static site carries no build and the staged installer pins one revision", async () => {
   assert.equal(await loadBuild(path => readFile(`../guide/${path}`)), null);
   assert.deepEqual((await readdir("../guide")).sort(),
-    ["eye.svg", "gate.jpg", "index.html", "latest.json", "licenses.txt", "style.css", "torchgate.js"]);
+    ["dungeon.png", "eye.svg", "index.html", "iron.png", "jacquard-24-latin-400-normal.woff2",
+      "jersey-25-latin-400-normal.woff2", "latest.json", "licenses.txt", "panel.svg", "stone.png",
+      "style.css", "torchgate.js"]);
   assert.equal(manifest.revision, process.env.PROJECT_SOURCE_REV);
   assert.equal(folder, `firmware/${manifest.revision}/`);
   await validatePayload(manifest, "app", app);
   await validatePayload(manifest, "install", full);
   await assert.rejects(loadBuild(path => path === "latest.json" ? get(path) : app), /Manifest changed/);
   assert.ok((await getStubJsonByChipName("ESP32-P4", 302)).decodedText.length);
+});
+
+test("both sites include the panel artwork, local fonts and their licenses", async () => {
+  for (const site of ["guide", "installer"]) {
+    const read = file => readFile(`../${site}/${file}`, "utf8");
+    const css = await read("style.css");
+    const html = await read("index.html");
+    const sprites = await read("panel.svg");
+    for (const [, id] of html.matchAll(/href="panel\.svg#([^"]+)"/g)) {
+      assert.ok(sprites.includes(`<symbol id="${id}"`), `Missing ${id} in ${site}`);
+    }
+    for (const [, asset] of css.matchAll(/url\(([^)]+)\)/g)) {
+      assert.ok((await readFile(`../${site}/${asset}`)).length);
+    }
+    const licenses = await read("licenses.txt");
+    assert.match(licenses, /soft-type-jacquard/);
+    assert.match(licenses, /soft-type-jersey/);
+    assert.match(licenses, /SIL OPEN FONT LICENSE Version 1\.1/);
+  }
 });
 
 test("local selection pins all three files and rejects incomplete, mixed and malformed builds", async () => {

@@ -1,78 +1,86 @@
 <!doctype html>
 <!--
-Thesis: re-enter the boot gate to update one handheld, without a board picker.
-Own-world: torchlit masonry, an emerald circuit eye and stepped brass edges.
-Story: save, check the actual device, authorize one write, see verification.
-First viewport: illustrated left leaf, operational right leaf and a four-room map.
-Form: a two-page spread, with both choices side by side even on phones.
+Thesis: install or update one touchscreen from a dungeon command panel.
+Own-world: torchlit masonry, dithered gate, brass commands and a green file key.
+Story: choose a mode and build, check the board, authorize one write, verify it.
+First viewport: the gate beside the controls, with the progress track underneath.
+Form: A1 carved panel; stack the gate above both equal commands on narrow screens.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ESP of the Beholder · Installer and field guide</title>
   <link rel="icon" href="eye.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="torchgate.js"></script>
 </head>
 <body>
-  <header class="frame">
-    <a class="brand" href="#gate">ESP of the Beholder</a>
-    <a href="#guide"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M14 6Q8 2 2 4v15q6-2 12 2 6-4 12-2V4q-6-2-12 2v15M6 8l5 1m-5 3 5 1m6-4 5-1m-5 5 5-1"/></svg>Field guide</a>
-  </header>
   <main>
     <section id="gate" aria-labelledby="title">
-      <div class="frame spread">
-        <div class="art" role="img" aria-label="Four adventurers approach a torchlit gate beneath a green circuit eye"></div>
+      <div class="panel">
+        <div class="trim" aria-hidden="true">
+          <svg><use href="panel.svg#corner"/></svg><svg><use href="panel.svg#corner"/></svg>
+          <svg><use href="panel.svg#corner"/></svg><svg><use href="panel.svg#corner"/></svg>
+        </div>
+        <header>
+          <a class="brand" href="#gate" aria-label="ESP of the Beholder">
+            <svg class="torch" aria-hidden="true"><use href="panel.svg#torch"/></svg>
+            <svg class="esp" aria-hidden="true"><use href="panel.svg#esp"/></svg>
+            <span>of the</span> Beholder
+            <svg class="torch" aria-hidden="true"><use href="panel.svg#torch"/></svg>
+          </a>
+        </header>
+        <div class="art" role="img" aria-label="Four adventurers approach a torchlit gate beneath a green circuit eye">
+          <div class="trim" aria-hidden="true">
+            <svg><use href="panel.svg#corner"/></svg><svg><use href="panel.svg#corner"/></svg>
+            <svg><use href="panel.svg#corner"/></svg><svg><use href="panel.svg#corner"/></svg>
+          </div>
+        </div>
         <div class="leaf">
-          <h1 id="title">Installer</h1>
+          <h1 id="title">
+            <svg aria-hidden="true"><use href="panel.svg#wing"/></svg>
+            Installer
+            <svg aria-hidden="true"><use href="panel.svg#wing"/></svg>
+          </h1>
           <div class="board">
-            <svg viewBox="0 0 112 68" role="img" aria-label="Landscape touchscreen">
-              <rect x="2" y="3" width="106" height="62" rx="4"/>
-              <rect x="7" y="7" width="96" height="54" fill="#102821"/>
-              <path d="m14 25 11-11m-9 17 6-6" opacity=".65"/>
-              <path class="touch" d="M48 36a11 11 0 1 1 15-1M51 32a6 6 0 1 1 9 0"/>
-              <path d="M60 58 46 44q-2-4 3-4l5 4V29q3-5 6 0v10q3-5 6-1 4-3 7 1 5-2 6 3v10l-3 6z" fill="#06110e" stroke-linejoin="round"/>
-            </svg>
-            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">Upper <span>USB-C</span> port, farthest from the power LED</small></div>
+            <svg role="img" aria-label="Landscape touchscreen"><use href="panel.svg#screen"/></svg>
+            <div>
+              <div id="board-name">Waveshare ESP32-P4<span>-WIFI6-Touch-LCD-5</span></div>
+              <small>Upper USB-C, farthest from power LED</small>
+              <small id="offered"></small>
+            </div>
           </div>
           <fieldset id="modes" aria-label="Installation type">
-            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases saves and settings</small></label>
-            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps saves and settings</small></label>
+            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases saves &amp; settings</small></label>
+            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps saves &amp; settings</small></label>
           </fieldset>
           <p id="status" role="status" aria-live="polite"></p>
           <noscript>Enable JavaScript to use the installer.</noscript>
           <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
-          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off">My board matches the model above.</label>
+          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off" aria-describedby="board-name">My board matches the model above.</label>
           <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this erases all onboard saves and settings.</label>
           <button id="action" class="primary" hidden></button>
           <input id="picker" type="file" multiple accept=".json,.bin" aria-label="Build files" hidden>
-          <button id="access" class="primary" hidden>Choose build files</button>
+          <button id="access" class="primary" title="Select manifest.json, app.bin and install.bin together." aria-describedby="file-list" hidden>Choose files</button>
           <a id="checksum" href="#downloads" hidden>Compare checksum</a>
           <button id="copy" class="link" hidden>Copy desktop link</button> <span role="status" id="copied"></span>
           <button id="cancel" class="link" hidden>Disconnect</button>
+          <ol class="map" aria-label="Installation progress">
+            <li title="Connect"><svg aria-hidden="true"><use href="panel.svg#key"/></svg><span>Connect</span></li>
+            <li title="Check"><svg aria-hidden="true"><use href="panel.svg#lens"/></svg><span>Check</span></li>
+            <li title="Write"><svg aria-hidden="true"><use href="panel.svg#quill"/></svg><span>Write</span></li>
+            <li title="Verify"><svg aria-hidden="true"><use href="panel.svg#shield"/></svg><span>Verify</span></li>
+          </ol>
         </div>
+        <nav aria-label="Installer help">
+          <a href="#downloads" aria-label="Builds and licenses">Builds</a>
+          <a href="#guide"><svg aria-hidden="true"><use href="panel.svg#book"/></svg>Guide</a>
+          <a href="#help" aria-label="Help with USB">Help</a>
+        </nav>
       </div>
-      <ol class="map" aria-label="Installation progress">
-        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M12 30v-9l-6-3v-7h16v7l-6 3v9M10 11V4h8v7m-6-5v2m4-2v2M7 16h14"/></svg></span>Connect</li>
-        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><circle cx="15" cy="13" r="9"/><path d="m21 19 9 9M10 14l4 3 6-8"/></svg></span>Check</li>
-        <li><span><svg viewBox="0 0 32 32" aria-hidden="true" shape-rendering="crispEdges">
-          <g stroke="none">
-            <path fill="#81512a" d="M2 10h15v3h7v12h2v4h-2v2H3v-2H1v-4h2V16H1v-5h1z"/>
-            <path fill="#d5a75b" d="M2 11h13v2H5v11h16v-6h2v7h2v3h-2v1H4v-1H2v-3h2V14H2z"/>
-            <path fill="#ffe3a0" d="M3 11h12v1H3zm3 3h8v3h5v6H6zm-3 11h19v1H3z"/>
-            <path fill="#58351f" d="M5 25h2v3H5zm3-9h4v1H8zm0 3h2v1H8zm3 2h6v1h-6z"/>
-            <path fill="#59432d" d="M9 22v-3h2v-3h2v-5h2V8h2V6h3V4h4V2h7v6h-2v4h-2v2h-3v2h-4v2h-6v2h-2v2z"/>
-            <path fill="#c3b583" d="M14 16v-5h2V8h2V7h3V5h4V3h5v4h-2v4h-3v2h-3v2h-5v2h-3z"/>
-            <path fill="#fffae1" d="M15 14v-3h2V9h2V7h3V6h4V4h3v1h-2v2h-4v2h-3v2h-2v2h-2v1z"/>
-            <path fill="#835129" d="M10 21v-2h2v-2h2v-2h2v-2h2v-2h2V9h3V7h3v1h-2v2h-3v2h-2v2h-2v2h-2v2h-2v2h-2v1z"/>
-          </g>
-        </svg></span>Write</li>
-        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M18 2l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/></svg></span>Verify</li>
-      </ol>
-      <nav aria-label="Installer help"><a href="#downloads">Builds &amp; licenses</a><a href="#help">USB help</a></nav>
     </section>
     <section id="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">Field guide</h2>
@@ -95,7 +103,8 @@ Form: a two-page spread, with both choices side by side even on phones.
     <section id="downloads">
       <h2>Builds &amp; licenses</h2>
       <div id="private" hidden>
-        <p>Download the <strong>esp-of-the-beholder</strong> artifact from a trusted <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/firmware.yml">Firmware CI/CD</a> run on <code>main</code> or a <code>ci/*</code> test branch. Extract it into an empty folder, then <a href="#gate">choose all three files</a> in <code>firmware/&lt;revision&gt;/</code>.</p>
+        <p>Download the <strong>esp-of-the-beholder</strong> artifact from a trusted <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/firmware.yml">Firmware CI/CD</a> run on <code>main</code> or a <code>ci/*</code> test branch. Extract it into an empty folder.</p>
+        <p id="file-list">From <code>firmware/&lt;revision&gt;/</code>, <a href="#gate">choose</a> <code>manifest.json</code>, <code>app.bin</code> and <code>install.bin</code> together.</p>
         <p>Compare the manifest SHA-256 with the run summary before connecting. Reload to switch builds.</p>
         <p id="local-info"></p>
         <p>For local setup and licenses, see <code>install.txt</code>, <code>GPL.txt</code> and <code>firmware-notices.txt</code> in the extracted folder.</p>
@@ -107,9 +116,11 @@ Form: a two-page spread, with both choices side by side even on phones.
         <p>Modified ScummVM v2026.4.0 · <a href="GPL.txt">GPLv3 or later</a> · <a href="firmware-notices.txt">Third-party notices</a></p>
       </div>
       <p><a href="licenses.txt">Browser software licenses</a></p>
+      <p><a href="#gate">Back to installer</a></p>
     </section>
     <section id="help">
       <h2>USB help</h2>
+      <p>Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only.</p>
       <p>With the buttons on top, connect a data cable to the <strong>upper USB-C port (USB TO UART)</strong>, farthest from the power LED. The lower port is USB OTG.</p>
       <p>Use desktop Chrome or Edge over HTTPS or localhost. Close other tabs and serial monitors using the port. Select the ESP32-P4, not the ESP32-C6.</p>
       <p>Keep USB connected during writing and verification. Checks can take several minutes. After a check without a write, power-cycle the board to play.</p>

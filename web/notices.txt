@@ -9,4 +9,7 @@ pako (MIT), atob-lite (MIT) and @wasm-os/mklfs 0.1.0 (MIT).
 The latter includes littlefs (BSD-3-Clause).
 https://github.com/karaxuna/wasm-os/tree/399b99abc27f63c25dc40ebbf724022af2ea3d8e/mklfs
 
-The Apache, MIT and BSD license texts follow.
+Jacquard 24 and Jersey 25 (Latin, regular), The Soft Type Project Authors.
+The fonts are distributed under the SIL Open Font License 1.1.
+
+The Apache, MIT, BSD and font license texts follow.
