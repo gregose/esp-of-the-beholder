@@ -5,17 +5,25 @@ import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 export const APP = 0x10000;
 export const DATA = 0xc10000;
 export const END = DATA + 0x800000;
+export const WRITE_BLOCK = 0x4000;
 export const BOARD = "waveshare-esp32-p4-wifi6-touch-lcd-5";
 const LAYOUT = "da26ada3155607e6c6bf9f0e891e733eaec7cd91262cc3903cd32c05fbbdcaa5";
 const ENGINE = "6b2cc168d3201305039e78bc067f3cd10c1267d3c12a8aad12ab0656920318a8";
 const BOOT = "39b4fd96942e50e08d05e33ce10f1b9b8aff7a65a7eb7da7dd7fbb79d31aca6a";
-// Only this exact pre-Torchgate pairing is known to use the same save format.
-const PREVIOUS = {
-  revision: "478597bbaa6a6f3e93c985ee9510e84b02a4a9cc",
-  boot: "5e7935675bb4f17e78fc8967601ba899e02a81af2318c95d8f3f34fc282241eb",
-  size: 4549744,
-  sha256: "a6e1b628507c7ed7bec3e7cdb0c32481492348ef27642a1a442920f5543754b7",
-};
+// These pre-Torchgate apps were installed over the same original bootloader.
+const ORIGINAL_BOOT = "5e7935675bb4f17e78fc8967601ba899e02a81af2318c95d8f3f34fc282241eb";
+const PREVIOUS = [
+  {
+    revision: "478597bbaa6a6f3e93c985ee9510e84b02a4a9cc",
+    size: 4549744,
+    sha256: "a6e1b628507c7ed7bec3e7cdb0c32481492348ef27642a1a442920f5543754b7",
+  },
+  {
+    revision: "2e24397608b03e44780b495ca287a916adfffa79",
+    size: 4552704,
+    sha256: "902e76557d5cfe42058628e5b316b79e3bc2e685d63b9c759d4cb36ddb7260cb",
+  },
+];
 const SHA = /^[a-f0-9]{64}$/;
 const REVISION = /^[a-f0-9]{40}$/;
 
@@ -37,14 +45,14 @@ const encoded = new TextEncoder();
 export async function validateManifest(m, revision) {
   const invalid = "Unrecognized build. Get a fresh installer.";
   requireCheck(m?.format === 1 && m.board === BOARD && m.target === "esp32p4" &&
-    m.profile === "debug" && REVISION.test(revision) && m.revision === revision, invalid);
+    m.profile === "debug" && typeof revision === "string" && REVISION.test(revision) && m.revision === revision, invalid);
   const c = m.compatibility;
   requireCheck(c?.layout === LAYOUT && c.engine === ENGINE && c.saveFormat === 1 &&
     c.boot === BOOT && c.id === await sha(encoded.encode(`1:${BOOT}:${LAYOUT}:${ENGINE}`)), invalid);
   for (const mode of ["app", "install"]) {
     const f = m.files?.[mode];
-    requireCheck(f?.path === `${mode}.bin` && SHA.test(f.sha256) && Number.isSafeInteger(f.size) &&
-      (mode === "app" ? f.offset === APP && f.size > 0 && Math.ceil(f.size / 4096) * 4096 <= DATA - APP
+    requireCheck(f?.path === `${mode}.bin` && typeof f.sha256 === "string" && SHA.test(f.sha256) && Number.isSafeInteger(f.size) &&
+      (mode === "app" ? f.offset === APP && f.size > 0 && Math.ceil(f.size / WRITE_BLOCK) * WRITE_BLOCK <= DATA - APP
         : f.offset === 0 && f.size === END), invalid);
   }
   return m;
@@ -137,7 +145,7 @@ async function checkLayout(bytes, m, fresh) {
     "Partition table differs. Do not overwrite your saves.");
   const boot = bytes.subarray(0, 0x6000);
   const fingerprint = await sha(boot);
-  requireCheck(fingerprint === m.compatibility.boot || (!fresh && fingerprint === PREVIOUS.boot),
+  requireCheck(fingerprint === m.compatibility.boot || (!fresh && fingerprint === ORIGINAL_BOOT),
     "Unrecognized bootloader. Use USB help.");
   await checkImage(boot);
   return fingerprint;
@@ -155,8 +163,16 @@ export async function validatePayload(m, mode, bytes) {
     await checkEngine(bytes.subarray(DATA), true);
     app = bytes.subarray(APP, APP + m.files.app.size);
     requireCheck(await sha(app) === m.files.app.sha256, "The two app images differ.");
+    for (const [start, stop] of [[0, 0x2000], [0x8c00, APP], [APP + app.length, DATA]]) {
+      requireCheck(bytes.subarray(start, stop).every(b => b === 0xff), "Unexpected data outside install partitions.");
+    }
   }
   requireCheck(await checkApp(app) === m.revision.slice(0, 16), "App revision differs.");
+}
+
+export function previousRevision(boot, size, fingerprint) {
+  if (boot !== ORIGINAL_BOOT) return;
+  return PREVIOUS.find(entry => entry.size === size && entry.sha256 === fingerprint)?.revision;
 }
 
 export async function inspectUpdate(read, m, retry, progress) {
@@ -170,9 +186,8 @@ export async function inspectUpdate(read, m, retry, progress) {
   const size = await imageSize((offset, count) => read(APP + offset, count), DATA - APP);
   const app = await read(APP, size, progress);
   const fingerprint = await sha(app);
-  if (boot === PREVIOUS.boot && size === PREVIOUS.size && fingerprint === PREVIOUS.sha256) {
-    return { revision: PREVIOUS.revision.slice(0, 16), current: false, boot };
-  }
+  const previous = previousRevision(boot, size, fingerprint);
+  if (previous) return { revision: previous.slice(0, 16), current: false, boot };
   const revision = await checkApp(app);
   return { revision, current: fingerprint === m.files.app.sha256, boot };
 }

@@ -1,4 +1,4 @@
-Torchgate browser installer
+ESP of the Beholder browser installer
 
 Espressif esptool-js 0.7.1, Copyright (c) 2023 Espressif Systems (Shanghai) Co. Ltd.
 Includes esp-flasher-stub v1.2.2. Both used under Apache-2.0.

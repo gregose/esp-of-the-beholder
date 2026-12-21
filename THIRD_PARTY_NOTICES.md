@@ -20,6 +20,6 @@ access to the exact corresponding source and build/install scripts and review
 the applicable GPLv3 source and Installation Information requirements. This
 is a technical checklist, not a legal determination.
 
-## Torchgate
+## Browser installer
 
 The browser installer bundles Espressif esptool-js and esp-flasher-stub (Apache-2.0), pako and atob-lite (MIT), and @wasm-os/mklfs (MIT) with littlefs (BSD-3-Clause). See [web/notices.txt](web/notices.txt) and the generated `licenses.txt` for credits and license texts. The npm lock pins the exact browser dependencies. The firmware package also includes `GPL.txt`, `firmware-notices.txt` with ESP-IDF and component terms, and `install.txt`. Its source link identifies the matching project revision, not the tip of a moving branch.

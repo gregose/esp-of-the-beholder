@@ -5,7 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 import { getStubJsonByChipName } from "esptool-js";
-import { APP, DATA, END, loadBuild, loadLocal, sha, validateManifest, validatePayload } from "./firmware.js";
+import { APP, DATA, END, loadBuild, loadLocal, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
 import { bootStatus, identify, makeReader, prepare } from "./device.js";
 
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
@@ -80,6 +80,9 @@ test("local selection pins all three files and rejects incomplete, mixed and mal
 });
 
 test("reject tampered metadata, paths, erase bounds and changed signed-off layout", async () => {
+  const exact = structuredClone(manifest);
+  exact.files.app.size = DATA - APP;
+  await validateManifest(exact, manifest.revision);
   for (const mutate of [
     m => m.board = "sunton", m => m.target = "esp32c6", m => m.profile = "performance",
     m => m.files.app.size = DATA - APP + 1, m => m.files.app.size = 0, m => m.files.app.offset = 0,
@@ -94,6 +97,23 @@ test("reject tampered metadata, paths, erase bounds and changed signed-off layou
   const copy = structuredClone(manifest);
   copy.files.app.sha256 = "0".repeat(64);
   await assert.rejects(validatePayload(copy, "install", full), /differ/);
+  const extra = full.slice();
+  extra[0x9000] = 0;
+  const altered = structuredClone(manifest);
+  altered.files.install.sha256 = await sha(extra);
+  await assert.rejects(validatePayload(altered, "install", extra), /outside install/);
+});
+
+test("only the two recorded app-only installs match the original bootloader", () => {
+  const boot = "5e7935675bb4f17e78fc8967601ba899e02a81af2318c95d8f3f34fc282241eb";
+  const first = "a6e1b628507c7ed7bec3e7cdb0c32481492348ef27642a1a442920f5543754b7";
+  const current = "902e76557d5cfe42058628e5b316b79e3bc2e685d63b9c759d4cb36ddb7260cb";
+  assert.equal(previousRevision(boot, 4549744, first), "478597bbaa6a6f3e93c985ee9510e84b02a4a9cc");
+  assert.equal(previousRevision(boot, 4552704, current), "2e24397608b03e44780b495ca287a916adfffa79");
+  assert.equal(previousRevision(boot, 4549744, current), undefined);
+  assert.equal(previousRevision(boot, 4552704, first), undefined);
+  assert.equal(previousRevision(manifest.compatibility.boot, 4552704, current), undefined);
+  assert.equal(previousRevision(boot, 4552704, "0".repeat(64)), undefined);
 });
 
 test("even with matching partitions, unknown apps, bootloaders and changed kyra.dat block updates", async () => {
@@ -145,6 +165,11 @@ test("ROM identity and security fail closed before any flash operations", async 
       usesUsbOtg: () => false, usesUsbJtagSerial: () => false, readMac: () => "02:00:00:00:00:01",
     },
     detectChip: noop, secureDownloadMode: false, changeBaud: noop, detectFlashSize: () => "32MB",
+    FLASH_WRITE_SIZE: 0x4000,
+    checkCommand(name, command, bytes) {
+      assert.equal(command, 0x0b);
+      assert.equal(new DataView(bytes.buffer).getUint32(4, true), 32 * 1024 * 1024);
+    },
     getSecurityInfo() { return this.info; },
     info: { flags: 0, chipId: 18, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
     runStub() { this.IS_STUB = true; },
@@ -154,7 +179,8 @@ test("ROM identity and security fail closed before any flash operations", async 
     r => r.chip.CHIP_NAME = "ESP32-C6", r => r.chip.getChipRevision = () => 299,
     r => r.info.flags = 1, r => r.info.flashCryptCnt = 1, r => delete r.info.keyPurposes,
     r => r.chip.usesUsbOtg = () => true, r => r.detectFlashSize = () => "16MB",
-    r => r.info.chipId = null, r => r.runStub = noop,
+    r => r.info.chipId = null, r => r.runStub = noop, r => r.syncStubDetected = true,
+    r => r.FLASH_WRITE_SIZE *= 2, r => r.checkCommand = () => { throw new Error("SPI setup failed"); },
   ]) {
     const loader = rom();
     mutate(loader);
@@ -167,7 +193,9 @@ test("short reads fail and startup requires the expected revision plus selector 
   await assert.rejects(reader(APP, 128), /Incomplete/);
   const log = `beholder: source=${manifest.revision} idf=v6.1.1 target=esp32p4`;
   assert.equal(bootStatus(log, manifest.revision), "revision");
-  const ready = `${log}\nbeholder: display initialization: ESP_OK\nbeholder: engine-data LittleFS mounted:\nboot-ui: eob2:`;
+  const ready = `${log}\nbeholder: display initialization: ESP_OK\nbeholder: touch initialization: ESP_OK\n` +
+    "beholder: engine-data LittleFS mounted:\nbeholder: game scan: 1/2 found in 2 ms\nboot-ui: eob2:";
   assert.equal(bootStatus(ready, manifest.revision), "ready");
+  assert.equal(bootStatus(ready.replace("1/2", "0/2"), manifest.revision), "revision");
   assert.equal(bootStatus(ready, "0".repeat(40)), "unknown");
 });

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ESPLoader, Transport } from "esptool-js";
-import { inspectUpdate, requireCheck, sha, validatePayload } from "./firmware.js";
+import { inspectUpdate, requireCheck, sha, validatePayload, WRITE_BLOCK } from "./firmware.js";
 
 export async function identify(loader) {
   await loader.detectChip();
   const chip = loader.chip;
-  requireCheck(chip?.CHIP_NAME === "ESP32-P4" && chip.IMAGE_CHIP_ID === 18 && !loader.IS_STUB,
+  requireCheck(chip?.CHIP_NAME === "ESP32-P4" && chip.IMAGE_CHIP_ID === 18 &&
+    !loader.IS_STUB && !loader.syncStubDetected,
     "Wrong chip or not in ROM mode. Select the ESP32-P4 USB-to-UART port, never the C6.");
   const info = await loader.getSecurityInfo();
   requireCheck(info?.chipId === 18 && info.flags === 0 && info.flashCryptCnt === 0 &&
@@ -22,8 +23,13 @@ export async function identify(loader) {
   await chip.postConnect(loader);
   await loader.runStub();
   await loader.changeBaud();
-  requireCheck(loader.IS_STUB === true && await chip.readMac(loader) === id &&
+  requireCheck(loader.IS_STUB === true && loader.FLASH_WRITE_SIZE === WRITE_BLOCK && await chip.readMac(loader) === id &&
     await loader.detectFlashSize() === "32MB", "Could not confirm the same device with 32 MB flash.");
+  // esptool-js detects capacity but does not send esptool's SPI_SET_PARAMS.
+  // The LittleFS region crosses the 16 MiB boundary. Configure the stub in RAM.
+  const params = new DataView(new ArrayBuffer(24));
+  [0, 32 * 1024 * 1024, 65536, 4096, 256, 0xffff].forEach((value, i) => params.setUint32(i * 4, value, true));
+  await loader.checkCommand("configure 32 MB SPI flash", 0x0b, new Uint8Array(params.buffer));
   return { id, revision };
 }
 
@@ -49,7 +55,9 @@ export function bootStatus(log, revision) {
   const current = log.slice(log.lastIndexOf("beholder: source="));
   if (!current.startsWith(`beholder: source=${revision} idf=v6.1.1 target=esp32p4`)) return "unknown";
   return current.includes("beholder: display initialization: ESP_OK") &&
-    current.includes("beholder: engine-data LittleFS mounted:") && current.includes("boot-ui: eob2:")
+    current.includes("beholder: touch initialization: ESP_OK") &&
+    current.includes("beholder: engine-data LittleFS mounted:") &&
+    /beholder: game scan: [12]\/2 found/.test(current) && current.includes("boot-ui: eob2:")
     ? "ready" : "revision";
 }
 

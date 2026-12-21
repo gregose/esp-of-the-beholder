@@ -57,8 +57,7 @@ header::before { content: ""; flex: 1; height: 1px; background: var(--brass); or
 header a:last-child { order: 2; font-size: .86em; white-space: nowrap }
 main { display: flex; flex-direction: column }
 .spread { display: grid; grid-template-columns: 48% 1fr }
-.art { background: center / cover url(gate.jpg) }
-.art { min-height: clamp(30rem, 39vw, 36rem); border-right: 3px double var(--gold) }
+.art { background: center / cover url(gate.jpg); min-height: clamp(30rem, 39vw, 36rem); border-right: 3px double var(--gold) }
 .leaf { padding: clamp(1.6rem, 3vw, 3rem); align-self: center }
 h1, h2, h3, p { margin: 0 }
 h1, h2 { font-size: clamp(2.4rem, 3.65vw, 3.25rem); letter-spacing: -.035em; line-height: 1.08; text-wrap: balance }
@@ -66,11 +65,14 @@ p { margin-top: .85em }
 #intro { font-size: 1.15rem; line-height: 1.4 }
 .board { margin: 1.3rem 0; line-height: 1.35; gap: .85em; font-size: clamp(1rem, 1.45vw, 1.24rem) }
 .board svg { width: 4.9em; height: auto; flex: none }
+.board span { white-space: nowrap }
 .touch { stroke: var(--gold) }
 #modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .65em; border: 0; margin: 0; padding: 0; min-width: 0 }
 #modes label {
   display: grid;
   grid-template-columns: auto 1fr;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
   gap: .45rem;
   margin: 0;
   padding: .85em;
@@ -158,11 +160,11 @@ code { font-size: .88em; color: #addcc4 }
   .art { min-height: 0; height: clamp(9rem, 43vw, 15rem); background-position: center 6%; border: 0; border-bottom: 3px double var(--gold) }
   .spread { display: block }
   .leaf { padding: 1.05rem }
-  h1, h2 { font-size: 1.95rem }
+  h1, h2 { font-size: clamp(1.45rem, 7.2vw, 1.95rem) }
   .board { margin: 1rem 0; font-size: .96rem }
   .board svg { width: 4.2em }
   #modes { gap: .45rem }
-  #modes label { padding: .65rem; gap: .35rem; align-content: start }
+  #modes label { padding: .6rem; gap: .35rem }
   #modes small { font-size: .84rem }
   #intro, #status { font-size: 1rem }
   #instructions { margin-right: 1em }

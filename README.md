@@ -2,7 +2,7 @@
 
 Handheld Eye of the Beholder I and II on a five-inch touchscreen. Bring your own DOS game files on microSD. The roadmap lives in [GitHub issue #22](https://github.com/gregose/esp-of-the-beholder/issues/22).
 
-For the **Waveshare ESP32-P4-WIFI6-Touch-LCD-5**, see [Torchgate setup, the field guide and private build instructions](docs/build.md#torchgate). The Web Serial installer is awaiting device validation. The Sunton remains the default for local builds and is not a Torchgate target.
+For the **Waveshare ESP32-P4-WIFI6-Touch-LCD-5**, see [the installer, field guide and private build instructions](docs/build.md#browser-installer). The Web Serial installer is awaiting device validation. The Sunton remains the default for local builds and is not supported by the installer.
 
 ## On the Sunton
 

@@ -16,6 +16,7 @@ BOARD = "waveshare-esp32-p4-wifi6-touch-lcd-5"
 APP = 0x10000
 DATA = 0xC10000
 END = DATA + 0x800000
+WRITE_BLOCK = 0x4000
 ASSETS = {"index.html", "gate.jpg", "style.css", "eye.svg", "torchgate.js", "licenses.txt"}
 OFFSETS = [
     ("0x2000", "bootloader.bin"),
@@ -56,7 +57,7 @@ def check_layout(table):
 def check_segments(image, app, table, data):
     require(len(image) == END and len(data) == END - DATA and len(table) == 0xc00,
             "Incomplete or oversized merged layout")
-    require(0 < len(app) and (len(app) + 4095) // 4096 * 4096 <= DATA - APP,
+    require(0 < len(app) and (len(app) + WRITE_BLOCK - 1) // WRITE_BLOCK * WRITE_BLOCK <= DATA - APP,
             "App does not fit the factory partition")
     for offset, segment in [(0x8000, table), (APP, app), (DATA, data)]:
         require(image[offset:offset + len(segment)] == segment, "Mismatched merged segment")
@@ -155,7 +156,8 @@ def main():
     binary_files["install.txt"] = (web / "install.txt").read_bytes()
     components = ROOT / "managed_components"
     notices = [(ROOT / "THIRD_PARTY_NOTICES.md").read_bytes(), Path(os.environ["IDF_PATH"], "LICENSE").read_bytes()]
-    for name in ("espressif__esp_codec_dev/LICENSE", "espressif__i2c_bus/license.txt",
+    for name in ("espressif__cmake_utilities/license.txt", "georgik__ogg/ogg/COPYING",
+                 "espressif__esp_codec_dev/LICENSE", "espressif__i2c_bus/license.txt",
                  "espressif__libpng/LICENSE", "espressif__libpng/libpng/LICENSE",
                  "espressif__zlib/LICENSE", "espressif__zlib/zlib/LICENSE", "joltwallet__littlefs/LICENSE",
                  "joltwallet__littlefs/src/littlefs/LICENSE.md", "waveshare__esp_lcd_hx8394/license.txt"):

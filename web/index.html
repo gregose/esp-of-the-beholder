@@ -4,7 +4,7 @@ Thesis: re-enter the boot gate to update one handheld, without a board picker.
 Own-world: torchlit masonry, an emerald circuit eye and stepped brass edges.
 Story: save, check the actual device, authorize one write, see verification.
 First viewport: illustrated left leaf, operational right leaf and a four-room map.
-Form: the supplied Torchgate spread, with both choices side by side even on phones.
+Form: a two-page spread, with both choices side by side even on phones.
 -->
 <html lang="en">
 <head>
@@ -12,7 +12,7 @@ Form: the supplied Torchgate spread, with both choices side by side even on phon
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Torchgate · ESP of the Beholder</title>
+  <title>ESP of the Beholder · Installer and field guide</title>
   <link rel="icon" href="eye.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="torchgate.js"></script>
@@ -27,7 +27,7 @@ Form: the supplied Torchgate spread, with both choices side by side even on phon
       <div class="frame spread">
         <div class="art" role="img" aria-label="Four adventurers approach a torchlit gate beneath a green circuit eye"></div>
         <div class="leaf">
-          <h1 id="title">Torchgate installer</h1>
+          <h1 id="title">Installer</h1>
           <div class="board">
             <svg viewBox="0 0 112 68" role="img" aria-label="Landscape touchscreen">
               <rect x="2" y="3" width="106" height="62" rx="4"/>
@@ -36,17 +36,17 @@ Form: the supplied Torchgate spread, with both choices side by side even on phon
               <path class="touch" d="M48 36a11 11 0 1 1 15-1M51 32a6 6 0 1 1 9 0"/>
               <path d="M60 58 46 44q-2-4 3-4l5 4V29q3-5 6 0v10q3-5 6-1 4-3 7 1 5-2 6 3v10l-3 6z" fill="#06110e" stroke-linejoin="round"/>
             </svg>
-            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">5-inch touchscreen · USB-to-UART</small></div>
+            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">5-inch touchscreen · <span>USB-to-UART</span></small></div>
           </div>
           <fieldset id="modes" aria-label="Installation type">
-            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Replaces onboard saves and settings</small></label>
-            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps compatible saves and settings</small></label>
+            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases onboard saves and settings</small></label>
+            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps onboard saves and settings</small></label>
           </fieldset>
           <p id="intro">Save before connecting USB. Changing power can restart the handheld.</p>
           <p id="status" role="status" aria-live="polite">Looking for a build…</p>
           <noscript>Enable JavaScript to check for a build. The field guide is available below.</noscript>
           <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
-          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off">I checked the model on the board and saved my game.</label>
+          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off">I checked the model on the board and it matches the one above.</label>
           <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this replaces all onboard saves and settings.</label>
           <button id="action" class="primary" hidden></button>
           <input id="picker" type="file" multiple accept=".json,.bin" aria-label="Build files" hidden>
@@ -85,7 +85,7 @@ Form: the supplied Torchgate spread, with both choices side by side even on phon
     <section id="downloads">
       <h2>Builds &amp; licenses</h2>
       <div id="private" hidden>
-        <p>With repository access, download the <strong>torchgate</strong> artifact from a successful main run in <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/torchgate.yml">GitHub Actions</a>. Extract it into an empty folder. Open <code>firmware/</code>, then the revision folder. <a href="#gate">Choose all three files together</a>: <code>manifest.json</code>, <code>app.bin</code> and <code>install.bin</code>. Compare the manifest SHA-256 below with the run summary before connecting. Reload to choose another build.</p>
+        <p>With repository access, download the <strong>esp-of-the-beholder</strong> artifact from a successful main run in <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/torchgate.yml">GitHub Actions</a>. Extract it into an empty folder. Open <code>firmware/</code>, then the revision folder. <a href="#gate">Choose all three files together</a>: <code>manifest.json</code>, <code>app.bin</code> and <code>install.bin</code>. Compare the manifest SHA-256 below with the run summary before connecting. Reload to choose another build.</p>
         <p>For local use instead, run <code>python3 -m http.server 8000 --bind 127.0.0.1</code> from the extracted folder and visit <a href="http://127.0.0.1:8000/">127.0.0.1:8000</a>. Stop with Ctrl+C. Never serve your checkout.</p>
         <p id="local-info"></p>
       </div>
@@ -102,7 +102,7 @@ Form: the supplied Torchgate spread, with both choices side by side even on phon
       <p>Use current desktop Chrome or Edge over HTTPS or localhost. Close serial monitors and other tabs using the port. Check the USB-to-UART label, use a data cable and choose the ESP32-P4, never the companion ESP32-C6. A cable or port change may reset the unit.</p>
       <p>Checking and verifying can take several minutes. Leave the tab open and keep power steady. After checking without writing, disconnect and power-cycle to return to the game.</p>
       <p><strong>An interrupted write can prevent startup.</strong> For an app update, keep this tab open and reconnect the same handheld for an app-only retry. To return to an older compatible app, open its retained installer and choose Update. If the original installation can’t be identified, stop and seek help with save-preserving recovery. Never choose first install as a shortcut.</p>
-      <p>This browser flashing path still needs on-device validation. A successful write does not prove the display, controls or game work. <a href="#gate">Return to Torchgate</a></p>
+      <p>This browser flashing path still needs on-device validation. A successful write does not prove the display, controls or game work. <a href="#gate">Return to the installer</a></p>
     </section>
   </main>
 </body>

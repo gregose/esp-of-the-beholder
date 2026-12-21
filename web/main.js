@@ -66,8 +66,9 @@ function controls() {
 
 function start() {
   stage(0);
-  status(mode ? "Connect USB-to-UART with a data cable to check the board without writing."
-    : "Choose an installation type to connect. Checking the board won’t write to it.");
+  const message = mode ? "Connect USB-to-UART with a data cable to check the board without writing."
+    : "Choose an installation type to connect. Checking the board won’t write to it.";
+  status(build.digest ? `Files verified locally. Compare the manifest SHA-256 under Builds & licenses with your Actions run. ${message}` : message);
   controls();
 }
 
@@ -159,7 +160,7 @@ modes.onchange = event => {
   mode = event.target.value;
   byId("intro").textContent = mode === "app" ? "Save first. Only the app changes. Connecting USB can restart the handheld."
     : "For a new board only. Installation erases onboard data, not the microSD card. USB can restart the handheld.";
-  if (build && !action.hidden) confirm();
+  if (build && !action.hidden) start();
 };
 window.addEventListener("beforeunload", event => {
   if (busy || retry) event.preventDefault();
@@ -224,7 +225,6 @@ async function init() {
       build = await loadLocal(picker.files);
       access.hidden = byId("instructions").hidden = true;
       offer();
-      status("Files verified locally. Compare the manifest SHA-256 under Builds & licenses with your Actions run.");
     } catch (error) {
       status(`Build rejected. ${error.message}`, true);
       picker.value = "";
