@@ -929,6 +929,7 @@ protected:
 	Graphics::Surface _thumbNail;
 
 	// text
+	bool _choosingDialogueButton;
 	void setupDialogueButtons(int presetfirst, int numStr, va_list &args);
 	void initDialogueSequence();
 	void restoreAfterDialogueSequence();

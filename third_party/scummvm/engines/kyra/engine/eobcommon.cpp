@@ -173,6 +173,7 @@ EoBCoreEngine::EoBCoreEngine(OSystem *system, const GameFlags &flags) : KyraRpgE
 	_touchPadCommand = EoBTouch::kSwipePending;
 	_touchPadFlashing = false;
 	_touchPadFlashUntil = 0;
+	_choosingDialogueButton = false;
 
 	_npcSequenceSub = 0;
 	_moveCounter = 0;
@@ -1992,8 +1993,11 @@ int EoBCoreEngine::runDialogue(int dialogueTextId, int numStr, int loopButtonId,
 			setupDialogueButtons(0, numStr, args);
 		va_end(args);
 
+		// Dialogue polls its own choices without replacing the dungeon button list.
+		_choosingDialogueButton = true;
 		while (res == 0 && !shouldQuit())
 			res = processDialogue();
+		_choosingDialogueButton = false;
 	} while (res == loopButtonId && !shouldQuit());
 
 	if (_flags.platform != Common::kPlatformSegaCD)
