@@ -2,11 +2,12 @@
 import { ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
 import { inspectUpdate, requireCheck, sha, validatePayload, WRITE_BLOCK } from "./firmware.js";
 
-function checkSecurity(info, secureDownloadMode) {
+function checkSecurity(info, secureDownloadMode, lastKey) {
   requireCheck(info?.chipId === 18, "P4 security response has no matching chip type. Reconnect USB.");
-  const { flags, flashCryptCnt, keyPurposes } = info;
+  const { flags, flashCryptCnt, keyPurposes, apiVersion } = info;
   const invalid = "Incomplete P4 security response. Reconnect USB.";
-  requireCheck(Number.isInteger(flags) && flags >= 0 && flags <= 0xffffffff &&
+  requireCheck(lastKey === 5 && Number.isInteger(apiVersion) && apiVersion >= 0 && apiVersion <= 0xffffffff &&
+    Number.isInteger(flags) && flags >= 0 && flags <= 0xffffffff &&
     Number.isInteger(flashCryptCnt) && flashCryptCnt >= 0 && flashCryptCnt <= 0xff &&
     typeof secureDownloadMode === "boolean" && Array.isArray(keyPurposes) && keyPurposes.length === 7, invalid);
 
@@ -15,10 +16,11 @@ function checkSecurity(info, secureDownloadMode) {
   if (flags & SECURITY_INFO_FLAG_MAP.SECURE_BOOT_EN) reasons.push("secure boot");
   if (flags) reasons.push(`ROM flags 0x${flags.toString(16)}`);
   if (flashCryptCnt) reasons.push(`flash encryption counter ${flashCryptCnt}`);
-  // P4 has KEY0..5, but GET_SECURITY_INFO carries seven purpose bytes.
+  // Match esptool's get_security_info: validate all seven wire bytes, but
+  // only indices through EFUSE_MAX_KEY correspond to key blocks on this chip.
   for (const [index, purpose] of keyPurposes.entries()) {
     requireCheck(Number.isInteger(purpose) && purpose >= 0 && purpose <= 0xff, invalid);
-    if (purpose) reasons.push(index === 6 ? `seventh ROM purpose byte ${purpose}` : `KEY${index} purpose ${purpose}`);
+    if (index <= lastKey && purpose) reasons.push(`KEY${index} purpose ${purpose}`);
   }
   requireCheck(!reasons.length, `P4 security check blocked: ${reasons.join(", ")}. See USB help.`);
 }
@@ -29,7 +31,7 @@ export async function identify(loader) {
   requireCheck(chip?.CHIP_NAME === "ESP32-P4" && chip.IMAGE_CHIP_ID === 18 &&
     !loader.IS_STUB && !loader.syncStubDetected,
     "Wrong chip or not in ROM mode. Select the ESP32-P4 USB-to-UART port, never the C6.");
-  checkSecurity(await loader.getSecurityInfo(), loader.secureDownloadMode);
+  checkSecurity(await loader.getSecurityInfo(), loader.secureDownloadMode, chip.EFUSE_MAX_KEY);
   const revision = await chip.getChipRevision(loader);
   requireCheck(Number.isInteger(revision) && revision >= 300 && revision <= 399,
     "This build needs ESP32-P4 revision 3.0 through 3.99.");

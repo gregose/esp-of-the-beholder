@@ -83,6 +83,12 @@ function resetChoices() {
   model.checked = erase.checked = false;
 }
 
+function chooseMode() {
+  resetChoices();
+  stage(CONNECT);
+  status("Choose First-time install or Update.");
+}
+
 async function close() {
   prepared = null;
   model.checked = erase.checked = false;
@@ -98,16 +104,16 @@ async function goBack() {
     status("Keep this tab open. Reconnect the same board to retry.");
     return;
   }
-  resetChoices();
   if (reselect) {
+    resetChoices();
     build = null;
     byId("offered").textContent = "";
     byId("source").href = repository;
     stage(SELECT);
+    status("");
   } else {
-    stage(CONNECT);
+    chooseMode();
   }
-  status("");
 }
 
 async function connect() {
@@ -225,8 +231,7 @@ function offer() {
   byId("offered").textContent = `Selected firmware: ${manifest.profile} · ${manifest.revision.slice(0, 12)}`;
   byId("source").href = `${repository}/tree/${manifest.revision}`;
   if (supported) {
-    stage(CONNECT);
-    status("");
+    chooseMode();
     controls();
   }
   if (!folder) return;

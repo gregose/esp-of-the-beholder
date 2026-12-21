@@ -222,7 +222,7 @@ test("interrupted update can retry only the cached app on the same compatible bo
 function rom() {
   return {
     chip: {
-      CHIP_NAME: "ESP32-P4", IMAGE_CHIP_ID: 18, getChipRevision: () => 302, postConnect: noop,
+      CHIP_NAME: "ESP32-P4", IMAGE_CHIP_ID: 18, EFUSE_MAX_KEY: 5, getChipRevision: () => 302, postConnect: noop,
       usesUsbOtg: () => false, usesUsbJtagSerial: () => false, readMac: () => "02:00:00:00:00:01",
     },
     detectChip: noop, secureDownloadMode: false, changeBaud: noop, detectFlashSize: () => "32MB",
@@ -232,7 +232,7 @@ function rom() {
       assert.equal(new DataView(bytes.buffer).getUint32(4, true), 32 * 1024 * 1024);
     },
     getSecurityInfo() { return this.info; },
-    info: { flags: 0, chipId: 18, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
+    info: { flags: 0, chipId: 18, apiVersion: 3, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
     runStub() { this.IS_STUB = true; },
   };
 }
@@ -247,19 +247,28 @@ test("the pinned ROM parser distinguishes security blocks before loading the stu
       return [0, packet];
     };
     const loader = rom();
+    loader.chip.EFUSE_MAX_KEY = parser.romFromChipId(18).EFUSE_MAX_KEY;
     loader.detectChip = async () => { loader.secureDownloadMode = await parser.readSecureDownloadMode(); };
     loader.getSecurityInfo = () => parser.getSecurityInfo();
     return loader;
   }
   // 20 data bytes followed by the four P4 ROM status bytes.
   const packet = Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0);
-  assert.equal((await identify(fromPacket(packet))).revision, 302);
+  const observed = packet.with(11, 0x13);
+  for (const response of [packet, observed, packet.with(11, 255)]) {
+    assert.equal((await identify(fromPacket(response))).revision, 302);
+  }
+  for (let index = 0; index < 6; index++) {
+    const loader = fromPacket(observed.with(5 + index, 0x13));
+    await assert.rejects(identify(loader), new RegExp(`KEY${index} purpose 19`));
+    assert.equal(loader.IS_STUB, undefined);
+  }
   for (const [offset, value, reason] of [
     [0, 1, /secure boot/], [0, 4, /secure download mode/], [3, 128, /ROM flags 0x80000000/],
     [4, 3, /flash encryption counter 3/], [5, 1, /KEY0 purpose 1/], [10, 9, /KEY5 purpose 9/],
-    [11, 255, /seventh ROM purpose byte 255/], [12, 13, /no matching chip type/],
+    [12, 13, /no matching chip type/],
   ]) {
-    const loader = fromPacket(packet.with(offset, value));
+    const loader = fromPacket(observed.with(offset, value));
     await assert.rejects(identify(loader), reason);
     assert.equal(loader.IS_STUB, undefined);
   }
@@ -272,6 +281,8 @@ test("ROM identity and security fail closed before any flash operations", async 
     r => r.chip.CHIP_NAME = "ESP32-C6", r => r.chip.getChipRevision = () => 299,
     r => r.info.flags = 1, r => r.info.flashCryptCnt = 1, r => delete r.info.keyPurposes,
     r => delete r.info.flags, r => r.info.keyPurposes.pop(), r => delete r.info.keyPurposes[3],
+    r => delete r.info.apiVersion, r => r.info.keyPurposes[6] = 256, r => delete r.info.keyPurposes[6],
+    r => r.chip.EFUSE_MAX_KEY = 4, r => delete r.chip.EFUSE_MAX_KEY,
     r => delete r.secureDownloadMode, r => r.secureDownloadMode = true,
     r => r.chip.usesUsbOtg = () => true, r => r.detectFlashSize = () => "16MB",
     r => r.info.chipId = null, r => r.runStub = noop, r => r.syncStubDetected = true,
