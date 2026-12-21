@@ -2,18 +2,23 @@
 import { loadBuild, requireCheck } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
 import { makeDevice, prepare } from "./device.js";
+import { lightTorches } from "./torches.js";
 
 const byId = id => document.getElementById(id);
 const action = byId("action");
 const modes = byId("modes");
-const cancel = byId("cancel");
+const back = byId("back");
+const access = byId("access");
+const picker = byId("picker");
+const repository = byId("source").href;
 const model = byId("confirm");
 const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
+const SELECT = 0, CONNECT = 1, CHECK = 2, WRITE = 3, VERIFY = 4;
 const supported = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
 let build, device, prepared, retry;
 let mode;
-let room = 0;
+let room = SELECT;
 let busy = false;
 
 async function get(path) {
@@ -38,58 +43,84 @@ function stage(index) {
 function status(message, error = false) {
   byId("status").textContent = message;
   byId("status").classList.toggle("error", error);
+  byId("status").parentElement.scrollTop = 0;
 }
 
 function progress(done, total) {
   byId("meter").hidden = false;
   byId("progress").max = total;
   byId("progress").value = done;
-  byId("count").textContent = `${done.toLocaleString()} / ${total.toLocaleString()} ${room === 2 ? "compressed bytes sent" : "bytes read"}`;
+  byId("count").textContent = `${done.toLocaleString()} / ${total.toLocaleString()} ${room === WRITE ? "compressed bytes sent" : "bytes read"}`;
 }
 
 function confirm() {
-  action.disabled = !mode || busy || Boolean(prepared && (!model.checked || (mode === "install" && !erase.checked)));
+  action.disabled = action.hidden || !mode || Boolean(prepared && (!model.checked || (mode === "install" && !erase.checked)));
 }
 
 function controls() {
   const ready = Boolean(prepared);
   const full = mode === "install";
-  modes.disabled = busy || ready || Boolean(retry);
-  cancel.hidden = busy || !ready;
+  const needsClose = Boolean(device) && !ready;
+  const choosing = room === CONNECT && !retry && !needsClose;
+  const canReturn = !retry && (room >= CHECK || !build.folder);
+  modes.hidden = modes.disabled = busy || !choosing;
+  back.hidden = busy || (!device && !canReturn);
+  back.textContent = needsClose ? "Disconnect" : room >= WRITE ? "Start over" : "Back";
   byId("model").hidden = !ready || busy;
   byId("loss").hidden = !ready || busy || !full;
-  action.hidden = busy;
+  action.hidden = busy || needsClose || !(choosing || ready || retry);
+  byId("commands").hidden = back.hidden && action.hidden;
   action.classList.toggle("danger", full && ready);
-  action.textContent = ready
-    ? (full ? "Erase onboard saves and settings and install" : "Update firmware")
+  byId("action-label").textContent = ready
+    ? (full ? "Erase saves & install" : "Update firmware")
     : (retry ? "Reconnect for app-only retry" : "Connect handheld");
   confirm();
 }
 
-function start() {
-  stage(0);
-  status(mode === "app" ? "Save your game before connecting. USB can restart the board." : "");
-  controls();
+function resetChoices() {
+  mode = null;
+  for (const input of modes.elements) input.checked = false;
+  model.checked = erase.checked = false;
 }
 
 async function close() {
-  const connection = device;
-  device = prepared = null;
+  prepared = null;
   model.checked = erase.checked = false;
-  if (connection) await connection.close();
+  if (device) await device.close();
+  device = null;
+}
+
+async function goBack() {
+  const reselect = room === CONNECT && !device && !retry && !build.folder;
+  await close();
+  if (retry) {
+    stage(CONNECT);
+    status("Keep this tab open. Reconnect the same board to retry.");
+    return;
+  }
+  resetChoices();
+  if (reselect) {
+    build = null;
+    byId("offered").textContent = "";
+    byId("source").href = repository;
+    stage(SELECT);
+  } else {
+    stage(CONNECT);
+  }
+  status("");
 }
 
 async function connect() {
-  stage(0);
+  stage(CONNECT);
   status("Select the ESP32-P4 serial port.");
   const port = await navigator.serial.requestPort();
   device = makeDevice(port);
-  stage(1);
+  stage(CHECK);
   status("Checking device…");
   prepared = await prepare(device, build, mode, progress, retry);
   byId("meter").hidden = true;
   if (prepared.installed?.current) {
-    await close();
+    prepared = null;
     status("Already up to date. Power-cycle to play.");
     return;
   }
@@ -99,12 +130,13 @@ async function connect() {
 }
 
 async function write() {
+  status("Checking device…");
   await prepared.flash(model.checked, erase.checked, receipt => {
     retry = receipt;
-    stage(2);
+    stage(WRITE);
     status("Writing firmware… Keep USB connected.");
   }, () => {
-    stage(3);
+    stage(VERIFY);
     status("Verifying…");
   });
   retry = null;
@@ -123,22 +155,25 @@ async function write() {
 }
 
 async function run(operation) {
-  if (busy) return;
+  if (busy || !build) return;
   busy = true;
   controls();
   try {
     await operation();
   } catch (error) {
-    if (room === 0 && error.name === "NotFoundError") {
-      status("No port selected.");
+    if (operation === goBack) {
+      status(`Could not close USB: ${error.message}`, true);
+    } else if (room === CONNECT && error.name === "NotFoundError") {
+      status(retry ? "No port selected. Reconnect the same board to retry." : "No port selected.");
     } else {
       const advice = retry ? " Keep this tab open and reconnect the same board to retry."
-        : room >= 2 ? " The board may not boot. See USB help." : " Nothing written.";
-      status(`${room >= 2 ? "Write not verified. " : ""}${error.message}${advice}`, true);
+        : room >= WRITE ? " The board may not boot. See USB help." : " Nothing written.";
+      status(`${room >= WRITE ? "Write not verified. " : ""}${error.message}${advice}`, true);
     }
     prepared = null;
   } finally {
-    if (operation === write || !prepared) {
+    byId("meter").hidden = true;
+    if (operation !== goBack && (operation === write || !prepared)) {
       try {
         await close();
       } catch (error) {
@@ -146,24 +181,35 @@ async function run(operation) {
       }
     }
     busy = false;
-    controls();
+    if (build) controls();
+    else selectFirmware();
+    if (operation === goBack && !device && !retry) (build ? modes.elements[0] : access).focus({ preventScroll: true });
+    else if (prepared) model.focus({ preventScroll: true });
   }
 }
 
 model.onchange = erase.onchange = confirm;
-action.onclick = () => run(prepared ? write : connect);
-cancel.onclick = () => run(async () => {
-  await close();
-  start();
-  status("Disconnected. Power-cycle to play.");
-});
+action.onclick = () => {
+  if (!action.disabled) run(prepared ? write : connect);
+};
+back.onclick = () => {
+  if (!back.hidden) run(goBack);
+};
 modes.onchange = event => {
+  if (modes.disabled) return;
   mode = event.target.value;
-  if (build && !action.hidden) start();
+  status(mode === "app" ? "Save your game. USB can restart the board." : "");
+  confirm();
 };
 window.addEventListener("beforeunload", event => {
   if (busy || retry) event.preventDefault();
 });
+for (const link of document.querySelectorAll("nav a")) {
+  link.onkeydown = event => {
+    if (event.key === "Enter") link.classList.add("pressed");
+  };
+  link.onkeyup = link.onblur = () => link.classList.remove("pressed");
+}
 byId("copy").onclick = async () => {
   const url = new URL("#gate", document.baseURI).href;
   try {
@@ -176,9 +222,13 @@ byId("copy").onclick = async () => {
 
 function offer() {
   const { manifest, folder } = build;
-  byId("offered").textContent = `Debug ${manifest.revision.slice(0, 12)}`;
-  byId("source").href += `/tree/${manifest.revision}`;
-  if (supported) start();
+  byId("offered").textContent = `Selected firmware: ${manifest.profile} · ${manifest.revision.slice(0, 12)}`;
+  byId("source").href = `${repository}/tree/${manifest.revision}`;
+  if (supported) {
+    stage(CONNECT);
+    status("");
+    controls();
+  }
   if (!folder) return;
   byId("manifest").href = folder + "manifest.json";
   for (const key of ["app", "install"]) {
@@ -189,9 +239,35 @@ function offer() {
   byId("files").hidden = false;
 }
 
+function selectFirmware() {
+  access.hidden = byId("treasure").hidden = false;
+  access.disabled = false;
+}
+
+access.onclick = () => picker.click();
+picker.onchange = async () => {
+  const [file] = picker.files;
+  picker.value = "";
+  if (!file || busy || access.hidden) return;
+  busy = access.disabled = true;
+  status("Checking firmware…");
+  try {
+    build = await loadInstallerZip(file);
+  } catch (error) {
+    status(error instanceof SyntaxError ? "Invalid build metadata. Download a fresh ZIP." : error.message, true);
+    access.disabled = false;
+    return;
+  } finally {
+    busy = false;
+  }
+  access.hidden = byId("treasure").hidden = true;
+  offer();
+  modes.elements[0].focus({ preventScroll: true });
+};
+
 async function init() {
-  stage(0);
-  for (const input of modes.elements) input.checked = false;
+  stage(SELECT);
+  resetChoices();
   byId("copy").hidden = supported;
   if (!supported) status("USB requires desktop Chrome or Edge over HTTPS or localhost.");
   build = await loadBuild(get);
@@ -200,26 +276,8 @@ async function init() {
     return;
   }
   byId("private").hidden = false;
-  if (!supported) return;
-  const access = byId("access");
-  const picker = byId("picker");
-  access.hidden = false;
-  access.onclick = () => picker.click();
-  picker.onchange = async () => {
-    const [file] = picker.files;
-    if (!file || access.disabled) return;
-    access.disabled = true;
-    status("Checking firmware…");
-    try {
-      build = await loadInstallerZip(file);
-      access.hidden = true;
-      offer();
-    } catch (error) {
-      status(error instanceof SyntaxError ? "Invalid build metadata. Download a fresh ZIP." : error.message, true);
-      picker.value = "";
-      access.disabled = false;
-    }
-  };
+  if (supported) selectFirmware();
 }
 
 init().catch(error => status(`Installer unavailable: ${error.message}`, true));
+lightTorches();

@@ -51,17 +51,18 @@ small { display: block; line-height: 1.28 }
   gap: 18px 22px;
   grid-template-columns: minmax(0, 1.01fr) minmax(0, 1fr);
   background: linear-gradient(#15122222, #07081933), var(--stone);
+  background-position: center bottom;
   border: 4px solid #10101a;
   box-shadow: inset 4px 4px #999485, inset -5px -5px #282335, inset 0 0 0 9px #191822,
     0 0 0 3px #5c5449, 0 22px 45px #000b;
 }
 .trim { position: absolute; inset: 7px; pointer-events: none; z-index: 1; filter: drop-shadow(2px 2px #09070d) }
-.trim svg { position: absolute; top: 0; left: 0; width: 68px; aspect-ratio: 1 }
+.trim svg { position: absolute; top: 0; left: 0; width: 64px; aspect-ratio: 1 }
 .trim svg:nth-child(even) { left: auto; right: 0; transform: scaleX(-1) }
 .trim svg:nth-child(3) { top: auto; bottom: 0; transform: scaleY(-1) }
 .trim svg:last-child { top: auto; bottom: 0; transform: rotate(180deg) }
 header, nav { grid-column: 1 / -1 }
-.brand, h1, .board, nav, nav a, .map, .map li { display: flex; align-items: center; justify-content: center }
+.brand, h1, .board, nav, nav span, .map, .map li { display: flex; align-items: center; justify-content: center }
 .brand {
   margin-top: 9px;
   gap: .15em;
@@ -73,7 +74,16 @@ header, nav { grid-column: 1 / -1 }
 }
 .brand span { font-size: .61em; color: #f5c964 }
 .esp { width: 1.53em; aspect-ratio: 43 / 20; margin-top: .05em; filter: drop-shadow(2px 4px 2px #0d060d) }
-.torch { width: 46px; height: 90px; margin: 0 12px; filter: drop-shadow(0 -9px 14px #fd751f) }
+.torch {
+  position: relative;
+  width: 46px;
+  aspect-ratio: 36 / 60;
+  margin: 0 12px;
+  filter: drop-shadow(0 -9px 14px #fd751f);
+}
+.torch svg, .torch canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+.torch .flame, .torch canvas { height: 45%; image-rendering: pixelated }
+.torch:has(canvas:not([hidden])) .flame { display: none }
 .art {
   position: relative;
   border: 6px ridge #af824b;
@@ -81,13 +91,10 @@ header, nav { grid-column: 1 / -1 }
   background: #161721 center 38% / cover url(dungeon.png);
 }
 .art .trim { inset: -7px }
-.art .trim svg { width: 50px }
+.art .trim svg { width: 48px }
 .leaf {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: clamp(434px, 36.5vw, 516px);
-  padding: 26px 26px 28px;
+  min-width: 0;
+  padding: 22px 26px 24px;
   background: linear-gradient(100deg, #25293822, #140d1a44), url(iron.png);
   border: 5px ridge #786955;
   box-shadow: var(--recess), inset 0 0 35px #070613;
@@ -100,47 +107,64 @@ h1 {
   text-shadow: 0 3px #a05629, 3px 5px #0a0510;
   white-space: nowrap;
 }
-h1 svg { width: 25%; min-width: 0; aspect-ratio: 138 / 30 }
+h1 svg { width: 25%; min-width: 0; aspect-ratio: 52 / 12 }
 h1 svg:last-child { transform: scaleX(-1) }
-.board { margin: 20px auto 26px; gap: 14px; text-align: left; font-size: 1.5rem; line-height: 1.15; text-wrap: balance; color: #ffedba }
+.board { margin: 18px auto 14px; gap: 14px; text-align: left; font-size: 1.5rem; line-height: 1.15; text-wrap: balance; color: #ffedba }
 .board svg { width: 65px; aspect-ratio: 68 / 43; flex: none }
 .board small { margin-top: 5px; color: #e1d7b9; font-size: 1.25rem }
+.stage {
+  height: 16.5rem;
+  margin-inline: -9px;
+  padding: 9px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 10px;
+}
+.stage > * { flex: none }
+#treasure svg { width: 96px; aspect-ratio: 1; margin: auto; filter: drop-shadow(0 5px #0a0815) }
 #modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; gap: 15px }
 #modes label {
+  position: relative;
   display: grid;
   align-content: center;
   justify-items: center;
-  min-height: 112px;
-  gap: 7px;
-  padding: 14px 2px;
+  min-height: 108px;
+  gap: 5px;
+  padding: 9px 2px;
   border: 5px ridge #ad905e;
   background: linear-gradient(#3b39437a, #16141fa8), url(iron.png);
   box-shadow: 0 0 0 3px #0d0b13, inset 2px 2px #787179, inset -3px -3px #10111c;
 }
-#modes input {
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -2px;
-  transform: rotate(45deg);
-  border: 2px solid #f3c370;
-  background: #201e21;
-  box-shadow: inset 1px 1px 2px #050911;
-}
+#modes input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
+#modes svg { width: 22px; height: 22px }
+#modes input:not(:checked) + svg .gem { display: none }
 #modes strong { font: clamp(1.5rem, 2.06vw, 1.9375rem)/.93 Jersey, sans-serif; color: var(--gold) }
 #modes small { font-size: 1.25rem; color: #f4e4c4; text-wrap: balance }
 #modes:enabled label:hover { border-color: #ffe6a4; filter: brightness(1.15) }
 #modes label:has(:focus-visible) { outline: 3px solid #92ffe0; outline-offset: 2px }
 #modes label:has(:checked) { border-color: #8bdfae; background: linear-gradient(#163d35cc, #184934bb), url(iron.png) }
 #modes label:has(:checked) strong { color: #b3ffd2 }
-#modes input:checked { background: #95ffe1; border-color: #e3ffb2; box-shadow: inset 0 0 0 2px #20312a }
+#commands { display: flex; justify-content: center; align-items: stretch; gap: 14px }
+#back {
+  min-height: 44px;
+  padding: 6px 14px;
+  color: var(--gold);
+  background: linear-gradient(#3734429c, #17141dcb), url(iron.png);
+  border: 4px ridge #ad905e;
+  box-shadow: 0 0 0 3px #0d0b13, inset 2px 2px #787179, inset -3px -3px #10111c;
+  text-shadow: inherit;
+}
+#back:hover { border-color: #ffe6a4; filter: brightness(1.15) }
 .primary {
-  position: relative;
-  width: 100%;
-  min-height: 66px;
-  margin-top: 25px;
-  padding: 12px 34px;
-  font-size: 2.1875rem;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 8px 12px;
+  font-size: 2rem;
   line-height: 1;
   color: #fff3c5;
   text-shadow: 2px 3px #10271f;
@@ -149,29 +173,22 @@ h1 svg:last-child { transform: scaleX(-1) }
   border: 6px ridge #cc9855;
   box-shadow: 0 0 0 3px #050709, 0 7px #090a12, inset 0 3px #82b79a, inset 0 -3px #0c231f;
 }
-.primary::before, .primary::after {
-  content: "";
-  position: absolute;
-  top: calc(50% - 5px);
-  left: 18px;
-  width: 10px;
-  height: 10px;
-  transform: rotate(45deg);
-  background: #f3ce73;
-  box-shadow: inset -3px -3px #a47334, 0 0 0 2px #402518;
-}
-.primary::after { left: auto; right: 18px }
+.primary svg { width: 20px; height: 20px }
+#access { min-height: 70px; font-size: 2.1875rem }
+#action { flex: 1; min-width: 0 }
 .primary:enabled:hover { filter: brightness(1.22) }
 .primary:disabled { filter: grayscale(.75); opacity: .72 }
 .primary.danger { background: #70261e; color: #fff2d7; text-shadow: 2px 3px #400909; box-shadow: inset 0 2px #eb9f71, 0 3px #160b0c }
-#status, #meter, #model, #loss, .link, #copied, noscript { font-size: 1.3125rem; line-height: 1.28; margin-top: 16px }
+#status, #meter, #model, #loss, .link, #copied, noscript { font-size: 1.3125rem; line-height: 1.2; margin: 0 }
+#modes:not([hidden]) + #status, #treasure:not([hidden]) ~ #status { display: grid; align-items: center; min-height: 1.2em }
+#status { text-wrap: balance }
 #status.error, #loss { color: #ffbda5 }
 #model, #loss { display: flex; gap: .55em; align-items: start; text-align: left }
 input[type=checkbox] { width: 1em; height: 1em; flex: none; margin-top: .1em; accent-color: #29664d }
 progress { width: 100%; accent-color: #68da9f }
 #count { font-size: 1em }
 .link { align-self: center; background: none; text-decoration: underline }
-.map { width: 87%; margin: 30px auto 0; list-style: none; isolation: isolate }
+.map { width: 92%; margin: 16px auto 0; list-style: none; isolation: isolate }
 .map li { position: relative; flex: 1 }
 .map li + li::before {
   content: "";
@@ -193,18 +210,36 @@ progress { width: 100%; accent-color: #68da9f }
 }
 .map li.lit svg { background: #153e32; border-color: #ffda81; box-shadow: inset 0 0 0 2px #1f7257, 0 2px #060a0d }
 .map li:not(.lit) use { filter: saturate(.72) brightness(.92) }
-.map span, #status:empty, #copied:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-nav { margin: -3px auto 0; gap: 68px }
+.map span, #treasure[hidden] + #modes[hidden] + #status:empty, #copied:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+nav { width: min(640px, 100%); margin: -6px auto -3px; justify-content: space-between }
 nav a {
-  min-height: 40px;
-  gap: 10px;
-  padding: 0 20px;
+  width: 128px;
+  padding: 2px 3px 6px;
   text-decoration: none;
-  background: #1916209c;
+  background: #100f18;
   color: #ffe4a1;
-  box-shadow: 0 2px #695a48, 0 -2px #17111c;
+  box-shadow: 0 2px #706a60, 0 -2px #100d18;
+  -webkit-tap-highlight-color: transparent;
 }
-nav a:hover { text-decoration: underline }
+nav span {
+  min-height: 46px;
+  gap: 8px;
+  background: url(stone.png) 0 0 / 300% 400%;
+  box-shadow: inset 3px 3px #a49d86, inset -4px -4px #292535, inset 6px 6px #655f67, 0 4px #211f2b;
+  text-shadow: 2px 2px #0e0c18, 0 -1px #171320;
+}
+nav a:nth-child(2) span { background-position: 50% 0 }
+nav a:last-child span { background-position: 100% 0 }
+nav a:hover span, nav a:focus-visible span {
+  box-shadow: inset 3px 3px #d6bf83, inset -4px -4px #302938, inset 6px 6px #797070, 0 4px #282330;
+}
+nav a:is(:active, .pressed) span {
+  transform: translateY(3px);
+  box-shadow: inset 3px 4px #13111d, inset -2px -2px #6a6157, inset 6px 7px #292431;
+}
+@media (prefers-reduced-motion: reduce) {
+  nav a:is(:active, .pressed) span { transform: none }
+}
 nav svg { width: 28px; height: 28px; filter: drop-shadow(2px 3px 1px #0008) }
 
 main > section:not(#gate) {
@@ -228,31 +263,41 @@ code, #files small { font: inherit; color: #addcc4 }
   .leaf { padding: 18px 15px }
   .board small { font-size: 1.125rem }
   #modes small { font-size: 1.0625rem }
+  #action { font-size: 1.6875rem }
+  #back { padding-inline: 10px }
+  .primary { padding-inline: 7px }
 }
 @media (max-width: 850px) {
   #gate { padding: 14px 10px }
   .panel { width: min(100%, 574px); display: flex; flex-direction: column; gap: 0; padding: 9px 13px 8px }
-  .panel .trim svg { width: 35px }
+  .panel .trim svg { width: 32px }
   .brand { font-size: clamp(29px, 9.3vw, 56px); line-height: 1.32; gap: .11em; margin: 4px auto 8px }
   .brand span { font-size: .63em }
-  .torch { width: min(6.3vw, 32px); height: auto; aspect-ratio: 36 / 60; margin: 0 1px }
+  .torch { width: min(6.3vw, 32px); margin: 0 1px }
   .art { height: min(67vw, 353px); margin-bottom: 14px; background-position: 50% 27% }
-  .leaf { min-height: 0; padding: 15px 11px 14px }
+  .leaf { padding: 15px 11px 14px }
   h1 { font-size: clamp(42px, 11.8vw, 55px); gap: 10px }
-  .board { font-size: 1.3125rem; margin: 11px auto 17px; gap: 9px }
+  .board { font-size: 1.3125rem; margin: 11px auto 9px; gap: 9px }
   .board svg { width: 49px }
   .board small { font-size: clamp(.9375rem, 4vw, 1.125rem); margin-top: 4px }
+  .stage { height: 15rem; gap: 8px }
+  #modes:not([hidden]) + #status, #treasure:not([hidden]) ~ #status { min-height: 2.4em }
   #modes { gap: 10px }
-  #modes label { padding: 10px 2px 8px; gap: 5px; border-width: 3px; min-height: 96px }
+  #modes label { padding: 7px 2px; gap: 4px; border-width: 3px; min-height: 96px }
   #modes strong { font-size: clamp(1.125rem, 5.25vw, 1.5625rem) }
   #modes small { font-size: clamp(1rem, 4.28vw, 1.1875rem); line-height: 1.15; max-width: 125px }
-  #modes input { width: 10px; height: 10px; margin: 0 0 3px }
-  .primary { font-size: 1.625rem; min-height: 49px; margin-top: 17px; padding-block: 6px; border-width: 4px }
-  #status { font-size: 1.125rem }
-  .map { width: 89%; margin-top: 19px }
+  #modes svg { width: 18px; height: 18px }
+  #commands { gap: 10px }
+  #back { font-size: 1.25rem; border-width: 3px; padding-inline: 8px }
+  .primary { font-size: 1.4375rem; min-height: 49px; gap: 4px; padding: 5px; border-width: 4px }
+  .primary svg { width: 16px; height: 16px }
+  #access { min-height: 54px; font-size: 1.625rem }
+  #status, #meter, #model, #loss { font-size: 1.125rem }
+  .map { width: 95%; margin-top: 10px }
   .map svg { width: 35px; height: 34px; padding: 2px }
-  nav { width: 100%; margin-top: 8px; gap: 10px; font-size: 1.25rem; justify-content: space-evenly }
-  nav a { background: none; box-shadow: none; padding: 2px 7px; gap: 3px; min-height: 38px }
+  nav { width: calc(100% - 28px); margin: 10px auto 1px; font-size: 1.25rem }
+  nav a { width: min(128px, 33.33%) }
+  nav span { gap: 3px; min-height: 40px }
   nav svg { width: 22px; height: 22px }
   main > section:not(#gate) { padding: 1.4rem 1.2rem; font-size: 1.25rem }
   dl { display: block }
@@ -262,12 +307,18 @@ code, #files small { font: inherit; color: #addcc4 }
   .panel { padding-inline: 10px }
   .leaf { padding-inline: 7px }
   .board svg { width: 39px }
+  .stage { height: 16rem; margin-inline: -6px; padding-inline: 6px }
   #modes { gap: 7px }
   #modes strong { font-size: 1.0625rem }
   #modes small { max-width: 103px }
-  nav { gap: 5px }
+  #action { font-size: 1.25rem }
+  #access { font-size: 1.4375rem }
+  #back { padding-inline: 5px }
+  nav { font-size: 1.125rem }
+  nav svg { width: 18px; height: 18px }
 }
 @media (forced-colors: active) {
-  #modes input { appearance: auto; transform: none }
+  #modes input { position: static; width: 1em; height: 1em; opacity: 1 }
+  #modes svg { display: none }
   .map li[aria-current] { outline: 2px solid Highlight }
 }

@@ -1,7 +1,9 @@
 ESP of the Beholder — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only
 
 In the web installer, select Choose firmware ZIP and pick the original
-Build firmware artifact. Do not extract it first.
+Build firmware artifact. Do not extract it first. Choose Update or
+First-time install after the ZIP check. Before writing, use Back to
+disconnect or return to the ZIP picker.
 
 To run the bundled installer offline instead, extract the ZIP into an
 empty directory, open a terminal there and run:

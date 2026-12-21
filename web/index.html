@@ -2,7 +2,7 @@
 <!--
 Thesis: install or update one touchscreen from a dungeon command panel.
 Own-world: torchlit masonry, dithered gate, brass commands and a green file key.
-Story: choose a mode and build, check the board, authorize one write, verify it.
+Story: select firmware, choose a mode, check the board, authorize one write, verify it.
 First viewport: the gate beside the controls, with the progress track underneath.
 Form: A1 carved panel; stack the gate above both equal commands on narrow screens.
 -->
@@ -27,10 +27,18 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
         </div>
         <header>
           <div class="brand" role="img" aria-label="ESP of the Beholder">
-            <svg class="torch" aria-hidden="true"><use href="panel.svg#torch"/></svg>
+            <div class="torch" aria-hidden="true">
+              <svg><use href="panel.svg#torch"/></svg>
+              <svg class="flame"><use href="panel.svg#flame"/></svg>
+              <canvas width="18" height="14" hidden></canvas>
+            </div>
             <svg class="esp" aria-hidden="true"><use href="panel.svg#esp"/></svg>
             <span>of the</span> Beholder
-            <svg class="torch" aria-hidden="true"><use href="panel.svg#torch"/></svg>
+            <div class="torch" aria-hidden="true">
+              <svg><use href="panel.svg#torch"/></svg>
+              <svg class="flame"><use href="panel.svg#flame"/></svg>
+              <canvas width="18" height="14" hidden></canvas>
+            </div>
           </div>
         </header>
         <div class="art" role="img" aria-label="Four adventurers approach a torchlit gate beneath a green circuit eye">
@@ -50,24 +58,46 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
             <div>
               <div id="board-name">Waveshare ESP32-P4-WIFI6-Touch-LCD-5</div>
               <small>Upper USB-C, farthest from power LED</small>
-              <small id="offered"></small>
             </div>
           </div>
-          <fieldset id="modes" aria-label="Installation type">
-            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases saves &amp; settings</small></label>
-            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps saves &amp; settings</small></label>
-          </fieldset>
-          <p id="status" role="status" aria-live="polite"></p>
-          <noscript>Enable JavaScript to use the installer.</noscript>
-          <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
-          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off" aria-describedby="board-name">My board matches the model above.</label>
-          <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this erases all onboard saves and settings.</label>
-          <button id="action" class="primary" hidden></button>
-          <input id="picker" type="file" accept=".zip" aria-label="Firmware ZIP" hidden>
-          <button id="access" class="primary" aria-describedby="zip-help" hidden>Choose firmware ZIP</button>
-          <button id="copy" class="link" hidden>Copy desktop link</button> <span role="status" id="copied"></span>
-          <button id="cancel" class="link" hidden>Disconnect</button>
+          <div class="stage" role="group" aria-label="Installer controls">
+            <div id="treasure" aria-hidden="true" hidden><svg><use href="panel.svg#chest"/></svg></div>
+            <fieldset id="modes" aria-label="Installation type" hidden disabled>
+              <label>
+                <input type="radio" name="mode" value="install" autocomplete="off">
+                <svg aria-hidden="true"><use href="panel.svg#socket"/><use class="gem" href="panel.svg#gem"/></svg>
+                <strong>First-time install</strong><small>Erases saves &amp; settings</small>
+              </label>
+              <label>
+                <input type="radio" name="mode" value="app" autocomplete="off">
+                <svg aria-hidden="true"><use href="panel.svg#socket"/><use class="gem" href="panel.svg#gem"/></svg>
+                <strong>Update</strong><small>Keeps saves &amp; settings</small>
+              </label>
+            </fieldset>
+            <p id="status" role="status" aria-live="polite"></p>
+            <noscript>Enable JavaScript to use the installer.</noscript>
+            <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
+            <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off" aria-describedby="board-name">My board matches the model above.</label>
+            <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this erases all onboard saves and settings.</label>
+            <div id="commands" hidden>
+              <button id="back" hidden>Back</button>
+              <button id="action" class="primary" hidden>
+                <svg aria-hidden="true"><use href="panel.svg#stud"/></svg>
+                <span id="action-label"></span>
+                <svg aria-hidden="true"><use href="panel.svg#stud"/></svg>
+              </button>
+            </div>
+            <input id="picker" type="file" accept=".zip" aria-label="Firmware ZIP" hidden>
+            <button id="access" class="primary" aria-describedby="zip-help" hidden>
+              <svg aria-hidden="true"><use href="panel.svg#stud"/></svg>
+              Choose firmware ZIP
+              <svg aria-hidden="true"><use href="panel.svg#stud"/></svg>
+            </button>
+            <button id="copy" class="link" hidden>Copy desktop link</button>
+            <span role="status" id="copied"></span>
+          </div>
           <ol class="map" aria-label="Installation progress">
+            <li title="Select firmware"><svg aria-hidden="true"><use href="panel.svg#chest"/></svg><span>Select firmware</span></li>
             <li title="Connect"><svg aria-hidden="true"><use href="panel.svg#key"/></svg><span>Connect</span></li>
             <li title="Check"><svg aria-hidden="true"><use href="panel.svg#lens"/></svg><span>Check</span></li>
             <li title="Write"><svg aria-hidden="true"><use href="panel.svg#quill"/></svg><span>Write</span></li>
@@ -75,9 +105,9 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
           </ol>
         </div>
         <nav aria-label="Installer help">
-          <a href="#downloads">Builds</a>
-          <a href="#guide"><svg aria-hidden="true"><use href="panel.svg#book"/></svg>Guide</a>
-          <a href="#help" aria-label="Help with USB">Help</a>
+          <a href="#downloads"><span>Builds</span></a>
+          <a href="#guide"><span><svg aria-hidden="true"><use href="panel.svg#book"/></svg>Guide</span></a>
+          <a href="#help" aria-label="Help with USB"><span>Help</span></a>
         </nav>
       </div>
     </section>
@@ -100,12 +130,13 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
     </section>
     <section id="downloads">
       <h2>Builds</h2>
+      <p id="offered"></p>
       <div id="private" hidden>
         <p>Download the <strong>esp-of-the-beholder</strong> artifact from a trusted <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/firmware.yml">Build firmware</a> run on <code>main</code> or a <code>ci/*</code> test branch.</p>
         <p id="zip-help">Choose the downloaded ZIP without extracting it.</p>
       </div>
       <div id="files" hidden>
-        <p>Waveshare debug build · <a href="install.txt">Build &amp; install instructions</a> · <a id="manifest">Manifest</a></p>
+        <p><a href="install.txt">Build &amp; install instructions</a> · <a id="manifest">Manifest</a></p>
         <p><a id="app" download>App only · keeps saves</a><small id="app-hash"></small></p>
         <p><a id="install" download>Full image · erases onboard saves and settings</a><small id="install-hash"></small></p>
       </div>
