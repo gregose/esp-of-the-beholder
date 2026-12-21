@@ -1,0 +1,2 @@
+# Keep the boot region byte-comparable across builds with the same loader.
+CONFIG_BOOTLOADER_COMPILE_TIME_DATE=n
