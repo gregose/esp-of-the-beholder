@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Select a Pages staging directory on main, never on PRs or in the browser."""
+"""Select private push artifacts and main-only Pages deployments."""
 import http.client
 import json
 import os
@@ -11,7 +11,7 @@ API = f"/repos/{REPO}"
 
 
 def read(host, path, token=None):
-    headers = {"User-Agent": "torchgate-ci"}
+    headers = {"User-Agent": "firmware-ci"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     connection = http.client.HTTPSConnection(host, timeout=20)
@@ -26,15 +26,19 @@ def read(host, path, token=None):
 
 
 def select(event, revision, enabled, token):
-    if (event.get("ref") != "refs/heads/main" or event.get("after") != revision
+    ref = event.get("ref", "")
+    test_build = re.fullmatch(r"refs/heads/ci/[^/]+", ref) is not None
+    if ((ref != "refs/heads/main" and not test_build) or event.get("after") != revision
             or not re.fullmatch("[a-f0-9]{40}", revision) or not token
             or event["repository"]["full_name"] != REPO):
-        raise ValueError("Expected the source repository's main push")
+        raise ValueError("Expected a main or ci/* push to the source repository")
     live = json.loads(read("api.github.com", API, token))
     private = event["repository"]["private"]
     if (not isinstance(private, bool) or live["private"] is not private
             or live["visibility"] != ("private" if private else "public") or live["full_name"] != REPO):
         raise ValueError("Repository visibility changed or unknown; do not upload")
+    if test_build:
+        return private, ""
     head = json.loads(read("api.github.com", API + "/branches/main", token))
     if head["commit"]["sha"] != revision or head["protected"] is not True:
         return private, ""
@@ -53,10 +57,10 @@ def select(event, revision, enabled, token):
 
 
 if __name__ == "__main__":
-    private, site = select(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()),
-                           os.environ["GITHUB_SHA"], os.environ["PUBLIC_FIRMWARE"] == "true",
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    private, site = select(event, os.environ["GITHUB_SHA"], os.environ["PUBLIC_FIRMWARE"] == "true",
                            os.environ["REPO_TOKEN"])
-    if not site:
+    if not site and event["ref"] == "refs/heads/main":
         print("::warning::Pages skipped: main is unprotected or this revision has been superseded.")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"private={str(private).lower()}\nsite={site}", file=output)

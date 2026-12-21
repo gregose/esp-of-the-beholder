@@ -13,15 +13,16 @@ class DeliveryTests(unittest.TestCase):
     revision = "a" * 40
 
     def select_site(self, private=True, enabled=False, current=True, protected=True,
-                    live_private=None, missing=None):
+                    live_private=None, missing=None, ref="refs/heads/main"):
         event = {"repository": {"private": private, "full_name": REPO},
-                 "ref": "refs/heads/main", "after": self.revision}
+                 "ref": ref, "after": self.revision}
         live = private if live_private is None else live_private
 
         def request(host, path, token=None):
             if path == API:
                 return json.dumps({"private": live, "visibility": "private" if live else "public",
                                    "full_name": REPO})
+            self.assertEqual(ref, "refs/heads/main")
             if path == API + "/branches/main":
                 return json.dumps({"protected": protected, "commit": {
                     "sha": self.revision if current else "b" * 40}})
@@ -42,6 +43,19 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self.select_site(private=False), (False, "guide"))
         self.assertEqual(self.select_site(current=False), (True, ""))
         self.assertEqual(self.select_site(protected=False), (True, ""))
+
+    def test_ci_push_only_retains_private_artifacts_and_never_selects_pages(self):
+        ref = "refs/heads/ci/86-firmware"
+        self.assertEqual(self.select_site(ref=ref, enabled=True), (True, ""))
+        self.assertEqual(self.select_site(ref=ref, private=False, enabled=True), (False, ""))
+        with self.assertRaisesRegex(ValueError, "visibility"):
+            self.select_site(ref=ref, live_private=False)
+
+    def test_other_refs_cannot_opt_into_private_artifacts(self):
+        for ref in ("refs/pull/86/merge", "refs/tags/ci/test", "refs/heads/feature",
+                    "refs/heads/ci/", "refs/heads/ci/nested/test"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                self.select_site(ref=ref)
 
     def test_visibility_change_and_missing_public_source_fail_closed(self):
         with self.assertRaises(ValueError):
