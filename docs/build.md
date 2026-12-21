@@ -14,10 +14,49 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 ## Feature guides
 
+- [Torchgate](#torchgate) (#86): Waveshare browser installer, field guide, CI artifacts, Pages deployment and device checks.
 - [Boot splash and game selector](boot-ux.md) (#71): no boot colour bars, splash with build info, EOB1/EOB2 selector, asset spec and converter, continuation/quit semantics and the hands-on check.
 - [Periodic Game auto save](#periodic-game-auto-save-68) (#68): independent game preference, timer, retry and save safety.
 - [Selector last-save continuation](#selector-last-save-continuation-71) (#71): independent tap/hold decision and tracking of manual saves and autosaves.
 - [Native EOB touch keyboard](touch-keyboard.md) (#9): architecture, activation switches, text-entry touch mode, host tests, firmware evidence, shared screenshot tooling, device verification plan and unverified items.
+
+### Torchgate
+
+[Torchgate on Pages](https://www.nullmethod.com/esp-of-the-beholder/) is the intended installer and [player guide](https://www.nullmethod.com/esp-of-the-beholder/#guide) for **Waveshare ESP32-P4-WIFI6-Touch-LCD-5** only. Use HTTPS, not the HTTP URL shown by Pages if HTTPS enforcement is off. Pages is public even while the repository is private. The Pages API reported Actions mode and no deployment at setup; a successful local build is not evidence that the URL is live or that Web Serial works on the board.
+
+**Test a private build.** Download `torchgate-<commit>-<attempt>` from a successful main [Actions run](https://github.com/gregose/esp-of-the-beholder/actions/workflows/torchgate.yml) while signed in. Extract into an empty folder. In desktop Chrome or Edge on Torchgate, choose **First-time install** or **Update** and select `manifest.json`, `app.bin` and `install.bin` together from `firmware/<commit>/`. Only select trusted builds. Compare the manifest SHA-256 shown under Builds & licenses with the run summary before connecting. Files and serial data stay in the tab; the site never needs GitHub credentials. A mixed, truncated or invalid set must be rejected before the USB picker. Alternatively, run `python3 -m http.server 8000 --bind 127.0.0.1` inside the **extracted installer only**, visit <http://127.0.0.1:8000/> and stop with Ctrl+C. Do not serve a checkout. Opening `index.html` directly will not work.
+
+**Build and verify locally.** Use the [pinned SBX](#1-prepare-an-isolated-sbx) above with a fresh sandbox and an empty `dist/torchgate-source/`. Use a committed revision with a clean index. The host export uses only tracked inputs; it avoids a pre-existing working-tree encoding difference in the unused Windows installer file and preserves existing `build/` and `dist/` board artifacts. Use a fixed path inside SBX because the app embeds some compiler paths. Do not copy local data, captures or old build directories. The web step also needs Node 24.19.0 and npm, absent from the IDF image; the SBX-only wheel below supplies them. CI uses the official setup-node action.
+
+```sh
+git diff --cached --quiet HEAD && git checkout-index --all --prefix="$PWD/dist/torchgate-source/"
+sbx exec -w "$PWD" -e PROJECT_SOURCE_REV="$(git rev-parse HEAD)" \
+  -e PROJECT_VENDOR_DIRTY_PATHS_JSON='[]' -e BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5 \
+  -e BUILD_PROFILE=debug -e TORCHGATE=1 "$SBX" bash -lc '
+    set -e
+    source "$IDF_PATH/export.sh" >/dev/null 2>&1
+    python -m pip install nodejs-wheel==24.19.0
+    test ! -e /tmp/torchgate
+    cp -a dist/torchgate-source /tmp/torchgate
+    cd /tmp/torchgate
+    python -m unittest discover -s tests
+    sha256sum "dependencies.$BOARD.lock" > /tmp/component.sha256
+    bash tools/build.sh
+    sha256sum -c /tmp/component.sha256
+    python -m tools.torchgate'
+```
+
+`TORCHGATE=1` requires explicit Waveshare debug. It omits the bootloader timestamp so the boot region is comparable and sets the IDF app version to `torchgate1-` plus 16 commit digits. It does not change the local defaults. `tools.torchgate` requires the build's matching source tree, clean vendor metadata, component inputs, manifest, binary partition table, merged and standalone images, web assets, npm lock and IDF installation. It runs `npm ci --ignore-scripts` in `dist/web-tools`, bundles the browser dependencies locally and runs the JS tests against the staged files. Use a fresh export for each build: existing staging directories are deliberately refused. Under `/tmp/torchgate/dist/`, `guide/` contains only the illustrated site, browser license text and a firmware-free channel pointer; `installer/` also includes revision-scoped payloads, manifest, installation and license information. The packager refuses unexpected files, links, common credential markers, host paths and oversized sites. These checks are not a substitute for reviewing changes to code, dependencies, artwork and the published file list.
+
+**CI and owner gates.** `.github/workflows/torchgate.yml` runs read-only host tests, lint, the pinned IDF build and package checks on PRs and every main push. PRs upload nothing. Use the official `github/gh-actions-lock` generator to regenerate `.github/workflows/actions.lock` after changing actions and `gh actions-lock --no-fix` to check it, only with owner-authorized CLI access. Never hand-edit the lock. Review transitive action pins, npm integrity and licenses, tool and image digests and any component lock changes. No release, tag or separate source archive is needed.
+
+Protect `main` with required review, restrict the `github-pages` environment to `main`, require approval for the first deployment, enable Pages from Actions and enforce HTTPS. The main job checks live visibility and keeps private installers as Actions artifacts for 30 days, including when Pages is skipped. Only protected, current main may stage Pages. The serialized deploy job does not check out or execute project code; it needs `contents: read` to recheck the head, and `pages: write` and `id-token: write` to deploy. Check skipped jobs, branch protection, environment approvals, Pages permissions and the HTTPS certificate if the site is missing. Do not change visibility to diagnose setup.
+
+**Later public distribution.** Before making the repository public, review existing Actions artifacts, logs and history for unintended exposure and remove or let private artifacts expire. Review corresponding source, redistribution terms, licenses and installation information first. Only after public access is confirmed, set the repository variable `TORCHGATE_PUBLIC_FIRMWARE=true` and push a reviewed change to main. Otherwise Pages gets the static site only. The workflow checks public visibility and anonymous access to the exact commit and matching build, notice and vendored source files. A failure stops publication; the last deployment remains live. An enabled public build serves `latest.json`, `firmware/<commit>/manifest.json`, `app.bin` and `install.bin` from the same project subpath, never release redirects. Verify both downloads and the adjacent exact source link while signed out. Each tab pins a revision; if its files have disappeared, reload before starting a new operation. Retain the last proven package privately before replacing a deployment. Disabling the variable requires a new successful main deployment to replace the site; it cannot recall downloaded files.
+
+**Hardware acceptance is outstanding.** Use a dedicated test board, not a personal unit. Save before changing USB power. Confirm the exact physical model and the P4 USB-to-UART port; the companion C6, other chips, unsupported security state, revisions outside v3.0–3.99 and non-32 MB flash must not write. Check the port picker, cancellation and loss of USB during reads. On a disposable board confirm the separate erase acknowledgment and explicit install button before writing the merged image from `0x0` (bootloader `0x2000`). Verify SHA-256 readback, reset, reported revision, selector, touch and sound by hand. A verified write is distinct from a confirmed boot and physical-panel acceptance.
+
+Create a neutral save and change a setting. For Update, verify the exact boot region and partition table, IDF image and save family, and live `kyra.dat` SHA-256 by reading the 8 MiB LittleFS partition into memory. The pre-Torchgate exception requires the exact app and original bootloader fingerprints for revision `478597bbaa6a6f3e93c985ee9510e84b02a4a9cc`; neither the revision nor an unchanged table alone is sufficient. A compatibility change requires a reviewed new family or migration, never relaxing checks. Confirm only the factory app at `0x10000` is written, with sector-rounded end at or below `0xc10000`; check the setting and save survive reboot. Test an interrupted update on disposable hardware: keep the tab open and reconnect the same device for a confirmed, cached app-only retry. If unrecognized, stop and consult the [host app-only recovery checks](#app-only-flash-when-preserving-saves) with the **Waveshare** offsets and chip, not the Sunton example. Never switch to a merged image to recover saves. No microSD writes are involved.
 
 ### Muted battery estimate (#66)
 

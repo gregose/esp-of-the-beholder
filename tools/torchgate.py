@@ -153,6 +153,14 @@ def main():
     binary_files[f"{folder}/manifest.json"] = encode(manifest)
     binary_files["GPL.txt"] = (ROOT / "third_party/scummvm/COPYING").read_bytes()
     binary_files["install.txt"] = (web / "install.txt").read_bytes()
+    components = ROOT / "managed_components"
+    notices = [(ROOT / "THIRD_PARTY_NOTICES.md").read_bytes(), Path(os.environ["IDF_PATH"], "LICENSE").read_bytes()]
+    for name in ("espressif__esp_codec_dev/LICENSE", "espressif__i2c_bus/license.txt",
+                 "espressif__libpng/LICENSE", "espressif__libpng/libpng/LICENSE",
+                 "espressif__zlib/LICENSE", "espressif__zlib/zlib/LICENSE", "joltwallet__littlefs/LICENSE",
+                 "joltwallet__littlefs/src/littlefs/LICENSE.md", "waveshare__esp_lcd_hx8394/license.txt"):
+        notices.append(name.encode() + b"\n" + (components / name).read_bytes())
+    binary_files["firmware-notices.txt"] = b"\n\n".join(notices)
     for name, files, pointer in [
         ("guide", assets, {"channel": "guide"}),
         ("installer", {**assets, **binary_files}, {"channel": "installer", "revision": revision,

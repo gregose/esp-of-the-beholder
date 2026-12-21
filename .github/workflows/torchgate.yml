@@ -1,0 +1,121 @@
+name: Torchgate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: docker.io/espressif/idf:v6.1.1@sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d
+    defaults:
+      run:
+        shell: bash
+    env:
+      BOARD: waveshare-esp32-p4-wifi6-touch-lcd-5
+      BUILD_PROFILE: debug
+      TORCHGATE: "1"
+      PROJECT_SOURCE_REV: ${{ github.sha }}
+      PROJECT_VENDOR_DIRTY_PATHS_JSON: "[]"
+    outputs:
+      site: ${{ steps.delivery.outputs.site }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.19.0
+          package-manager-cache: false
+      - name: Lint workflow and export clean tracked inputs
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o /tmp/actionlint.tgz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tgz' | sha256sum -c -
+          tar -C /tmp -xzf /tmp/actionlint.tgz actionlint
+          /tmp/actionlint .github/workflows/torchgate.yml
+          test "$(git rev-parse HEAD)" = "$PROJECT_SOURCE_REV"
+          git diff --quiet HEAD
+          mkdir /tmp/torchgate
+          git checkout-index --all --prefix=/tmp/torchgate/
+      - name: Test and build both Waveshare payloads
+        working-directory: /tmp/torchgate
+        run: |
+          set -eo pipefail
+          source "$IDF_PATH/export.sh" >/dev/null
+          python -m unittest discover -s tests
+          sha256sum "dependencies.$BOARD.lock" > /tmp/component.sha256
+          bash tools/build.sh
+          sha256sum -c /tmp/component.sha256
+          diff -qr "$GITHUB_WORKSPACE/third_party/scummvm" third_party/scummvm
+          python -m tools.torchgate
+          echo "Manifest SHA-256 for $PROJECT_SOURCE_REV:" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "dist/installer/firmware/$PROJECT_SOURCE_REV/manifest.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Select distribution using live visibility and anonymous source checks
+        id: delivery
+        if: github.event_name == 'push' && github.repository == 'gregose/esp-of-the-beholder' && github.ref == 'refs/heads/main'
+        env:
+          REPO_TOKEN: ${{ github.token }}
+          PUBLIC_FIRMWARE: ${{ vars.TORCHGATE_PUBLIC_FIRMWARE }}
+        run: python3 -m tools.torchgate_delivery
+      - name: Retain the installer only for a private main build
+        if: github.event_name == 'push' && github.event.repository.private && steps.delivery.outputs.private == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: torchgate-${{ github.sha }}-${{ github.run_attempt }}
+          path: /tmp/torchgate/dist/installer
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload only the selected Pages tree
+        if: github.event_name == 'push' && github.ref_protected && steps.delivery.outputs.site != ''
+        uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: /tmp/torchgate/dist/${{ steps.delivery.outputs.site }}
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && needs.build.outputs.site != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: torchgate-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      # No checkout or execution of project/artifact code with deployment permissions.
+      - name: Recheck head and publication policy after environment approval
+        env:
+          REPO_TOKEN: ${{ github.token }}
+          SITE: ${{ needs.build.outputs.site }}
+          PUBLIC_FIRMWARE: ${{ vars.TORCHGATE_PUBLIC_FIRMWARE }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/gregose/esp-of-the-beholder"
+          curl -fsS -H "Authorization: Bearer $REPO_TOKEN" "$api/branches/main" |
+            jq -e --arg sha "$GITHUB_SHA" '.protected == true and .commit.sha == $sha' > /dev/null
+          if [[ "$SITE" == installer ]]; then
+            test "$PUBLIC_FIRMWARE" = true
+            curl -fsS "$api" | jq -e '.private == false and .visibility == "public"' > /dev/null
+            curl -fsS "$api/commits/$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.sha == $sha' > /dev/null
+            curl -fsS -H "Authorization: Bearer $REPO_TOKEN" "$api/pages" |
+              jq -e '.https_enforced == true and .build_type == "workflow"' > /dev/null
+          else
+            test "$SITE" = guide
+          fi
+      - uses: actions/deploy-pages@v5.0.1
+        id: pages
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

@@ -1,6 +1,8 @@
 # ESP of the Beholder
 
-Handheld Eye of the Beholder on the 5" Sunton ESP32-8048S050 touchscreen. The display size is confirmed; a speaker is attached. The current focus is a robust EOB1/2 port on this board until more boards are ordered. The roadmap lives in [GitHub issue #22](https://github.com/gregose/esp-of-the-beholder/issues/22).
+Handheld Eye of the Beholder I and II on a five-inch touchscreen. Bring your own DOS game files on microSD. The roadmap lives in [GitHub issue #22](https://github.com/gregose/esp-of-the-beholder/issues/22).
+
+For the **Waveshare ESP32-P4-WIFI6-Touch-LCD-5**, see [Torchgate setup, the field guide and private build instructions](docs/build.md#torchgate). The Web Serial installer is awaiting device validation. The Sunton remains the default for local builds and is not a Torchgate target.
 
 ## On the Sunton
 
