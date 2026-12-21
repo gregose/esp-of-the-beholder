@@ -1,0 +1,101 @@
+<!doctype html>
+<!--
+Thesis: re-enter the boot gate to update one handheld, without a board picker.
+Own-world: torchlit masonry, an emerald circuit eye and stepped brass edges.
+Story: save, check the actual device, authorize one write, see verification.
+First viewport: illustrated left leaf, operational right leaf and a four-room map.
+Form: the supplied Torchgate spread; the field guide leads on small screens.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Torchgate · ESP of the Beholder</title>
+  <link rel="icon" href="eye.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="torchgate.js"></script>
+</head>
+<body>
+  <header class="frame">
+    <a class="brand" href="#gate"><img src="eye.svg" width="56" height="40" alt="">ESP of the Beholder</a>
+    <a href="#guide"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M14 6Q8 2 2 4v15q6-2 12 2 6-4 12-2V4q-6-2-12 2v15M6 8l5 1m-5 3 5 1m6-4 5-1m-5 5 5-1"/></svg>Field guide</a>
+  </header>
+  <main>
+    <section id="gate" aria-labelledby="title">
+      <div class="frame spread">
+        <div class="art" role="img" aria-label="Four adventurers approach a torchlit gate beneath a green circuit eye"></div>
+        <div class="leaf">
+          <h1 id="title">Update your handheld</h1>
+          <p id="intro">Save your game before connecting USB. A change in power can restart your handheld.</p>
+          <div class="rule" aria-hidden="true"></div>
+          <div class="board">
+            <svg viewBox="0 0 80 44" aria-hidden="true"><path d="M7 3h62l5 5v28l-5 5H7l-5-5V8zM9 9h58v26H9zM74 17h4v10h-4"/><path class="port" d="M57 23h22m-7-5 6 5-6 5"/></svg>
+            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">USB-to-UART · USB data cable</small></div>
+          </div>
+          <p id="status" role="status" aria-live="polite">Looking for a build…</p>
+          <noscript>Enable JavaScript to check for a build. The field guide is available below.</noscript>
+          <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
+          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off">I checked the model on the board and saved my game.</label>
+          <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this replaces all onboard saves and settings.</label>
+          <button id="action" class="primary" hidden></button>
+          <input id="picker" type="file" multiple accept=".json,.bin" aria-label="Build files" hidden>
+          <button id="access" class="primary" hidden>Choose build files</button>
+          <a id="instructions" href="#downloads" hidden>Get a private build</a>
+          <button id="switch" class="link" hidden>First-time install</button>
+          <button id="cancel" class="link" hidden>Disconnect without writing</button>
+        </div>
+      </div>
+      <ol class="map" aria-label="Installation progress">
+        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M12 30v-9l-6-3v-7h16v7l-6 3v9M10 11V4h8v7m-6-5v2m4-2v2M7 16h14"/></svg></span>Connect</li>
+        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><circle cx="15" cy="13" r="9"/><path d="m21 19 9 9M10 14l4 3 6-8"/></svg></span>Check</li>
+        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M5 28h21V15M5 28V5h15m-9 17 3-7L27 2l5 5-13 13zM23 7l5 5"/></svg></span>Write</li>
+        <li><span><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M18 2l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/></svg></span>Verify</li>
+      </ol>
+      <nav aria-label="Installer help"><a href="#downloads">Builds &amp; licenses</a><a href="#help">USB help</a></nav>
+    </section>
+    <section id="guide" aria-labelledby="guide-title">
+      <div class="illustration" aria-hidden="true"></div>
+      <h2 id="guide-title">Field guide</h2>
+      <p>With your microSD card in place, turn on the handheld and wait for <strong>Choose Your Quest</strong>. You don’t need an account, a computer or an update to play.</p>
+      <h3>At the gate</h3>
+      <p>Tap a game to continue your latest save, or start from the beginning if you haven’t saved. Hold the game to see the intro and title screen.</p>
+      <p>A grey tile means the game wasn’t found. Power off before checking the card. Put your own DOS game files in separate folders, for example <code>games/EOB/</code> and <code>games/EOB2/</code>. Neither game is included.</p>
+      <h3>In the dungeon</h3>
+      <dl>
+        <dt>Walk or turn</dt><dd>Tap an arrow or hold to repeat. For swipe controls, open Camp → Preferences → Movement.</dd>
+        <dt>Use your equipment</dt><dd>Tap a portrait for inventory. Tap an item in a hand to attack or use it. Hold an item, then tap its destination to move it.</dd>
+        <dt>Check the map</dt><dd>Tap the compass. Tap Back to return.</dd>
+        <dt>Adjust sound</dt><dd>Open Camp → Preferences → Volume.</dd>
+      </dl>
+      <h3>Before you leave camp</h3>
+      <p>Choose <strong>Camp → Game Options → Save Game</strong> and wait for it to finish before powering down, swapping batteries or changing USB connections. Saves live inside the handheld, not on the card.</p>
+      <p>Game auto save in Camp → Preferences controls periodic saves. Switching it off won’t stop you continuing a manual save.</p>
+      <p><a href="#gate">Go to the desktop installer</a> <button class="link" id="copy">Copy desktop link</button> <span role="status" id="copied"></span></p>
+    </section>
+    <section id="downloads">
+      <h2>Builds &amp; licenses</h2>
+      <div id="private" hidden>
+        <p>With repository access, download the <strong>torchgate</strong> artifact from a successful main run in <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/torchgate.yml">GitHub Actions</a>. Extract it into an empty folder. Open <code>firmware/</code>, then the revision folder. <a href="#gate">Choose all three files together</a>: <code>manifest.json</code>, <code>app.bin</code> and <code>install.bin</code>. Compare the manifest SHA-256 below with the run summary before connecting. Reload to choose another build.</p>
+        <p>For local use instead, run <code>python3 -m http.server 8000 --bind 127.0.0.1</code> from the extracted folder and visit <a href="http://127.0.0.1:8000/">127.0.0.1:8000</a>. Stop with Ctrl+C. Never serve your checkout.</p>
+        <p id="local-info"></p>
+      </div>
+      <div id="files" hidden>
+        <p>Waveshare debug build · <a id="source">Exact source</a> · <a href="install.txt">Build &amp; install instructions</a> · <a id="manifest">Manifest</a></p>
+        <p><a id="app" download>App only · keeps saves</a><small id="app-hash"></small></p>
+        <p><a id="install" download>Full image · erases onboard saves and settings</a><small id="install-hash"></small></p>
+        <p>Modified ScummVM v2026.4.0 · <a href="GPL.txt">GPLv3 or later</a> · <a id="notices">Third-party notices</a>. A private build’s source requires repository access.</p>
+      </div>
+      <p><a href="licenses.txt">Browser software licenses</a> · Web Serial data stays in this tab. No accounts or tokens are used by the installer.</p>
+    </section>
+    <section id="help">
+      <h2>USB help</h2>
+      <p>Use current desktop Chrome or Edge over HTTPS or localhost. Close serial monitors and other tabs using the port. Check the USB-to-UART label, use a data cable and choose the ESP32-P4, never the companion ESP32-C6. A cable or port change may reset the unit.</p>
+      <p>Checking and verifying can take several minutes. Leave the tab open and keep power steady. After checking without writing, disconnect and power-cycle to return to the game.</p>
+      <p><strong>An interrupted write can prevent startup.</strong> For an app update, keep this tab open and reconnect the same handheld for an app-only retry. To return to an older compatible app, open its retained installer and choose Update. If the original installation can’t be identified, stop and seek help with save-preserving recovery. Never choose first install as a shortcut.</p>
+      <p>This browser flashing path still needs on-device validation. A successful write does not prove the display, controls or game work. <a href="#gate">Return to Torchgate</a></p>
+    </section>
+  </main>
+</body>
+</html>

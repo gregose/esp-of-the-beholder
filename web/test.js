@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { buildLittlefsImage } from "@wasm-os/mklfs";
+import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
+import { getStubJsonByChipName } from "esptool-js";
+import { APP, DATA, END, loadBuild, loadLocal, sha, validateManifest, validatePayload } from "./firmware.js";
+import { bootStatus, identify, makeReader, prepare } from "./device.js";
+
+const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
+const build = await loadBuild(get);
+const { manifest, folder } = build;
+const app = await get(folder + "app.bin");
+const full = await get(folder + "install.bin");
+const local = files => loadLocal(Object.entries(files).map(([name, data]) => new File([data], name)));
+const files = {
+  "manifest.json": await get(folder + "manifest.json"), "app.bin": app, "install.bin": full,
+};
+
+function device() {
+  const flash = full.slice();
+  const writes = [];
+  return {
+    flash, writes,
+    identify: async () => ({ id: "unit", revision: 302 }),
+    read: async (address, length) => flash.slice(address, address + length),
+    async write(id, address, bytes, progress, begin) {
+      assert.equal(id, "unit");
+      begin();
+      writes.push([address, bytes.length]);
+      flash.set(bytes, address);
+      progress(bytes.length, bytes.length);
+    },
+  };
+}
+
+async function previousDevice() {
+  const unit = device();
+  const previous = app.slice();
+  previous.set(new TextEncoder().encode("abcdef0123456789"), 59);
+  previous.set(new Uint8Array(await crypto.subtle.digest("SHA-256", previous.slice(0, -32))), previous.length - 32);
+  unit.flash.set(previous, APP);
+  return unit;
+}
+
+const noop = () => {};
+
+test("static site carries no build and the staged installer pins one revision", async () => {
+  assert.equal(await loadBuild(path => readFile(`../guide/${path}`)), null);
+  assert.deepEqual((await readdir("../guide")).sort(),
+    ["eye.svg", "gate.jpg", "index.html", "latest.json", "licenses.txt", "style.css", "torchgate.js"]);
+  assert.equal(manifest.revision, process.env.PROJECT_SOURCE_REV);
+  assert.equal(folder, `firmware/${manifest.revision}/`);
+  await validatePayload(manifest, "app", app);
+  await validatePayload(manifest, "install", full);
+  await assert.rejects(loadBuild(path => path === "latest.json" ? get(path) : app), /Manifest changed/);
+  assert.ok((await getStubJsonByChipName("ESP32-P4", 302)).decodedText.length);
+});
+
+test("local selection pins all three files and rejects incomplete, mixed and malformed builds", async () => {
+  const selection = await local(files);
+  assert.equal(selection.digest, await sha(files["manifest.json"]));
+  assert.deepEqual(selection.get("app.bin"), app);
+  await assert.rejects(local({ "app.bin": app }));
+  const mixed = app.slice();
+  mixed[500] ^= 1;
+  await assert.rejects(local({ ...files, "app.bin": mixed }), /SHA-256/);
+  await assert.rejects(local({ ...files, "install.bin": full.slice(1) }), /together/);
+  await assert.rejects(local({ ...files, "manifest.json": new Uint8Array(2) }));
+  const unit = await previousDevice();
+  const session = await prepare(unit, selection, "app", noop);
+  assert.equal(unit.writes.length, 0);
+  await assert.rejects(session.flash(false, false, noop, noop));
+  await assert.rejects(session.flash(true, true, noop, noop));
+  await session.flash(true, false, noop, noop);
+  assert.deepEqual(unit.writes, [[APP, app.length]]);
+  assert.deepEqual(unit.flash, full);
+  assert.equal((await prepare(unit, selection, "app", noop)).flash, undefined);
+});
+
+test("reject tampered metadata, paths, erase bounds and changed signed-off layout", async () => {
+  for (const mutate of [
+    m => m.board = "sunton", m => m.target = "esp32c6", m => m.profile = "performance",
+    m => m.files.app.size = DATA - APP + 1, m => m.files.app.size = 0, m => m.files.app.offset = 0,
+    m => m.files.install.offset = APP, m => m.files.install.size++, m => m.files.app.path = "../app.bin",
+    m => m.compatibility.saveFormat++, m => m.compatibility.engine = "a".repeat(64),
+    m => m.compatibility.boot = "a".repeat(64), m => m.compatibility.layout = "a".repeat(64),
+  ]) {
+    const copy = structuredClone(manifest);
+    mutate(copy);
+    await assert.rejects(validateManifest(copy, manifest.revision));
+  }
+  const copy = structuredClone(manifest);
+  copy.files.app.sha256 = "0".repeat(64);
+  await assert.rejects(validatePayload(copy, "install", full), /differ/);
+});
+
+test("even with matching partitions, unknown apps, bootloaders and changed kyra.dat block updates", async () => {
+  for (const address of [0x2000, 0x8000, APP, APP + 1000]) {
+    const unit = device();
+    unit.flash[address] ^= 1;
+    await assert.rejects(prepare(unit, build, "app", noop));
+    assert.equal(unit.writes.length, 0);
+  }
+  const unit = device();
+  unit.flash.set(await buildLittlefsImage([{ name: "kyra.dat", data: new Uint8Array([42]) }],
+    END - DATA, { wasmBytes }), DATA);
+  await assert.rejects(prepare(unit, build, "app", noop), /kyra.dat/);
+  assert.equal(unit.writes.length, 0);
+});
+
+test("destructive install needs explicit consent and reads the entire result back", async () => {
+  const unit = device();
+  unit.flash.fill(0);
+  const session = await prepare(unit, build, "install", noop);
+  await assert.rejects(session.flash(true, false, noop, noop));
+  assert.equal(unit.writes.length, 0);
+  await assert.rejects(session.flash(true, true, noop, () => unit.flash[END - 1] ^= 1), /readback/);
+  assert.deepEqual(unit.writes, [[0, END]]);
+  await assert.rejects(session.flash(true, true, noop, noop));
+});
+
+test("interrupted update can retry only the cached app on the same compatible board", async () => {
+  const unit = await previousDevice();
+  const session = await prepare(unit, build, "app", noop);
+  let receipt;
+  await assert.rejects(session.flash(true, false, value => { receipt = value; },
+    () => unit.flash[APP] ^= 1), /readback/);
+  const offline = { ...build, get: () => assert.fail("retry must not re-fetch") };
+  await assert.rejects(prepare(unit, offline, "install", noop, receipt));
+  await assert.rejects(prepare(unit, offline, "app", noop, { ...receipt, id: "other" }));
+  unit.flash[0x8000] ^= 1;
+  await assert.rejects(prepare(unit, offline, "app", noop, receipt), /Partition/);
+  unit.flash[0x8000] ^= 1;
+  const retry = await prepare(unit, offline, "app", noop, receipt);
+  await retry.flash(true, false, noop, noop);
+  assert.deepEqual(unit.writes, [[APP, app.length], [APP, app.length]]);
+});
+
+test("ROM identity and security fail closed before any flash operations", async () => {
+  const rom = () => ({
+    chip: {
+      CHIP_NAME: "ESP32-P4", IMAGE_CHIP_ID: 18, getChipRevision: () => 302, postConnect: noop,
+      usesUsbOtg: () => false, usesUsbJtagSerial: () => false, readMac: () => "02:00:00:00:00:01",
+    },
+    detectChip: noop, secureDownloadMode: false, changeBaud: noop, detectFlashSize: () => "32MB",
+    getSecurityInfo() { return this.info; },
+    info: { flags: 0, chipId: 18, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
+    runStub() { this.IS_STUB = true; },
+  });
+  assert.equal((await identify(rom())).revision, 302);
+  for (const mutate of [
+    r => r.chip.CHIP_NAME = "ESP32-C6", r => r.chip.getChipRevision = () => 299,
+    r => r.info.flags = 1, r => r.info.flashCryptCnt = 1, r => delete r.info.keyPurposes,
+    r => r.chip.usesUsbOtg = () => true, r => r.detectFlashSize = () => "16MB",
+    r => r.info.chipId = null, r => r.runStub = noop,
+  ]) {
+    const loader = rom();
+    mutate(loader);
+    await assert.rejects(identify(loader));
+  }
+});
+
+test("short reads fail and startup requires the expected revision plus selector evidence", async () => {
+  const reader = makeReader({ readFlash: () => new Uint8Array(1), transport: { read: () => new Uint8Array(16) } });
+  await assert.rejects(reader(APP, 128), /Incomplete/);
+  const log = `beholder: source=${manifest.revision} idf=v6.1.1 target=esp32p4`;
+  assert.equal(bootStatus(log, manifest.revision), "revision");
+  const ready = `${log}\nbeholder: display initialization: ESP_OK\nbeholder: engine-data LittleFS mounted:\nboot-ui: eob2:`;
+  assert.equal(bootStatus(ready, manifest.revision), "ready");
+  assert.equal(bootStatus(ready, "0".repeat(40)), "unknown");
+});

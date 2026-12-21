@@ -1,0 +1,36 @@
+ESP of the Beholder — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only
+
+Keep this directory together. For a downloaded installer, extract it into
+an empty directory, open a terminal there and run:
+
+    python3 -m http.server 8000 --bind 127.0.0.1
+
+Open http://127.0.0.1:8000/ in desktop Chrome or Edge. Stop the server with
+Ctrl+C when finished. Never serve a checkout or share a private build.
+
+Save before changing power. Connect a USB data cable to USB-to-UART.
+Confirm the board on the case and choose the P4 port, not the companion C6.
+Update writes only the factory app at 0x10000. First install writes the
+merged layout from 0 and destroys onboard settings and saves. Neither
+writes the game card. Use stable power throughout writing and verification.
+Do not use first install to recover saves. Keep the tab open for an
+interrupted update; reconnect the same device for an app-only retry.
+For a previous compatible app, open its retained installer separately.
+
+Corresponding source: follow the exact revision link beside the downloads
+or append the full revision in latest.json to:
+https://github.com/gregose/esp-of-the-beholder/tree/
+Private builds require repository access. See docs/build.md at that revision
+for the pinned ESP-IDF environment, dependencies and host recovery steps.
+From a clean checkout in that environment, use the exact revision as
+PROJECT_SOURCE_REV, PROJECT_VENDOR_DIRTY_PATHS_JSON='[]',
+BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5, BUILD_PROFILE=debug and
+TORCHGATE=1; run bash tools/build.sh and python -m tools.torchgate.
+No signing key is needed for the supported unsecured boards.
+
+This firmware incorporates modified ScummVM v2026.4.0 (GPLv3 or later)
+and its kyra.dat engine data, not the games. See GPL.txt, the source
+tree's THIRD_PARTY_NOTICES.md, third_party/scummvm/COPYRIGHT, AUTHORS,
+LICENSES/ and docs/scummvm-downstream.md. Firmware is provided without
+warranty. Additional component terms apply. See licenses.txt for the
+browser installer notices.
