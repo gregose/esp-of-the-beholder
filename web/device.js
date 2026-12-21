@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
+import { ESPError, ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
 import { inspectUpdate, requireCheck, sha, validatePayload, WRITE_BLOCK } from "./firmware.js";
 
 function checkSecurity(info, secureDownloadMode, lastKey) {
@@ -46,6 +46,9 @@ async function prepareRom(loader, previous) {
 }
 
 export class P4Loader extends ESPLoader {
+  // Transport.read applies this to gaps in incoming data, not the whole read.
+  FLASH_READ_TIMEOUT = 10000;
+
   // changeBaud() can reset into ROM and call connect(..., false) before
   // reloading the stub. Recheck the board and restore P4 flash power first.
   async connect(mode, attempts) {
@@ -101,13 +104,31 @@ export class P4Loader extends ESPLoader {
 export function makeReader(loader) {
   return async (address, length, progress) => {
     const data = new Uint8Array(length);
-    // Bound esptool-js's repeated packet concatenation. Its readFlash leaves
-    // the stub's final digest frame queued; drain it before the next command.
+    progress?.(0, length);
+    // Bound esptool-js's repeated packet concatenation. Each readFlash ACKs
+    // 4 KiB packets but leaves the stub's final digest frame queued.
     for (let offset = 0; offset < length;) {
       const count = Math.min(128 * 1024, length - offset);
-      const chunk = await loader.readFlash(address + offset, count);
-      const trailer = await loader.transport.read(3000);
-      requireCheck(chunk.length === count && trailer.length === 16, "Incomplete flash read. Reconnect USB.");
+      let received = 0;
+      let chunk;
+      try {
+        chunk = await loader.readFlash(address + offset, count, (packet, done) => {
+          requireCheck(packet.length === Math.min(4096, count - received), "Incomplete flash packet. Reconnect USB.");
+          received = done;
+          if (done < count) progress?.(offset + done, length);
+        });
+      } catch (cause) {
+        if (!(cause instanceof ESPError || cause instanceof DOMException)) throw cause;
+        throw new Error(`USB read stopped after ${(offset + received).toLocaleString()} bytes. Check the cable.`, { cause });
+      }
+      requireCheck(chunk.length === count && received === count, "Incomplete flash read. Reconnect USB.");
+      let trailer;
+      try {
+        trailer = await loader.transport.read(3000);
+      } catch (cause) {
+        throw new Error("Missing flash read trailer. Reconnect USB.", { cause });
+      }
+      requireCheck(trailer.length === 16, "Invalid flash read trailer. Reconnect USB.");
       data.set(chunk, offset);
       offset += count;
       progress?.(offset, length);
@@ -156,6 +177,7 @@ export function makeDevice(port) {
     terminal: { clean() {}, write() {}, writeLine() {} },
   });
   return {
+    get baudrate() { return transport.baudrate; },
     identify: () => loader.identify(),
     read: makeReader(loader),
     async write(id, address, data, progress, begin) {
@@ -174,15 +196,16 @@ export function makeDevice(port) {
 }
 
 // A session owns exactly one board, mode and pinned payload. Connecting never writes.
-export async function prepare(device, build, mode, progress, retry) {
+export async function prepare(device, build, mode, progress, retry, phase) {
   const { manifest, folder, get } = build;
   const { id, revision } = await device.identify();
   requireCheck(mode === "app" || (mode === "install" && !retry), "Invalid install mode.");
   const file = manifest.files[mode];
   requireCheck(!retry || (id === retry.id && retry.hash === file.sha256),
     "Reconnect the same handheld and keep the original build.");
-  const installed = mode === "app" ? await inspectUpdate(device.read, manifest, retry, progress) : null;
+  const installed = mode === "app" ? await inspectUpdate(device.read, manifest, retry, progress, phase) : null;
   if (installed?.current) return { revision, installed };
+  phase?.("Checking the selected firmware…");
   const bytes = retry ? retry.bytes : await get(folder + file.path);
   await validatePayload(manifest, mode, bytes);
   let used = false;
@@ -196,6 +219,7 @@ export async function prepare(device, build, mode, progress, retry) {
       await device.write(id, file.offset, bytes, progress, () => onWrite(receipt));
       onVerify();
       const result = await device.read(file.offset, file.size, progress);
+      phase?.("Comparing the readback with the selected firmware…");
       requireCheck(await sha(result) === file.sha256, "Flash readback differs from the verified download.");
     },
   };

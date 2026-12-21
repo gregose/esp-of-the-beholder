@@ -186,7 +186,9 @@ h1 svg:last-child { transform: scaleX(-1) }
 #model, #loss { display: flex; gap: .55em; align-items: start; text-align: left }
 input[type=checkbox] { width: 1em; height: 1em; flex: none; margin-top: .1em; accent-color: #29664d }
 progress { width: 100%; accent-color: #68da9f }
-#count { font-size: 1em }
+#meter small { font-size: 1em }
+#speed { color: #b3ffd2 }
+#estimate { margin-top: 6px; color: #e1d7b9 }
 .link { align-self: center; background: none; text-decoration: underline }
 .map { width: 92%; margin: 16px auto 0; list-style: none; isolation: isolate }
 .map li { position: relative; flex: 1 }

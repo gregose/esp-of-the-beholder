@@ -162,15 +162,19 @@ export function previousRevision(boot, size, fingerprint) {
   return PREVIOUS.find(entry => entry.size === size && entry.sha256 === fingerprint)?.revision;
 }
 
-export async function inspectUpdate(read, m, retry, progress) {
-  const boot = await checkLayout(await read(0x2000, 0x6c00), m, false);
+export async function inspectUpdate(read, m, retry, progress, phase) {
+  phase?.("Checking bootloader and partitions…");
+  const boot = await checkLayout(await read(0x2000, 0x6c00, progress), m, false);
+  phase?.("Reading game data to check save compatibility…");
   const engine = await read(DATA, END - DATA, progress);
   await checkEngine(engine, false);
   if (retry) {
     requireCheck(retry.boot === boot, "Bootloader changed since the interrupted update.");
     return { revision: "Interrupted update", current: false, boot };
   }
+  phase?.("Checking the installed firmware header…");
   const size = await imageSize((offset, count) => read(APP + offset, count), DATA - APP);
+  phase?.("Reading the installed firmware…");
   const app = await read(APP, size, progress);
   const fingerprint = await sha(app);
   const previous = previousRevision(boot, size, fingerprint);

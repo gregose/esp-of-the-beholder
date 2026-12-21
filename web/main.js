@@ -20,6 +20,7 @@ let build, device, prepared, retry;
 let mode;
 let room = SELECT;
 let busy = false;
+let transferStarted, waiting;
 
 async function get(path) {
   const url = new URL(path, document.baseURI);
@@ -41,16 +42,40 @@ function stage(index) {
 }
 
 function status(message, error = false) {
+  clearTimeout(waiting);
+  byId("meter").hidden = true;
   byId("status").textContent = message;
   byId("status").classList.toggle("error", error);
   byId("status").parentElement.scrollTop = 0;
 }
 
 function progress(done, total) {
+  clearTimeout(waiting);
+  if (!done) transferStarted = performance.now();
+  const elapsed = performance.now() - transferStarted;
+  const rate = done && elapsed > 0 ? `${(done * 1000 / elapsed / 1024).toFixed(1)} KiB/s avg` : "Measuring…";
   byId("meter").hidden = false;
   byId("progress").max = total;
   byId("progress").value = done;
   byId("count").textContent = `${done.toLocaleString()} / ${total.toLocaleString()} ${room === WRITE ? "compressed bytes sent" : "bytes read"}`;
+  byId("speed").textContent = `${device.baudrate} baud · ${rate}`;
+  const estimate = byId("estimate");
+  estimate.hidden = room === WRITE || total < 1024 * 1024;
+  if (room === WRITE) return;
+  if (done === total) {
+    estimate.textContent = "Checking the data…";
+  } else if (elapsed < 5000 || !done) {
+    estimate.textContent = "This step can take several minutes.";
+  } else {
+    const minutes = Math.ceil(elapsed * (total - done) / done / 60000);
+    estimate.textContent = minutes > 1 ? `About ${minutes} min left in this step.` : "Less than a minute left in this step.";
+  }
+  if (done < total) {
+    waiting = setTimeout(() => {
+      estimate.hidden = false;
+      estimate.textContent = "Waiting for USB data… Keep USB connected.";
+    }, 3000);
+  }
 }
 
 function confirm() {
@@ -122,9 +147,8 @@ async function connect() {
   const port = await navigator.serial.requestPort();
   device = makeDevice(port);
   stage(CHECK);
-  status("Checking device…");
-  prepared = await prepare(device, build, mode, progress, retry);
-  byId("meter").hidden = true;
+  status("Identifying the board and flash…");
+  prepared = await prepare(device, build, mode, progress, retry, status);
   if (prepared.installed?.current) {
     prepared = null;
     status("Already up to date. Power-cycle to play.");
@@ -136,17 +160,16 @@ async function connect() {
 }
 
 async function write() {
-  status("Checking device…");
+  status("Rechecking the board before writing…");
   await prepared.flash(model.checked, erase.checked, receipt => {
     retry = receipt;
     stage(WRITE);
     status("Writing firmware… Keep USB connected.");
   }, () => {
     stage(VERIFY);
-    status("Verifying…");
+    status("Reading back the firmware… Keep USB connected.");
   });
   retry = null;
-  byId("meter").hidden = true;
   status("Restarting…");
   let boot;
   try {

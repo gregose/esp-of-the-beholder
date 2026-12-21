@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
-import { ESPLoader, getStubJsonByChipName } from "esptool-js";
+import { ESPError, ESPLoader, getStubJsonByChipName } from "esptool-js";
 import { APP, DATA, END, loadBuild, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
 import { bootStatus, makeReader, P4Loader, prepare } from "./device.js";
@@ -364,9 +364,55 @@ test("the pinned baud fallback rechecks ROM identity and powers flash before rel
   }
 });
 
-test("short reads fail and startup requires the expected revision plus selector evidence", async () => {
-  const reader = makeReader({ readFlash: () => new Uint8Array(1), transport: { read: () => new Uint8Array(16) } });
-  await assert.rejects(reader(APP, 128), /Incomplete/);
+function stubReader(frames, acks = []) {
+  const loader = rom();
+  loader.checkCommand = (_, op) => {
+    assert.equal(op, 0xd2);
+    return 0;
+  };
+  loader.transport.read = timeout => {
+    assert.ok(timeout > 0 && timeout <= 10000);
+    if (!frames.length) throw new ESPError("No serial data received.");
+    return frames.shift();
+  };
+  loader.transport.write = bytes => acks.push(new DataView(bytes.buffer).getUint32(0, true));
+  return makeReader(loader);
+}
+
+test("pinned readFlash reports each ACK across chunks and consumes one trailer per command", async () => {
+  const bytes = app.subarray(0, 128 * 1024 + 24);
+  const frames = [];
+  for (let offset = 0; offset < 128 * 1024; offset += 4096) frames.push(bytes.subarray(offset, offset + 4096));
+  frames.push(new Uint8Array(16), bytes.subarray(-24), new Uint8Array(16));
+  const acks = [], ticks = [];
+  const read = stubReader(frames, acks);
+  const result = await read(APP, bytes.length, (done, total) => {
+    assert.equal(total, bytes.length);
+    ticks.push(done);
+    if (done === total) assert.equal(frames.length, 0);
+  });
+  assert.deepEqual(result, bytes);
+  const firstChunk = Array.from({ length: 32 }, (_, i) => (i + 1) * 4096);
+  assert.deepEqual(acks, [...firstChunk, 24]);
+  assert.deepEqual(ticks, [0, ...firstChunk, bytes.length]);
+});
+
+test("a stalled read, short data or missing trailer cannot complete the progress meter", async () => {
+  const packet = app.subarray(0, 4096);
+  for (const [frames, reason] of [
+    [[packet], /USB read stopped/],
+    [[packet.subarray(0, 32)], /Incomplete flash packet/],
+    [[packet, packet], /Missing flash read trailer/],
+    [[packet, packet, new Uint8Array(15)], /Invalid flash read trailer/],
+  ]) {
+    const ticks = [];
+    await assert.rejects(stubReader(frames)(APP, 8192, done => ticks.push(done)), reason);
+    assert.equal(ticks[0], 0);
+    assert.ok(!ticks.includes(8192));
+  }
+});
+
+test("startup requires the expected revision plus selector evidence", async () => {
   const log = `beholder: source=${manifest.revision} idf=v6.1.1 target=esp32p4`;
   assert.equal(bootStatus(log, manifest.revision), "revision");
   const ready = `${log}\nbeholder: display initialization: ESP_OK\nbeholder: touch initialization: ESP_OK\n` +
