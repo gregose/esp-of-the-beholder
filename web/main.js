@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { loadBuild, loadLocal, requireCheck } from "./firmware.js";
+import { loadBuild, requireCheck } from "./firmware.js";
+import { loadInstallerZip } from "./installer_zip.js";
 import { makeDevice, prepare } from "./device.js";
 
 const byId = id => document.getElementById(id);
@@ -205,14 +206,16 @@ async function init() {
   access.hidden = false;
   access.onclick = () => picker.click();
   picker.onchange = async () => {
+    const [file] = picker.files;
+    if (!file || access.disabled) return;
     access.disabled = true;
-    status("Checking files…");
+    status("Checking firmware…");
     try {
-      build = await loadLocal(picker.files);
+      build = await loadInstallerZip(file);
       access.hidden = true;
       offer();
     } catch (error) {
-      status(error instanceof SyntaxError ? "Invalid manifest.json. Extract a fresh build." : error.message, true);
+      status(error instanceof SyntaxError ? "Invalid build metadata. Download a fresh ZIP." : error.message, true);
       picker.value = "";
       access.disabled = false;
     }

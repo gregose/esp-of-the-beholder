@@ -4,7 +4,8 @@
   "type": "module",
   "dependencies": {
     "@wasm-os/mklfs": "0.1.0",
-    "esptool-js": "0.7.1"
+    "esptool-js": "0.7.1",
+    "pako": "2.2.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

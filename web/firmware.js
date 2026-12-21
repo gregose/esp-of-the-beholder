@@ -65,34 +65,15 @@ export async function validateManifest(m, revision) {
 
 export async function loadBuild(get) {
   const pointer = JSON.parse(text.decode(await get("latest.json")));
-  if (pointer.channel === "guide") return null;
-  requireCheck(pointer.channel === "installer" && REVISION.test(pointer.revision) && SHA.test(pointer.sha256),
+  if (pointer?.channel === "guide") return null;
+  requireCheck(pointer?.channel === "installer" && typeof pointer.revision === "string" &&
+    REVISION.test(pointer.revision) && typeof pointer.sha256 === "string" && SHA.test(pointer.sha256),
     "Invalid build pointer. Download a fresh installer.");
   const folder = `firmware/${pointer.revision}/`;
   const bytes = await get(folder + "manifest.json");
   requireCheck(await sha(bytes) === pointer.sha256, "Manifest changed. Reload before connecting.");
   const manifest = await validateManifest(JSON.parse(text.decode(bytes)), pointer.revision);
   return { folder, manifest, get };
-}
-
-export async function loadLocal(files) {
-  const chosen = new Map(Array.from(files, file => [file.name, file]));
-  const invalid = "Choose manifest.json, app.bin and install.bin together from one build.";
-  const meta = chosen.get("manifest.json");
-  requireCheck(files.length === 3 && chosen.size === 3 && meta?.size <= 8192, invalid);
-  const raw = new Uint8Array(await meta.arrayBuffer());
-  const parsed = JSON.parse(text.decode(raw));
-  const manifest = await validateManifest(parsed, parsed.revision);
-  const payloads = new Map();
-  for (const mode of ["app", "install"]) {
-    const spec = manifest.files[mode];
-    const file = chosen.get(spec.path);
-    requireCheck(file?.size === spec.size, invalid);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    await validatePayload(manifest, mode, bytes);
-    payloads.set(file.name, bytes);
-  }
-  return { folder: "", manifest, digest: await sha(raw), get: name => payloads.get(name) };
 }
 
 function view(bytes) {

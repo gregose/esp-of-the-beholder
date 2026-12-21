@@ -5,7 +5,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 import { getStubJsonByChipName } from "esptool-js";
-import { APP, DATA, END, loadBuild, loadLocal, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
+import { APP, DATA, END, loadBuild, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
+import { loadInstallerZip } from "./installer_zip.js";
 import { bootStatus, identify, makeReader, prepare } from "./device.js";
 
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
@@ -13,10 +14,8 @@ const build = await loadBuild(get);
 const { manifest, folder } = build;
 const app = await get(folder + "app.bin");
 const full = await get(folder + "install.bin");
-const local = files => loadLocal(Object.entries(files).map(([name, data]) => new File([data], name)));
-const files = {
-  "manifest.json": await get(folder + "manifest.json"), "app.bin": app, "install.bin": full,
-};
+const archive = await readFile("installer.zip");
+const local = bytes => loadInstallerZip(new File([bytes], "installer.zip"));
 
 function device() {
   const flash = full.slice();
@@ -81,16 +80,12 @@ test("both sites include the panel artwork, local fonts and their licenses", asy
   }
 });
 
-test("local selection pins all three files and rejects incomplete, mixed and malformed builds", async () => {
-  const selection = await local(files);
-  assert.equal(selection.digest, await sha(files["manifest.json"]));
+test("one staged artifact pins both verified images before USB and keeps the update app-only", async () => {
+  const selection = await local(archive);
+  assert.deepEqual(selection.manifest, manifest);
   assert.deepEqual(selection.get("app.bin"), app);
-  await assert.rejects(local({ "app.bin": app }));
-  const mixed = app.slice();
-  mixed[500] ^= 1;
-  await assert.rejects(local({ ...files, "app.bin": mixed }), /SHA-256/);
-  await assert.rejects(local({ ...files, "install.bin": full.slice(1) }), /together/);
-  await assert.rejects(local({ ...files, "manifest.json": new Uint8Array(2) }));
+  assert.deepEqual(selection.get("install.bin"), full);
+  assert.equal(selection.get("installer.js"), undefined);
   const unit = await previousDevice();
   const session = await prepare(unit, selection, "app", noop);
   assert.equal(unit.writes.length, 0);
@@ -100,6 +95,31 @@ test("local selection pins all three files and rejects incomplete, mixed and mal
   assert.deepEqual(unit.writes, [[APP, app.length]]);
   assert.deepEqual(unit.flash, full);
   assert.equal((await prepare(unit, selection, "app", noop)).flash, undefined);
+});
+
+test("reject truncated, oversized, ambiguous, unsafe or mixed ZIPs before connecting", async () => {
+  await assert.rejects(local(archive.subarray(0, -1)), /ZIP/);
+  await assert.rejects(loadInstallerZip({ size: 40_000_001 }), /40 MB/);
+  for (const [from, to] of [
+    ["style.css", "panel.svg"], ["index.html", "../bad.txt"],
+    [folder + "app.bin", `firmware/${"0".repeat(40)}/app.bin`],
+  ]) {
+    const copy = Buffer.from(archive);
+    copy.write(to, copy.indexOf(from));
+    copy.write(to, copy.lastIndexOf(from));
+    await assert.rejects(local(copy), /ZIP/);
+  }
+  const damaged = Buffer.from(archive);
+  const path = folder + "install.bin";
+  // Make the CRC fields agree with each other but not the image.
+  damaged[damaged.indexOf(path) - 30 + 14] ^= 1;
+  damaged[damaged.lastIndexOf(path) - 46 + 16] ^= 1;
+  await assert.rejects(local(damaged), /ZIP/);
+  const understated = Buffer.from(archive);
+  // Both headers claim one byte, but the compressed build pointer expands to more.
+  understated.writeUInt32LE(1, understated.indexOf("latest.json") - 30 + 22);
+  understated.writeUInt32LE(1, understated.lastIndexOf("latest.json") - 46 + 24);
+  await assert.rejects(local(understated), /ZIP/);
 });
 
 test("updates recognize the previous installer family but refuse unknown formats", async () => {

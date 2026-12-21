@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -147,6 +148,7 @@ def main():
     subprocess.run([*bundle, "test.js", "--external:node:*", "--outfile=checks.js"], cwd=work, check=True)
     licenses = [
         web / "notices.txt", modules / "esptool-js/LICENSE", modules / "pako/LICENSE",
+        modules / "pako/lib/zlib/README",
         modules / "atob-lite/LICENSE.md",
         ROOT / "managed_components/joltwallet__littlefs/src/littlefs/LICENSE.md",
         web / "fonts-OFL.txt",
@@ -180,6 +182,8 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(contents)
         check_site(directory, set(files) | {"latest.json"})
+    # Mirror Actions' archive root for the picker test, outside both upload trees.
+    shutil.make_archive(str(work / "installer"), "zip", dist / "installer")
     subprocess.run(["node", "--test", "checks.js"], cwd=work, check=True)
 
 

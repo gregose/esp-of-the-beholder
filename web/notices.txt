@@ -5,11 +5,11 @@ Includes esp-flasher-stub v1.2.2. Both used under Apache-2.0.
 https://github.com/espressif/esptool-js
 https://github.com/espressif/esp-flasher-stub/tree/v1.2.2
 
-pako (MIT), atob-lite (MIT) and @wasm-os/mklfs 0.1.0 (MIT).
+Pako 2.2.0 (MIT and zlib), atob-lite (MIT) and @wasm-os/mklfs 0.1.0 (MIT).
 The latter includes littlefs (BSD-3-Clause).
 https://github.com/karaxuna/wasm-os/tree/399b99abc27f63c25dc40ebbf724022af2ea3d8e/mklfs
 
 Jacquard 24 and Jersey 25 (Latin, regular), The Soft Type Project Authors.
 The fonts are distributed under the SIL Open Font License 1.1.
 
-The Apache, MIT, BSD and font license texts follow.
+The Apache, MIT, zlib, BSD and font license texts follow.

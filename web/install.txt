@@ -1,7 +1,10 @@
 ESP of the Beholder — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only
 
-Keep this directory together. For a downloaded installer, extract it into
-an empty directory, open a terminal there and run:
+In the web installer, select Choose firmware ZIP and pick the original
+Build firmware artifact. Do not extract it first.
+
+To run the bundled installer offline instead, extract the ZIP into an
+empty directory, open a terminal there and run:
 
     python3 -m http.server 8000 --bind 127.0.0.1
 
