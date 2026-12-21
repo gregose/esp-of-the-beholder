@@ -36,7 +36,7 @@ Form: a two-page spread, with both choices side by side even on phones.
               <path class="touch" d="M48 36a11 11 0 1 1 15-1M51 32a6 6 0 1 1 9 0"/>
               <path d="M60 58 46 44q-2-4 3-4l5 4V29q3-5 6 0v10q3-5 6-1 4-3 7 1 5-2 6 3v10l-3 6z" fill="#06110e" stroke-linejoin="round"/>
             </svg>
-            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">5-inch touchscreen · <span>USB-to-UART</span></small></div>
+            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">Upper <span>USB-C</span> port, farthest from the power LED</small></div>
           </div>
           <fieldset id="modes" aria-label="Installation type">
             <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases saves and settings</small></label>
@@ -99,7 +99,8 @@ Form: a two-page spread, with both choices side by side even on phones.
     </section>
     <section id="help">
       <h2>USB help</h2>
-      <p>Use desktop Chrome or Edge over HTTPS or localhost. Close other tabs and serial monitors using the port. Connect a data cable to <strong>USB-to-UART</strong> on the ESP32-P4, never the ESP32-C6.</p>
+      <p>With the buttons on top, connect a data cable to the <strong>upper USB-C port (USB TO UART)</strong>, farthest from the power LED. The lower port is USB OTG.</p>
+      <p>Use desktop Chrome or Edge over HTTPS or localhost. Close other tabs and serial monitors using the port. Select the ESP32-P4, not the ESP32-C6.</p>
       <p>Keep USB connected during writing and verification. Checks can take several minutes. After a check without a write, power-cycle the board to play.</p>
       <p><strong>Interrupted update?</strong> Keep this tab open. Reconnect the same board to retry the app only. To restore a compatible older app, open its installer and choose Update.</p>
       <p>If the board won’t boot or the installer can’t identify the app, stop. <strong>First-time install erases saves.</strong> Use save-preserving recovery instead.</p>

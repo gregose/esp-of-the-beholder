@@ -16,7 +16,7 @@ export async function identify(loader) {
   requireCheck(Number.isInteger(revision) && revision >= 300 && revision <= 399,
     "This build needs ESP32-P4 revision 3.0 through 3.99.");
   requireCheck(await chip.usesUsbOtg(loader) === false && await chip.usesUsbJtagSerial(loader) === false,
-    "Use the USB-to-UART port, not native USB.");
+    "Use the upper USB-C port (USB TO UART), not USB OTG.");
   const id = await chip.readMac(loader);
   requireCheck(/^([a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(id) && !/^(00:){5}00$|^(ff:){5}ff$/i.test(id),
     "Unable to identify this device.");

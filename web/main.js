@@ -81,7 +81,7 @@ async function close() {
 
 async function connect() {
   stage(0);
-  status("Select the ESP32-P4 USB-to-UART port.");
+  status("Select the ESP32-P4 serial port.");
   const port = await navigator.serial.requestPort();
   device = makeDevice(port);
   stage(1);
@@ -176,7 +176,7 @@ byId("copy").onclick = async () => {
 
 function offer() {
   const { manifest, folder } = build;
-  byId("offered").textContent = `USB-to-UART · Debug ${manifest.revision.slice(0, 12)}`;
+  byId("offered").append(` · Debug ${manifest.revision.slice(0, 12)}`);
   if (supported) start();
   if (build.digest) {
     byId("instructions").textContent = "Compare checksum";
