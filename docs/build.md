@@ -558,6 +558,22 @@ Troubleshooting:
   the DSI PHY LDO line; on panel/rotation doubts, compare a screenshot (logical
   shadow) with what a human sees on the panel.
 
+### Waveshare restart blanking (#87)
+
+**Exit to DOS** reaches `engineDone()` and calls `esp_restart()` while the panel is lit. Both DOS title menus flash the selected text (`GUI_EoB::simpleMenu_flashSelection`) and return `-5`. `EoBCoreEngine::go()` posts quit without a final palette change or full-screen clear, and `engineDone()` runs before engine destruction. The backend's `quit()` and return from `scummvm_main()` use the same restart. This is separate from the in-game dialogue watchdog issue (#81). Camp Quit still returns to the title without restarting on this board.
+
+**First candidate (`2e24397608b`, 2026-12-20):** The Waveshare display handler drives GPIO26 low and requests a single-pad hold before software restart. Display initialization preloads low, enables output and releases any hold before allocating buffers. The first DMA completion after submitting the splash starts transferring the selected buffer; the next confirms its transfer. The backlight waits for both within the existing 100 ms timeout. Once lit, normal swaps still wait for one completion. After a verified app-only install Greg saw a shorter but still visible teal flash on Exit to DOS; hardware Reset was clean. The exact timing and cause remain unknown.
+
+**Software restart follow-up:** The first candidate left the HX8394 active as ESP-IDF stopped DMA. The shutdown handler now also queues the panel's Display Off command while video is still running. ESP-IDF v6.1.1 invokes this handler before suspending the scheduler and disabling interrupts. Two fresh DMA completions after the command allow the current frame and one full subsequent frame to run. The 100 ms timeout bounds only the frame wait. IDF waits for command FIFO space without a timeout; this is the only panel command after initialization. The callbacks do not confirm the panel acted on the command. Hardware Reset bypasses the handler; panel startup, the splash, selector and save policy are unchanged.
+
+**Off-device check:** 56 tests passed in pinned SBX with `python -m unittest tests.test_waveshare_backlight tests.test_boot_ui tests.test_eob_simple_menu tests.test_eob_autosave_preference tests.test_resume_state tests.test_panel_rotate tests.test_scanout_fill`. The backlight fixture runs the board helpers with simulated GPIO, panel commands and DMA events, including shutdown before initialization, a stalled stream and counter wrap. It cannot verify electrical hold through reset or what the panel displays.
+
+**Physical result (`0074df76b58`, 2026-12-21):** Greg watched the Waveshare reboot from **Exit to DOS** and saw no teal flash. The verified app-only install was 4,553,248 bytes (SHA-256 `14bbfa46511750c5a888e2bdfb88135b1427ffa96cc0b2ae1b92a72996211a93`). A clean hardware Reset was visually confirmed on `2e24397608b` only, not separately on `0074df76b58`.
+
+**Regression procedure:** With exclusive access, confirm the ESP32-P4 and use the [app-only procedure](#app-only-flash-when-preserving-saves) with the [Waveshare layout and artifacts](#waveshare-esp32-p4-wifi6-touch-lcd-5-18) after matching the partition table. Tap a game with a known last save, confirm it loads, then use Camp Quit to reach its title. Watch **Exit to DOS** through black, the Torchgate splash and the selector. Separately press hardware Reset at the lit selector. Record any flash and whether the backlight returns for each path. Reset and power transitions can bypass the hook; the app cannot blank the panel before it gains control.
+
+If the flash remains, check for shutdown registration, GPIO hold, `panel off before restart failed` or `frame-sync timeout during display shutdown` warnings. A slow-motion recording can distinguish a flash as the title disappears from one as the splash appears. If necessary, compare GPIO26 with the panel reset line (GPIO27) across restart. Neither the boot log nor a framebuffer capture proves a clean transition.
+
 ### Waveshare P4 audio (#63)
 
 Game audio plays through the onboard ES8311 codec and NS4150B mono amplifier
