@@ -57,18 +57,32 @@ header::before { content: ""; flex: 1; height: 1px; background: var(--brass); or
 header a:last-child { order: 2; font-size: .86em; white-space: nowrap }
 main { display: flex; flex-direction: column }
 .spread { display: grid; grid-template-columns: 48% 1fr }
-.art, .illustration { background: center / cover url(gate.jpg) }
+.art { background: center / cover url(gate.jpg) }
 .art { min-height: clamp(30rem, 39vw, 36rem); border-right: 3px double var(--gold) }
 .leaf { padding: clamp(1.6rem, 3vw, 3rem); align-self: center }
 h1, h2, h3, p { margin: 0 }
 h1, h2 { font-size: clamp(2.4rem, 3.65vw, 3.25rem); letter-spacing: -.035em; line-height: 1.08; text-wrap: balance }
 p { margin-top: .85em }
-#intro { font-size: clamp(1.12rem, 1.65vw, 1.38rem); line-height: 1.42 }
-.rule { height: 1px; margin: 1.35em 0; background: var(--brass) }
-.rule::after { content: ""; display: block; margin: auto; width: 8px; height: 8px; background: var(--ink); border: 2px solid var(--gold); transform: translateY(-50%) rotate(45deg) }
-.board { line-height: 1.35; gap: 1em; font-size: clamp(1rem, 1.45vw, 1.24rem) }
-.board svg { width: 3.7em; height: auto; flex: none }
-.port { color: var(--gold) }
+#intro { font-size: 1.15rem; line-height: 1.4 }
+.board { margin: 1.3rem 0; line-height: 1.35; gap: .85em; font-size: clamp(1rem, 1.45vw, 1.24rem) }
+.board svg { width: 4.9em; height: auto; flex: none }
+.touch { stroke: var(--gold) }
+#modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .65em; border: 0; margin: 0; padding: 0; min-width: 0 }
+#modes label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .45rem;
+  margin: 0;
+  padding: .85em;
+  color: var(--gold);
+  background: #0a1919;
+  border: 1px solid var(--brass);
+}
+#modes label:has(:checked) { border-color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); background: #16302a }
+#modes label:hover { border-color: var(--gold) }
+#modes strong { font: bold clamp(1rem, 1.5vw, 1.3rem)/1.25 Georgia, serif }
+#modes small { grid-column: 1 / -1; margin: 0; line-height: 1.38 }
+#modes input { width: 1.05em; height: 1.05em; margin: .18em 0 }
 small, #status, label, #count, #copied, noscript { font: 1rem/1.5 system-ui, sans-serif; color: var(--muted) }
 small { display: block; margin-top: .25em; font-size: .9rem }
 #status:empty { display: none }
@@ -92,7 +106,6 @@ small { display: block; margin-top: .25em; font-size: .9rem }
 .primary:focus-visible { outline: none; background: #83efce; border-color: #102e25 }
 .primary:disabled { background: #b7a580; cursor: not-allowed }
 .danger { background: #ff9d78 }
-#switch::after { content: " →"; display: inline-block; margin-left: .5em }
 label { margin-top: .8em; color: var(--vellum); cursor: pointer; align-items: flex-start }
 input { margin: .1em 0; width: 1.3em; height: 1.3em; flex: none; accent-color: var(--gold) }
 progress { width: 100%; accent-color: var(--gold) }
@@ -130,24 +143,31 @@ dl { display: grid; grid-template-columns: 1fr 2.4fr; gap: 1em }
 dt { color: var(--gold); font-weight: bold }
 dd { margin: 0 }
 code { font-size: .88em; color: #addcc4 }
-#copy { margin-left: .65em }
+#copy, #instructions { display: inline-block; margin-top: .7em }
 @media (max-width: 900px) {
   .spread { grid-template-columns: 37% 1fr }
-  .board svg { display: none }
   header { font-size: 1rem }
 }
 @media (max-width: 680px) {
   body { width: 89%; font-size: 1.08rem }
-  header { margin: 1.2rem 0; padding: .65rem }
-  header a:last-child, .art, header::before { display: none }
-  #guide { order: -1; margin-top: 0; padding-top: 0; border: 0 }
-  .illustration { height: clamp(12rem, 61vw, 21rem); margin-bottom: 1.35rem; background-position: center 42% }
+  header { margin: 1.2rem 0; padding: .65rem; gap: .4rem }
+  .brand { font-size: 1.02rem; letter-spacing: .02em }
+  .brand img { display: none }
+  header a:last-child { font-size: .75rem; gap: .4em }
+  header::before { display: none }
+  .art { min-height: 0; height: clamp(9rem, 43vw, 15rem); background-position: center 6%; border: 0; border-bottom: 3px double var(--gold) }
   .spread { display: block }
-  .leaf { padding: 1.25rem }
-  h1, h2 { font-size: 2.2rem }
+  .leaf { padding: 1.05rem }
+  h1, h2 { font-size: 1.95rem }
+  .board { margin: 1rem 0; font-size: .96rem }
+  .board svg { width: 4.2em }
+  #modes { gap: .45rem }
+  #modes label { padding: .65rem; gap: .35rem; align-content: start }
+  #modes small { font-size: .84rem }
+  #intro, #status { font-size: 1rem }
+  #instructions { margin-right: 1em }
   dl { display: block }
   dt { margin-top: .85em }
-  #copy { display: block; margin: .8em 0 0 }
   .map { font-size: .96rem }
   .map span { height: 3.2rem }
   .map span::before { height: calc(3.2rem - 6px) }

@@ -4,7 +4,7 @@ Thesis: re-enter the boot gate to update one handheld, without a board picker.
 Own-world: torchlit masonry, an emerald circuit eye and stepped brass edges.
 Story: save, check the actual device, authorize one write, see verification.
 First viewport: illustrated left leaf, operational right leaf and a four-room map.
-Form: the supplied Torchgate spread; the field guide leads on small screens.
+Form: the supplied Torchgate spread, with both choices side by side even on phones.
 -->
 <html lang="en">
 <head>
@@ -27,13 +27,22 @@ Form: the supplied Torchgate spread; the field guide leads on small screens.
       <div class="frame spread">
         <div class="art" role="img" aria-label="Four adventurers approach a torchlit gate beneath a green circuit eye"></div>
         <div class="leaf">
-          <h1 id="title">Update your handheld</h1>
-          <p id="intro">Save your game before connecting USB. A change in power can restart your handheld.</p>
-          <div class="rule" aria-hidden="true"></div>
+          <h1 id="title">Torchgate installer</h1>
           <div class="board">
-            <svg viewBox="0 0 80 44" aria-hidden="true"><path d="M7 3h62l5 5v28l-5 5H7l-5-5V8zM9 9h58v26H9zM74 17h4v10h-4"/><path class="port" d="M57 23h22m-7-5 6 5-6 5"/></svg>
-            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">USB-to-UART · USB data cable</small></div>
+            <svg viewBox="0 0 112 68" role="img" aria-label="Landscape touchscreen">
+              <rect x="2" y="3" width="106" height="62" rx="4"/>
+              <rect x="7" y="7" width="96" height="54" fill="#102821"/>
+              <path d="m14 25 11-11m-9 17 6-6" opacity=".65"/>
+              <path class="touch" d="M48 36a11 11 0 1 1 15-1M51 32a6 6 0 1 1 9 0"/>
+              <path d="M60 58 46 44q-2-4 3-4l5 4V29q3-5 6 0v10q3-5 6-1 4-3 7 1 5-2 6 3v10l-3 6z" fill="#06110e" stroke-linejoin="round"/>
+            </svg>
+            <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">5-inch touchscreen · USB-to-UART</small></div>
           </div>
+          <fieldset id="modes" aria-label="Installation type">
+            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Replaces onboard saves and settings</small></label>
+            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps compatible saves and settings</small></label>
+          </fieldset>
+          <p id="intro">Save before connecting USB. Changing power can restart the handheld.</p>
           <p id="status" role="status" aria-live="polite">Looking for a build…</p>
           <noscript>Enable JavaScript to check for a build. The field guide is available below.</noscript>
           <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
@@ -43,7 +52,7 @@ Form: the supplied Torchgate spread; the field guide leads on small screens.
           <input id="picker" type="file" multiple accept=".json,.bin" aria-label="Build files" hidden>
           <button id="access" class="primary" hidden>Choose build files</button>
           <a id="instructions" href="#downloads" hidden>Get a private build</a>
-          <button id="switch" class="link" hidden>First-time install</button>
+          <button id="copy" class="link" hidden>Copy desktop link</button> <span role="status" id="copied"></span>
           <button id="cancel" class="link" hidden>Disconnect without writing</button>
         </div>
       </div>
@@ -56,7 +65,6 @@ Form: the supplied Torchgate spread; the field guide leads on small screens.
       <nav aria-label="Installer help"><a href="#downloads">Builds &amp; licenses</a><a href="#help">USB help</a></nav>
     </section>
     <section id="guide" aria-labelledby="guide-title">
-      <div class="illustration" aria-hidden="true"></div>
       <h2 id="guide-title">Field guide</h2>
       <p>With your microSD card in place, turn on the handheld and wait for <strong>Choose Your Quest</strong>. You don’t need an account, a computer or an update to play.</p>
       <h3>At the gate</h3>
@@ -72,7 +80,7 @@ Form: the supplied Torchgate spread; the field guide leads on small screens.
       <h3>Before you leave camp</h3>
       <p>Choose <strong>Camp → Game Options → Save Game</strong> and wait for it to finish before powering down, swapping batteries or changing USB connections. Saves live inside the handheld, not on the card.</p>
       <p>Game auto save in Camp → Preferences controls periodic saves. Switching it off won’t stop you continuing a manual save.</p>
-      <p><a href="#gate">Go to the desktop installer</a> <button class="link" id="copy">Copy desktop link</button> <span role="status" id="copied"></span></p>
+      <p><a href="#gate">Go to the desktop installer</a></p>
     </section>
     <section id="downloads">
       <h2>Builds &amp; licenses</h2>
@@ -85,7 +93,7 @@ Form: the supplied Torchgate spread; the field guide leads on small screens.
         <p>Waveshare debug build · <a id="source">Exact source</a> · <a href="install.txt">Build &amp; install instructions</a> · <a id="manifest">Manifest</a></p>
         <p><a id="app" download>App only · keeps saves</a><small id="app-hash"></small></p>
         <p><a id="install" download>Full image · erases onboard saves and settings</a><small id="install-hash"></small></p>
-        <p>Modified ScummVM v2026.4.0 · <a href="GPL.txt">GPLv3 or later</a> · <a id="notices">Third-party notices</a>. A private build’s source requires repository access.</p>
+        <p>Modified ScummVM v2026.4.0 · <a href="GPL.txt">GPLv3 or later</a> · <a href="firmware-notices.txt">Third-party notices</a>. A private build’s source requires repository access.</p>
       </div>
       <p><a href="licenses.txt">Browser software licenses</a> · Web Serial data stays in this tab. No accounts or tokens are used by the installer.</p>
     </section>

@@ -4,13 +4,13 @@ import { makeDevice, prepare } from "./device.js";
 
 const byId = id => document.getElementById(id);
 const action = byId("action");
-const change = byId("switch");
+const modes = byId("modes");
 const cancel = byId("cancel");
 const model = byId("confirm");
 const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
 let build, device, prepared, retry;
-let mode = "app";
+let mode;
 let room = 0;
 let busy = false;
 
@@ -46,13 +46,13 @@ function progress(done, total) {
 }
 
 function confirm() {
-  action.disabled = busy || Boolean(prepared && (!model.checked || (mode === "install" && !erase.checked)));
+  action.disabled = !mode || busy || Boolean(prepared && (!model.checked || (mode === "install" && !erase.checked)));
 }
 
 function controls() {
   const ready = Boolean(prepared);
   const full = mode === "install";
-  change.hidden = busy || ready || Boolean(retry);
+  modes.disabled = busy || ready || Boolean(retry);
   cancel.hidden = busy || !ready;
   byId("model").hidden = !ready || busy;
   byId("loss").hidden = !ready || busy || !full;
@@ -61,17 +61,13 @@ function controls() {
   action.textContent = ready
     ? (full ? "Erase onboard saves and settings and install" : "Update firmware · Keep saves")
     : (retry ? "Reconnect for app-only retry" : "Connect handheld");
-  change.textContent = full ? "Return to update" : "First-time install";
   confirm();
 }
 
 function start() {
   stage(0);
-  byId("title").textContent = mode === "app" ? "Update your handheld" : "First-time install";
-  byId("intro").textContent = mode === "app"
-    ? "Save your game, then connect USB-to-UART with a data cable. Connecting can restart the handheld."
-    : "For a new board only. This replaces firmware, onboard saves and settings. It does not write the microSD card.";
-  status("Connecting checks the board without writing.");
+  status(mode ? "Connect USB-to-UART with a data cable to check the board without writing."
+    : "Choose an installation type to connect. Checking the board won’t write to it.");
   controls();
 }
 
@@ -159,9 +155,11 @@ cancel.onclick = () => run(async () => {
   start();
   status("Disconnected without writing. Power-cycle to play.");
 });
-change.onclick = () => {
-  mode = mode === "app" ? "install" : "app";
-  start();
+modes.onchange = event => {
+  mode = event.target.value;
+  byId("intro").textContent = mode === "app" ? "Save first. Only the app changes. Connecting USB can restart the handheld."
+    : "For a new board only. Installation erases onboard data, not the microSD card. USB can restart the handheld.";
+  if (build && !action.hidden) confirm();
 };
 window.addEventListener("beforeunload", event => {
   if (busy || retry) event.preventDefault();
@@ -191,7 +189,6 @@ function offer() {
   const repo = "https://github.com/gregose/esp-of-the-beholder";
   byId("source").href = `${repo}/tree/${manifest.revision}`;
   byId("source").textContent = `Source at ${manifest.revision.slice(0, 12)}`;
-  byId("notices").href = `${repo}/blob/${manifest.revision}/THIRD_PARTY_NOTICES.md`;
   byId("manifest").href = folder + "manifest.json";
   for (const key of ["app", "install"]) {
     const file = manifest.files[key];
@@ -203,6 +200,8 @@ function offer() {
 
 async function init() {
   stage(0);
+  for (const input of modes.elements) input.checked = false;
+  byId("copy").hidden = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
   build = await loadBuild(get);
   if (build) {
     offer();
