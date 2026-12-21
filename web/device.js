@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ESPLoader, Transport } from "esptool-js";
+import { ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
 import { inspectUpdate, requireCheck, sha, validatePayload, WRITE_BLOCK } from "./firmware.js";
+
+function checkSecurity(info, secureDownloadMode) {
+  requireCheck(info?.chipId === 18, "P4 security response has no matching chip type. Reconnect USB.");
+  const { flags, flashCryptCnt, keyPurposes } = info;
+  const invalid = "Incomplete P4 security response. Reconnect USB.";
+  requireCheck(Number.isInteger(flags) && flags >= 0 && flags <= 0xffffffff &&
+    Number.isInteger(flashCryptCnt) && flashCryptCnt >= 0 && flashCryptCnt <= 0xff &&
+    typeof secureDownloadMode === "boolean" && Array.isArray(keyPurposes) && keyPurposes.length === 7, invalid);
+
+  const reasons = [];
+  if (secureDownloadMode || (flags & SECURITY_INFO_FLAG_MAP.SECURE_DOWNLOAD_ENABLE)) reasons.push("secure download mode");
+  if (flags & SECURITY_INFO_FLAG_MAP.SECURE_BOOT_EN) reasons.push("secure boot");
+  if (flags) reasons.push(`ROM flags 0x${flags.toString(16)}`);
+  if (flashCryptCnt) reasons.push(`flash encryption counter ${flashCryptCnt}`);
+  // P4 has KEY0..5, but GET_SECURITY_INFO carries seven purpose bytes.
+  for (const [index, purpose] of keyPurposes.entries()) {
+    requireCheck(Number.isInteger(purpose) && purpose >= 0 && purpose <= 0xff, invalid);
+    if (purpose) reasons.push(index === 6 ? `seventh ROM purpose byte ${purpose}` : `KEY${index} purpose ${purpose}`);
+  }
+  requireCheck(!reasons.length, `P4 security check blocked: ${reasons.join(", ")}. See USB help.`);
+}
 
 export async function identify(loader) {
   await loader.detectChip();
@@ -8,10 +29,7 @@ export async function identify(loader) {
   requireCheck(chip?.CHIP_NAME === "ESP32-P4" && chip.IMAGE_CHIP_ID === 18 &&
     !loader.IS_STUB && !loader.syncStubDetected,
     "Wrong chip or not in ROM mode. Select the ESP32-P4 USB-to-UART port, never the C6.");
-  const info = await loader.getSecurityInfo();
-  requireCheck(info?.chipId === 18 && info.flags === 0 && info.flashCryptCnt === 0 &&
-    info.keyPurposes?.length === 7 && info.keyPurposes.every(key => key === 0) &&
-    loader.secureDownloadMode === false, "Security configuration unknown or protected. No flashing allowed.");
+  checkSecurity(await loader.getSecurityInfo(), loader.secureDownloadMode);
   const revision = await chip.getChipRevision(loader);
   requireCheck(Number.isInteger(revision) && revision >= 300 && revision <= 399,
     "This build needs ESP32-P4 revision 3.0 through 3.99.");

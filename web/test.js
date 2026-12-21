@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
-import { getStubJsonByChipName } from "esptool-js";
+import { ESPLoader, getStubJsonByChipName } from "esptool-js";
 import { APP, DATA, END, loadBuild, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
 import { bootStatus, identify, makeReader, prepare } from "./device.js";
@@ -219,8 +219,8 @@ test("interrupted update can retry only the cached app on the same compatible bo
   assert.deepEqual(unit.writes, [[APP, app.length], [APP, app.length]]);
 });
 
-test("ROM identity and security fail closed before any flash operations", async () => {
-  const rom = () => ({
+function rom() {
+  return {
     chip: {
       CHIP_NAME: "ESP32-P4", IMAGE_CHIP_ID: 18, getChipRevision: () => 302, postConnect: noop,
       usesUsbOtg: () => false, usesUsbJtagSerial: () => false, readMac: () => "02:00:00:00:00:01",
@@ -234,11 +234,45 @@ test("ROM identity and security fail closed before any flash operations", async 
     getSecurityInfo() { return this.info; },
     info: { flags: 0, chipId: 18, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
     runStub() { this.IS_STUB = true; },
-  });
+  };
+}
+
+test("the pinned ROM parser distinguishes security blocks before loading the stub", async () => {
+  function fromPacket(packet) {
+    const parser = new ESPLoader({
+      transport: { getInfo: () => "" }, terminal: { clean: noop, writeLine: noop, write: noop }, baudrate: 921600,
+    });
+    parser.command = async op => {
+      assert.equal(op, 0x14);
+      return [0, packet];
+    };
+    const loader = rom();
+    loader.detectChip = async () => { loader.secureDownloadMode = await parser.readSecureDownloadMode(); };
+    loader.getSecurityInfo = () => parser.getSecurityInfo();
+    return loader;
+  }
+  // 20 data bytes followed by the four P4 ROM status bytes.
+  const packet = Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0);
+  assert.equal((await identify(fromPacket(packet))).revision, 302);
+  for (const [offset, value, reason] of [
+    [0, 1, /secure boot/], [0, 4, /secure download mode/], [3, 128, /ROM flags 0x80000000/],
+    [4, 3, /flash encryption counter 3/], [5, 1, /KEY0 purpose 1/], [10, 9, /KEY5 purpose 9/],
+    [11, 255, /seventh ROM purpose byte 255/], [12, 13, /no matching chip type/],
+  ]) {
+    const loader = fromPacket(packet.with(offset, value));
+    await assert.rejects(identify(loader), reason);
+    assert.equal(loader.IS_STUB, undefined);
+  }
+  await assert.rejects(identify(fromPacket(new Uint8Array(16))), /no matching chip type/);
+});
+
+test("ROM identity and security fail closed before any flash operations", async () => {
   assert.equal((await identify(rom())).revision, 302);
   for (const mutate of [
     r => r.chip.CHIP_NAME = "ESP32-C6", r => r.chip.getChipRevision = () => 299,
     r => r.info.flags = 1, r => r.info.flashCryptCnt = 1, r => delete r.info.keyPurposes,
+    r => delete r.info.flags, r => r.info.keyPurposes.pop(), r => delete r.info.keyPurposes[3],
+    r => delete r.secureDownloadMode, r => r.secureDownloadMode = true,
     r => r.chip.usesUsbOtg = () => true, r => r.detectFlashSize = () => "16MB",
     r => r.info.chipId = null, r => r.runStub = noop, r => r.syncStubDetected = true,
     r => r.FLASH_WRITE_SIZE *= 2, r => r.checkCommand = () => { throw new Error("SPI setup failed"); },
