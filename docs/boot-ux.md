@@ -390,7 +390,7 @@ panel stability or physical touch. The board was left at the selector.
 
 ## Unverified
 
-- The physical transition from the last lit frame through **Exit to DOS** and, separately, a hardware reset needs a human check on the Waveshare (#87). A successful splash or selector capture cannot rule out a brief teal flash.
+- On the Waveshare, Greg saw a shorter flash on **Exit to DOS** but a clean hardware Reset with the first backlight fix (`2e24397608b`). The [panel-off follow-up](build.md#waveshare-restart-blanking-87) needs a new visual check. A successful splash or selector capture cannot rule out a brief teal flash.
 - Greg confirmed the v3 UX works well, but individual matrix edge cases,
   precise physical hold timing, and Sunton hardware behavior remain
   unverified.

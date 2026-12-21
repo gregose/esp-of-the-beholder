@@ -51,9 +51,17 @@ static int esp_register_shutdown_handler(void (*hook)(void)) {
 }
 
 typedef unsigned TickType_t;
-static bool swap_uncertain, swap_pending, frame_sync_warning_logged, backlight_on;
+static bool swap_uncertain, swap_pending, frame_sync_warning_logged, backlight_on, display_ready;
 static unsigned displayed_framebuffer, pending_framebuffer, ticks, callbacks;
 static uint32_t frame_complete_count, pending_completion_count;
+static int panel, off_requests;
+static int esp_lcd_panel_disp_on_off(int handle, bool on) {
+    assert(display_ready && handle == panel && !on && held && !high);
+    ++off_requests;
+    ++frame_complete_count;  // completion before the command is queued does not count
+    return ESP_OK;
+}
+#define pdMS_TO_TICKS(ms) ((ms) / 10)
 static TickType_t xTaskGetTickCount(void) { return ticks; }
 #define xSemaphoreTake(sem, timeout) take(timeout)
 static void take(TickType_t timeout) {
@@ -73,7 +81,7 @@ int main(void) {
     assert(backlight_init() == ESP_OK && output && !high && shutdown_hook);
     high = true;
     shutdown_hook();
-    assert(held && !high);
+    assert(held && !high && !off_requests && !ticks);
     output = false;
     high = true;  // a retained hold must not be released into this state
     assert(backlight_init() == ESP_OK && output && !high && !held);
@@ -92,6 +100,20 @@ int main(void) {
     pending_completion_count = frame_complete_count;
     callbacks = 1;
     assert(wait_for_pending_swap(10) && callbacks == 0);
+
+    display_ready = high = true;
+    callbacks = 3;
+    frame_complete_count = UINT32_MAX - 1;
+    shutdown_hook();
+    assert(off_requests == 1 && callbacks == 1 && held && !high);
+
+    // A stalled stream must not prevent restart.
+    assert(backlight_init() == ESP_OK);
+    high = true;
+    callbacks = 0;
+    ticks = 0;
+    shutdown_hook();
+    assert(off_requests == 2 && ticks == pdMS_TO_TICKS(100) && held && !high);
 }
 """
 
@@ -100,7 +122,8 @@ class WaveshareBacklightTests(unittest.TestCase):
     def test_restart_and_first_scanout(self):
         board = BOARD.read_text()
         functions = "\n".join(extract(board, signature) for signature in (
-            "static void backlight_shutdown(",
+            "static bool wait_for_frames(",
+            "static void display_shutdown(",
             "static esp_err_t backlight_init(",
             "static bool resolve_pending_swap(",
             "static bool wait_for_pending_swap(",

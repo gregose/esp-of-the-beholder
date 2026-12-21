@@ -115,13 +115,10 @@ static bool resolve_pending_swap(void)
     return !swap_pending;
 }
 
-static bool wait_for_pending_swap(TickType_t timeout)
+static bool wait_for_frames(uint32_t since, uint32_t count, TickType_t timeout)
 {
     TickType_t started = xTaskGetTickCount();
-    /* IDF re-arms DMA with the selected buffer before reporting completion
-     * of the previous one. Let the first splash transfer finish in the dark. */
-    while (!resolve_pending_swap() ||
-           (!backlight_on && frame_complete_count - pending_completion_count < 2)) {
+    while (frame_complete_count - since < count) {
         TickType_t elapsed = xTaskGetTickCount() - started;
         if (elapsed >= timeout) {
             return false;
@@ -131,6 +128,14 @@ static bool wait_for_pending_swap(TickType_t timeout)
     return true;
 }
 
+static bool wait_for_pending_swap(TickType_t timeout)
+{
+    /* IDF re-arms DMA with the selected buffer before reporting completion
+     * of the previous one. Let the first splash transfer finish in the dark. */
+    const bool complete = wait_for_frames(pending_completion_count, backlight_on ? 1 : 2, timeout);
+    return resolve_pending_swap() && complete;
+}
+
 static void *alloc_psram(size_t size)
 {
     return heap_caps_aligned_calloc(64, 1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -138,16 +143,26 @@ static void *alloc_psram(size_t size)
 
 /* esp_restart() stops the DMA feeding the panel. Hide it before that happens
  * and latch only the backlight pad through the software reset. */
-static void backlight_shutdown(void)
+static void display_shutdown(void)
 {
     esp_err_t err = gpio_set_level(LCD_BACKLIGHT_GPIO, 0);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "backlight off before restart failed: %s", esp_err_to_name(err));
+    } else if ((err = gpio_hold_en(LCD_BACKLIGHT_GPIO)) != ESP_OK) {
+        ESP_LOGW(TAG, "backlight hold failed: %s", esp_err_to_name(err));
+    }
+    if (!display_ready) {
         return;
     }
-    err = gpio_hold_en(LCD_BACKLIGHT_GPIO);
+
+    /* The HX8394 driver queues DCS Display Off. Keep valid video flowing
+     * through the current frame and one whole frame before IDF stops DMA. */
+    err = esp_lcd_panel_disp_on_off(panel, false);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "backlight hold failed: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "panel off before restart failed: %s", esp_err_to_name(err));
+    }
+    if (!wait_for_frames(frame_complete_count, 2, pdMS_TO_TICKS(100))) {
+        ESP_LOGW(TAG, "frame-sync timeout during display shutdown; restarting");
     }
 }
 
@@ -161,7 +176,7 @@ static esp_err_t backlight_init(void)
         (err = gpio_hold_dis(LCD_BACKLIGHT_GPIO)) != ESP_OK) {
         return err;
     }
-    err = esp_register_shutdown_handler(backlight_shutdown);
+    err = esp_register_shutdown_handler(display_shutdown);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "cannot blank backlight on restart: %s", esp_err_to_name(err));
     }
