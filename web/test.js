@@ -104,16 +104,20 @@ test("reject tampered metadata, paths, erase bounds and changed signed-off layou
   await assert.rejects(validatePayload(altered, "install", extra), /outside install/);
 });
 
-test("only the two recorded app-only installs match the original bootloader", () => {
+test("each recorded app-only install requires its exact size, digest and original bootloader", () => {
   const boot = "5e7935675bb4f17e78fc8967601ba899e02a81af2318c95d8f3f34fc282241eb";
-  const first = "a6e1b628507c7ed7bec3e7cdb0c32481492348ef27642a1a442920f5543754b7";
-  const current = "902e76557d5cfe42058628e5b316b79e3bc2e685d63b9c759d4cb36ddb7260cb";
-  assert.equal(previousRevision(boot, 4549744, first), "478597bbaa6a6f3e93c985ee9510e84b02a4a9cc");
-  assert.equal(previousRevision(boot, 4552704, current), "2e24397608b03e44780b495ca287a916adfffa79");
-  assert.equal(previousRevision(boot, 4549744, current), undefined);
-  assert.equal(previousRevision(boot, 4552704, first), undefined);
-  assert.equal(previousRevision(manifest.compatibility.boot, 4552704, current), undefined);
-  assert.equal(previousRevision(boot, 4552704, "0".repeat(64)), undefined);
+  const installs = [
+    [4549744, "a6e1b628507c7ed7bec3e7cdb0c32481492348ef27642a1a442920f5543754b7", "478597bbaa6a6f3e93c985ee9510e84b02a4a9cc"],
+    [4552704, "902e76557d5cfe42058628e5b316b79e3bc2e685d63b9c759d4cb36ddb7260cb", "2e24397608b03e44780b495ca287a916adfffa79"],
+    [4553248, "14bbfa46511750c5a888e2bdfb88135b1427ffa96cc0b2ae1b92a72996211a93", "0074df76b58bcf608c6665b532059c2b0d235d32"],
+  ];
+  for (const [size, hash, revision] of installs) {
+    for (const [otherSize] of installs) {
+      assert.equal(previousRevision(boot, otherSize, hash), otherSize === size ? revision : undefined);
+    }
+    assert.equal(previousRevision(manifest.compatibility.boot, size, hash), undefined);
+    assert.equal(previousRevision(boot, size, "0".repeat(64)), undefined);
+  }
 });
 
 test("even with matching partitions, unknown apps, bootloaders and changed kyra.dat block updates", async () => {

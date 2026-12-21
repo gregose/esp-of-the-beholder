@@ -23,6 +23,11 @@ const PREVIOUS = [
     size: 4552704,
     sha256: "902e76557d5cfe42058628e5b316b79e3bc2e685d63b9c759d4cb36ddb7260cb",
   },
+  {
+    revision: "0074df76b58bcf608c6665b532059c2b0d235d32",
+    size: 4553248,
+    sha256: "14bbfa46511750c5a888e2bdfb88135b1427ffa96cc0b2ae1b92a72996211a93",
+  },
 ];
 const SHA = /^[a-f0-9]{64}$/;
 const REVISION = /^[a-f0-9]{40}$/;
