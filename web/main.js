@@ -66,9 +66,8 @@ function controls() {
 
 function start() {
   stage(0);
-  const message = mode ? "Connect USB-to-UART with a data cable to check the board without writing."
-    : "Choose an installation type to connect. Checking the board won’t write to it.";
-  status(build.digest ? `Files verified locally. Compare the manifest SHA-256 under Builds & licenses with your Actions run. ${message}` : message);
+  const message = mode ? "Connect a USB data cable to USB-to-UART." : "Choose an installation type.";
+  status(build.digest ? `Compare the manifest SHA-256 under Builds & licenses with your Actions run. ${message}` : message);
   controls();
 }
 
@@ -158,8 +157,8 @@ cancel.onclick = () => run(async () => {
 });
 modes.onchange = event => {
   mode = event.target.value;
-  byId("intro").textContent = mode === "app" ? "Save first. Only the app changes. Connecting USB can restart the handheld."
-    : "For a new board only. Installation erases onboard data, not the microSD card. USB can restart the handheld.";
+  byId("intro").textContent = mode === "app" ? "Save first. Connecting USB can restart the handheld."
+    : "For a new board only. Installation erases onboard data, not the microSD card.";
   if (build && !action.hidden) start();
 };
 window.addEventListener("beforeunload", event => {
@@ -213,7 +212,7 @@ async function init() {
     status("Open this page directly in desktop Chrome or Edge over HTTPS to use a private build.");
     return;
   }
-  status("Select manifest.json, app.bin and install.bin from your extracted build. Files stay on this computer.");
+  status("Select manifest.json, app.bin and install.bin from your extracted build.");
   const access = byId("access");
   const picker = byId("picker");
   access.hidden = false;

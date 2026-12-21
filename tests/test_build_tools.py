@@ -17,7 +17,7 @@ from tools.write_manifest import (
 
 
 class BuildToolTests(unittest.TestCase):
-    def run_profile_selection(self, root, profile=None, board=None, complete=False):
+    def run_profile_selection(self, root, profile=None, board=None, complete=False, installer=False):
         tools = root / "tools"
         tools.mkdir()
         shutil.copyfile(Path(__file__).resolve().parents[1] / "tools/build.sh",
@@ -39,6 +39,9 @@ class BuildToolTests(unittest.TestCase):
                    PROJECT_VENDOR_DIRTY_PATHS_JSON="[]")
         env.pop("BUILD_PROFILE", None)
         env.pop("BOARD", None)
+        env.pop("TORCHGATE", None)
+        if installer:
+            env["TORCHGATE"] = "1"
         if profile is not None:
             env["BUILD_PROFILE"] = profile
         if board is not None:
@@ -72,6 +75,26 @@ class BuildToolTests(unittest.TestCase):
                 self.assertEqual(args[-2:], ["set-target", "esp32s3"])
                 self.assertEqual(stale_config.read_text(),
                                  "CONFIG_COMPILER_OPTIMIZATION_PERF=y\n")
+
+    def test_installer_requires_explicit_waveshare_debug_before_cleanup(self):
+        board = "waveshare-esp32-p4-wifi6-touch-lcd-5"
+        for target, profile in ((None, "debug"), ("sunton", "debug"), (board, "performance")):
+            with self.subTest(board=target, profile=profile), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                previous = root / "build/sdkconfig"
+                previous.parent.mkdir()
+                previous.write_bytes(b"previous")
+                result = self.run_profile_selection(root, profile, target, installer=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(previous.read_bytes(), b"previous")
+                self.assertFalse((root / "idf-args.txt").exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = self.run_profile_selection(root, "debug", board, complete=True, installer=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = (root / "idf-args.txt").read_text().splitlines()
+            self.assertIn(f"SDKCONFIG_DEFAULTS={root}/sdkconfig.defaults.{board};{root}/sdkconfig.torchgate", args)
+            self.assertIn("PROJECT_VER=torchgate1-aaaaaaaaaaaaaaaa", args)
 
     def test_invalid_profile_preserves_previous_outputs(self):
         with tempfile.TemporaryDirectory() as temporary:
