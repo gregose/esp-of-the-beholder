@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
-import { ESPError, ESPLoader, getStubJsonByChipName } from "esptool-js";
-import { APP, DATA, END, loadBuild, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
+import { ESPLoader, getStubJsonByChipName } from "esptool-js";
+import { APP, DATA, END, loadBuild, sha, validateManifest, validatePayload } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
-import { bootStatus, makeReader, P4Loader, prepare } from "./device.js";
+import { bootStatus, P4Loader, prepare } from "./device.js";
 
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
 const build = await loadBuild(get);
@@ -19,11 +20,15 @@ const local = bytes => loadInstallerZip(new File([bytes], "installer.zip"));
 
 function device() {
   const flash = full.slice();
-  const writes = [];
+  const writes = [], checksums = [];
   return {
-    flash, writes,
+    flash, writes, checksums,
     identify: async () => ({ id: "unit", revision: 302 }),
-    read: async (address, length) => flash.slice(address, address + length),
+    readTable: () => flash.slice(0x8000, 0x8c00),
+    digest(address, length) {
+      checksums.push([address, length]);
+      return createHash("md5").update(flash.subarray(address, address + length)).digest("hex");
+    },
     async write(id, address, bytes, progress, begin) {
       assert.equal(id, "unit");
       begin();
@@ -32,16 +37,6 @@ function device() {
       progress(bytes.length, bytes.length);
     },
   };
-}
-
-async function previousDevice(version = "installer1-abcdef0123456789") {
-  const unit = device();
-  const previous = app.slice();
-  previous.fill(0, 48, 80);
-  previous.set(new TextEncoder().encode(version), 48);
-  previous.set(new Uint8Array(await crypto.subtle.digest("SHA-256", previous.slice(0, -32))), previous.length - 32);
-  unit.flash.set(previous, APP);
-  return unit;
 }
 
 const noop = () => {};
@@ -77,6 +72,7 @@ test("both sites include the panel artwork, local fonts and their licenses", asy
     assert.match(licenses, /soft-type-jacquard/);
     assert.match(licenses, /soft-type-jersey/);
     assert.match(licenses, /SIL OPEN FONT LICENSE Version 1\.1/);
+    assert.match(licenses, /Paul Miller \(https:\/\/paulmillr.com\)/);
   }
 });
 
@@ -86,15 +82,19 @@ test("one staged artifact pins both verified images before USB and keeps the upd
   assert.deepEqual(selection.get("app.bin"), app);
   assert.deepEqual(selection.get("install.bin"), full);
   assert.equal(selection.get("installer.js"), undefined);
-  const unit = await previousDevice();
+  const unit = device();
+  for (const offset of [0x2000, 0x9000, APP, DATA, END - 1]) unit.flash[offset] ^= 1;
+  const expected = unit.flash.slice();
+  expected.set(app, APP);
   const session = await prepare(unit, selection, "app", noop);
   assert.equal(unit.writes.length, 0);
+  assert.deepEqual(unit.checksums, []);
   await assert.rejects(session.flash(false, false, noop, noop));
   await assert.rejects(session.flash(true, true, noop, noop));
   await session.flash(true, false, noop, noop);
   assert.deepEqual(unit.writes, [[APP, app.length]]);
-  assert.deepEqual(unit.flash, full);
-  assert.equal((await prepare(unit, selection, "app", noop)).flash, undefined);
+  assert.deepEqual(unit.checksums, unit.writes);
+  assert.deepEqual(unit.flash, expected);
 });
 
 test("reject truncated, oversized, ambiguous, unsafe or mixed ZIPs before connecting", async () => {
@@ -122,18 +122,25 @@ test("reject truncated, oversized, ambiguous, unsafe or mixed ZIPs before connec
   await assert.rejects(local(understated), /ZIP/);
 });
 
-test("updates recognize the previous installer family but refuse unknown formats", async () => {
-  const unit = await previousDevice("torchgate1-abcdef0123456789");
-  const session = await prepare(unit, build, "app", noop);
-  assert.equal(session.installed.revision, "abcdef0123456789");
-  assert.equal(unit.writes.length, 0);
-  await session.flash(true, false, noop, noop);
-  assert.deepEqual(unit.writes, [[APP, app.length]]);
-  for (const version of ["installer2-abcdef0123456789", "torchgate1-abcdef012345678", "other-abcdef0123456789"]) {
-    const unknown = await previousDevice(version);
-    await assert.rejects(prepare(unknown, build, "app", noop), /Unknown save format/);
-    assert.equal(unknown.writes.length, 0);
+test("hosted Update downloads only the app and rechecks the local image before consent", async () => {
+  const unit = device();
+  const requested = [];
+  const hosted = { ...build, get: path => { requested.push(path); return app; } };
+  const session = await prepare(unit, hosted, "app", noop);
+  assert.deepEqual(requested, [folder + "app.bin"]);
+  assert.equal(typeof session.flash, "function");
+  for (const version of ["torchgate1-" + manifest.revision.slice(0, 16), "unknown-abcdef0123456789"]) {
+    const payload = app.slice();
+    payload.fill(0, 48, 80);
+    payload.set(new TextEncoder().encode(version), 48);
+    payload.set(new Uint8Array(await crypto.subtle.digest("SHA-256", payload.slice(0, -32))), payload.length - 32);
+    const m = structuredClone(manifest);
+    m.files.app.sha256 = await sha(payload);
+    const check = prepare(unit, { ...build, manifest: m, get: () => payload }, "app", noop);
+    if (version.startsWith("torchgate1-")) await check;
+    else await assert.rejects(check, /Unknown save format/);
   }
+  assert.deepEqual(unit.writes, []);
 });
 
 test("reject tampered metadata, paths, erase bounds and changed signed-off layout", async () => {
@@ -161,60 +168,56 @@ test("reject tampered metadata, paths, erase bounds and changed signed-off layou
   await assert.rejects(validatePayload(altered, "install", extra), /outside install/);
 });
 
-test("each recorded app-only install requires its exact size, digest and original bootloader", () => {
-  const boot = "5e7935675bb4f17e78fc8967601ba899e02a81af2318c95d8f3f34fc282241eb";
-  const installs = [
-    [4549744, "a6e1b628507c7ed7bec3e7cdb0c32481492348ef27642a1a442920f5543754b7", "478597bbaa6a6f3e93c985ee9510e84b02a4a9cc"],
-    [4552704, "902e76557d5cfe42058628e5b316b79e3bc2e685d63b9c759d4cb36ddb7260cb", "2e24397608b03e44780b495ca287a916adfffa79"],
-    [4553248, "14bbfa46511750c5a888e2bdfb88135b1427ffa96cc0b2ae1b92a72996211a93", "0074df76b58bcf608c6665b532059c2b0d235d32"],
-  ];
-  for (const [size, hash, revision] of installs) {
-    for (const [otherSize] of installs) {
-      assert.equal(previousRevision(boot, otherSize, hash), otherSize === size ? revision : undefined);
-    }
-    assert.equal(previousRevision(manifest.compatibility.boot, size, hash), undefined);
-    assert.equal(previousRevision(boot, size, "0".repeat(64)), undefined);
-  }
+test("the installed partition table is mandatory, even for the same build", async () => {
+  const unit = device();
+  unit.flash[0x8bff] ^= 1;
+  await assert.rejects(prepare(unit, build, "app", noop), /Partition table/);
+  unit.readTable = () => new Uint8Array(1);
+  await assert.rejects(prepare(unit, build, "app", noop), /Partition table/);
+  assert.deepEqual(unit.writes, []);
+  assert.deepEqual(unit.checksums, []);
 });
 
-test("even with matching partitions, unknown apps, bootloaders and changed kyra.dat block updates", async () => {
-  for (const address of [0x2000, 0x8000, APP, APP + 1000]) {
-    const unit = device();
-    unit.flash[address] ^= 1;
-    await assert.rejects(prepare(unit, build, "app", noop));
-    assert.equal(unit.writes.length, 0);
-  }
-  const unit = device();
-  unit.flash.set(await buildLittlefsImage([{ name: "kyra.dat", data: new Uint8Array([42]) }],
+test("the local install image still requires the correct engine data and bootloader", async () => {
+  const bytes = full.slice();
+  const m = structuredClone(manifest);
+  bytes.set(await buildLittlefsImage([{ name: "kyra.dat", data: new Uint8Array([42]) }],
     END - DATA, { wasmBytes }), DATA);
-  await assert.rejects(prepare(unit, build, "app", noop), /kyra.dat/);
-  assert.equal(unit.writes.length, 0);
+  m.files.install.sha256 = await sha(bytes);
+  await assert.rejects(validatePayload(m, "install", bytes), /kyra.dat/);
+  bytes[0x2000] ^= 1;
+  m.files.install.sha256 = await sha(bytes);
+  await assert.rejects(validatePayload(m, "install", bytes), /bootloader/);
 });
 
-test("destructive install needs explicit consent and reads the entire result back", async () => {
+test("destructive install needs explicit consent and verifies the entire range without reading it back", async () => {
   const unit = device();
+  unit.readTable = () => assert.fail("no flash reads for first-time install");
   unit.flash.fill(0);
   const session = await prepare(unit, build, "install", noop);
   await assert.rejects(session.flash(true, false, noop, noop));
   assert.equal(unit.writes.length, 0);
-  await assert.rejects(session.flash(true, true, noop, () => unit.flash[END - 1] ^= 1), /readback/);
+  await assert.rejects(session.flash(true, true, noop, () => unit.flash[END - 1] ^= 1), /checksum differs/);
   assert.deepEqual(unit.writes, [[0, END]]);
+  assert.deepEqual(unit.checksums, unit.writes);
   await assert.rejects(session.flash(true, true, noop, noop));
 });
 
 test("interrupted update can retry only the cached app on the same compatible board", async () => {
-  const unit = await previousDevice();
+  const unit = device();
   const session = await prepare(unit, build, "app", noop);
   let receipt;
   await assert.rejects(session.flash(true, false, value => { receipt = value; },
-    () => unit.flash[APP] ^= 1), /readback/);
+    () => unit.flash[APP] ^= 1), /checksum differs/);
   const offline = { ...build, get: () => assert.fail("retry must not re-fetch") };
   await assert.rejects(prepare(unit, offline, "install", noop, receipt));
   await assert.rejects(prepare(unit, offline, "app", noop, { ...receipt, id: "other" }));
+  await assert.rejects(prepare(unit, offline, "app", noop, { ...receipt, hash: "0".repeat(64) }));
   unit.flash[0x8000] ^= 1;
   await assert.rejects(prepare(unit, offline, "app", noop, receipt), /Partition/);
   unit.flash[0x8000] ^= 1;
   const retry = await prepare(unit, offline, "app", noop, receipt);
+  await assert.rejects(retry.flash(false, false, noop, noop));
   await retry.flash(true, false, noop, noop);
   assert.deepEqual(unit.writes, [[APP, app.length], [APP, app.length]]);
 });
@@ -364,52 +367,56 @@ test("the pinned baud fallback rechecks ROM identity and powers flash before rel
   }
 });
 
-function stubReader(frames, acks = []) {
+test("the pinned reader requests only the 3 KiB table and drains and checks its trailer", async () => {
   const loader = rom();
-  loader.checkCommand = (_, op) => {
+  const table = full.slice(0x8000, 0x8c00);
+  const digest = createHash("md5").update(table).digest();
+  const frames = [table, digest];
+  const acks = [];
+  loader.checkCommand = (_, op, packet) => {
     assert.equal(op, 0xd2);
+    const params = new DataView(packet.buffer);
+    assert.equal(params.getUint32(0, true), 0x8000);
+    assert.equal(params.getUint32(4, true), 3072);
     return 0;
   };
   loader.transport.read = timeout => {
     assert.ok(timeout > 0 && timeout <= 10000);
-    if (!frames.length) throw new ESPError("No serial data received.");
+    if (!frames.length) throw new Error("No serial data received.");
     return frames.shift();
   };
   loader.transport.write = bytes => acks.push(new DataView(bytes.buffer).getUint32(0, true));
-  return makeReader(loader);
-}
-
-test("pinned readFlash reports each ACK across chunks and consumes one trailer per command", async () => {
-  const bytes = app.subarray(0, 128 * 1024 + 24);
-  const frames = [];
-  for (let offset = 0; offset < 128 * 1024; offset += 4096) frames.push(bytes.subarray(offset, offset + 4096));
-  frames.push(new Uint8Array(16), bytes.subarray(-24), new Uint8Array(16));
-  const acks = [], ticks = [];
-  const read = stubReader(frames, acks);
-  const result = await read(APP, bytes.length, (done, total) => {
-    assert.equal(total, bytes.length);
-    ticks.push(done);
-    if (done === total) assert.equal(frames.length, 0);
-  });
-  assert.deepEqual(result, bytes);
-  const firstChunk = Array.from({ length: 32 }, (_, i) => (i + 1) * 4096);
-  assert.deepEqual(acks, [...firstChunk, 24]);
-  assert.deepEqual(ticks, [0, ...firstChunk, bytes.length]);
+  assert.deepEqual(await loader.readTable(), table);
+  assert.deepEqual(acks, [3072]);
+  assert.equal(frames.length, 0);
+  for (const reply of [[table], [table, new Uint8Array(16)], [table, digest.subarray(0, 15)], [table.slice(1)]]) {
+    frames.push(...reply);
+    await assert.rejects(loader.readTable(), /partition table/i);
+  }
 });
 
-test("a stalled read, short data or missing trailer cannot complete the progress meter", async () => {
-  const packet = app.subarray(0, 4096);
-  for (const [frames, reason] of [
-    [[packet], /USB read stopped/],
-    [[packet.subarray(0, 32)], /Incomplete flash packet/],
-    [[packet, packet], /Missing flash read trailer/],
-    [[packet, packet, new Uint8Array(15)], /Invalid flash read trailer/],
-  ]) {
-    const ticks = [];
-    await assert.rejects(stubReader(frames)(APP, 8192, done => ticks.push(done)), reason);
-    assert.equal(ticks[0], 0);
-    assert.ok(!ticks.includes(8192));
+test("the pinned stub command verifies exactly the write range and rejects missing or malformed evidence", async () => {
+  const loader = rom();
+  delete loader.checkCommand;
+  await assert.rejects(loader.digest(0, END), /stub unavailable/);
+  loader.IS_STUB = true;
+  for (const [address, payload] of [[APP, app], [0, full]]) {
+    const checksum = createHash("md5").update(payload).digest();
+    const commands = [];
+    loader.command = async (op, data) => {
+      const params = new DataView(data.buffer);
+      commands.push([op, params.getUint32(0, true), params.getUint32(4, true)]);
+      return [0, Uint8Array.of(...checksum, 0, 0)];
+    };
+    assert.equal(await loader.digest(address, payload.length), checksum.toString("hex"));
+    assert.deepEqual(commands, [[0x13, address, payload.length]]);
+    for (const response of [new Uint8Array(17), Uint8Array.of(...checksum, 1, 0)]) {
+      loader.command = async () => [0, response];
+      await assert.rejects(loader.digest(address, payload.length), /on-board checksum/);
+    }
   }
+  loader.command = async () => { throw new Error("No serial data received."); };
+  await assert.rejects(loader.digest(0, END), /on-board checksum/);
 });
 
 test("startup requires the expected revision plus selector evidence", async () => {

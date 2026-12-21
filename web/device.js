@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ESPError, ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
-import { inspectUpdate, requireCheck, sha, validatePayload, WRITE_BLOCK } from "./firmware.js";
+import { ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
+import { checkLayout, flashDigest, requireCheck, TABLE, TABLE_SIZE, validatePayload, WRITE_BLOCK } from "./firmware.js";
 
 function checkSecurity(info, secureDownloadMode, lastKey) {
   requireCheck(info?.chipId === 18, "P4 security response has no matching chip type. Reconnect USB.");
@@ -99,42 +99,32 @@ export class P4Loader extends ESPLoader {
     await this.checkCommand("configure 32 MB SPI flash", 0x0b, new Uint8Array(params.buffer));
     return this.board;
   }
-}
 
-export function makeReader(loader) {
-  return async (address, length, progress) => {
-    const data = new Uint8Array(length);
-    progress?.(0, length);
-    // Bound esptool-js's repeated packet concatenation. Each readFlash ACKs
-    // 4 KiB packets but leaves the stub's final digest frame queued.
-    for (let offset = 0; offset < length;) {
-      const count = Math.min(128 * 1024, length - offset);
-      let received = 0;
-      let chunk;
-      try {
-        chunk = await loader.readFlash(address + offset, count, (packet, done) => {
-          requireCheck(packet.length === Math.min(4096, count - received), "Incomplete flash packet. Reconnect USB.");
-          received = done;
-          if (done < count) progress?.(offset + done, length);
-        });
-      } catch (cause) {
-        if (!(cause instanceof ESPError || cause instanceof DOMException)) throw cause;
-        throw new Error(`USB read stopped after ${(offset + received).toLocaleString()} bytes. Check the cable.`, { cause });
-      }
-      requireCheck(chunk.length === count && received === count, "Incomplete flash read. Reconnect USB.");
-      let trailer;
-      try {
-        trailer = await loader.transport.read(3000);
-      } catch (cause) {
-        throw new Error("Missing flash read trailer. Reconnect USB.", { cause });
-      }
-      requireCheck(trailer.length === 16, "Invalid flash read trailer. Reconnect USB.");
-      data.set(chunk, offset);
-      offset += count;
-      progress?.(offset, length);
+  async readTable() {
+    let table, trailer;
+    try {
+      table = await this.readFlash(TABLE, TABLE_SIZE);
+      // readFlash ACKs the data but leaves the stub's binary MD5 queued.
+      trailer = await this.transport.read(3000);
+    } catch (cause) {
+      throw new Error("Couldn’t read the partition table. Check the USB cable.", { cause });
     }
-    return data;
-  };
+    requireCheck(table.length === TABLE_SIZE && trailer.length === 16 && this.toHex(trailer) === flashDigest(table),
+      "Partition table transfer failed. Reconnect USB.");
+    return table;
+  }
+
+  async digest(address, length) {
+    requireCheck(this.IS_STUB === true, "P4 RAM stub unavailable for verification.");
+    let result;
+    try {
+      result = await this.flashMd5sum(address, length);
+    } catch (cause) {
+      throw new Error("Couldn’t get the on-board checksum. Check the USB cable.", { cause });
+    }
+    requireCheck(typeof result === "string" && /^[0-9a-f]{32}$/.test(result), "Invalid on-board checksum.");
+    return result;
+  }
 }
 
 export function bootStatus(log, revision) {
@@ -179,7 +169,8 @@ export function makeDevice(port) {
   return {
     get baudrate() { return transport.baudrate; },
     identify: () => loader.identify(),
-    read: makeReader(loader),
+    readTable: () => loader.readTable(),
+    digest: (address, length) => loader.digest(address, length),
     async write(id, address, data, progress, begin) {
       await loader.checkFlash(id);
       begin();
@@ -203,24 +194,26 @@ export async function prepare(device, build, mode, progress, retry, phase) {
   const file = manifest.files[mode];
   requireCheck(!retry || (id === retry.id && retry.hash === file.sha256),
     "Reconnect the same handheld and keep the original build.");
-  const installed = mode === "app" ? await inspectUpdate(device.read, manifest, retry, progress, phase) : null;
-  if (installed?.current) return { revision, installed };
   phase?.("Checking the selected firmware…");
   const bytes = retry ? retry.bytes : await get(folder + file.path);
   await validatePayload(manifest, mode, bytes);
+  if (mode === "app") {
+    phase?.("Checking the partition table…");
+    await checkLayout(await device.readTable());
+  }
+  const expected = flashDigest(bytes);
   let used = false;
   return {
-    revision, installed,
+    revision,
     async flash(confirmed, erase, onWrite, onVerify) {
       requireCheck(!used && confirmed === true && erase === (mode === "install"),
         "Confirm the board and the intended operation first.");
       used = true;
-      const receipt = mode === "app" ? { id, hash: file.sha256, boot: installed.boot, bytes } : null;
+      const receipt = mode === "app" ? { id, hash: file.sha256, bytes } : null;
       await device.write(id, file.offset, bytes, progress, () => onWrite(receipt));
       onVerify();
-      const result = await device.read(file.offset, file.size, progress);
-      phase?.("Comparing the readback with the selected firmware…");
-      requireCheck(await sha(result) === file.sha256, "Flash readback differs from the verified download.");
+      requireCheck(await device.digest(file.offset, file.size) === expected,
+        "On-board checksum differs from the verified firmware.");
     },
   };
 }

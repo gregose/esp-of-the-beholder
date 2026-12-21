@@ -49,6 +49,10 @@ function status(message, error = false) {
   byId("status").parentElement.scrollTop = 0;
 }
 
+function linkSpeed() {
+  return `${device.baudrate} baud${device.baudrate === 115200 ? " (fallback)" : ""}`;
+}
+
 function progress(done, total) {
   clearTimeout(waiting);
   if (!done) transferStarted = performance.now();
@@ -57,23 +61,20 @@ function progress(done, total) {
   byId("meter").hidden = false;
   byId("progress").max = total;
   byId("progress").value = done;
-  byId("count").textContent = `${done.toLocaleString()} / ${total.toLocaleString()} ${room === WRITE ? "compressed bytes sent" : "bytes read"}`;
-  byId("speed").textContent = `${device.baudrate} baud · ${rate}`;
+  byId("count").textContent = `${done.toLocaleString()} / ${total.toLocaleString()} compressed bytes sent`;
+  byId("speed").textContent = `${linkSpeed()} · ${rate}`;
   const estimate = byId("estimate");
-  estimate.hidden = room === WRITE || total < 1024 * 1024;
-  if (room === WRITE) return;
   if (done === total) {
-    estimate.textContent = "Checking the data…";
+    estimate.textContent = "Finishing the write…";
   } else if (elapsed < 5000 || !done) {
-    estimate.textContent = "This step can take several minutes.";
+    estimate.textContent = "Keep USB connected.";
   } else {
     const minutes = Math.ceil(elapsed * (total - done) / done / 60000);
-    estimate.textContent = minutes > 1 ? `About ${minutes} min left in this step.` : "Less than a minute left in this step.";
+    estimate.textContent = minutes > 1 ? `About ${minutes} min of transfer left.` : "Less than a minute of transfer left.";
   }
   if (done < total) {
     waiting = setTimeout(() => {
-      estimate.hidden = false;
-      estimate.textContent = "Waiting for USB data… Keep USB connected.";
+      estimate.textContent = "Waiting for the board… Keep USB connected.";
     }, 3000);
   }
 }
@@ -149,14 +150,9 @@ async function connect() {
   stage(CHECK);
   status("Identifying the board and flash…");
   prepared = await prepare(device, build, mode, progress, retry, status);
-  if (prepared.installed?.current) {
-    prepared = null;
-    status("Already up to date. Power-cycle to play.");
-    return;
-  }
-  const { revision, installed } = prepared;
-  const identity = `ESP32-P4 v${Math.floor(revision / 100)}.${revision % 100} · 32 MB`;
-  status(installed && !retry ? `${identity} · Installed: ${installed.revision}` : identity);
+  const { revision } = prepared;
+  const identity = `ESP32-P4 v${Math.floor(revision / 100)}.${revision % 100} · 32 MB · ${linkSpeed()}`;
+  status(mode === "app" ? `${identity}. Update assumes a compatible installation.` : identity);
 }
 
 async function write() {
@@ -164,10 +160,10 @@ async function write() {
   await prepared.flash(model.checked, erase.checked, receipt => {
     retry = receipt;
     stage(WRITE);
-    status("Writing firmware… Keep USB connected.");
+    status("Writing firmware…");
   }, () => {
     stage(VERIFY);
-    status("Reading back the firmware… Keep USB connected.");
+    status(`Verifying the checksum on the board at ${linkSpeed()}… Keep USB connected.`);
   });
   retry = null;
   status("Restarting…");
@@ -227,7 +223,7 @@ back.onclick = () => {
 modes.onchange = event => {
   if (modes.disabled) return;
   mode = event.target.value;
-  status(mode === "app" ? "Save your game. USB can restart the board." : "");
+  status(mode === "app" ? "Save first. Update needs a compatible installation." : "");
   confirm();
 };
 window.addEventListener("beforeunload", event => {

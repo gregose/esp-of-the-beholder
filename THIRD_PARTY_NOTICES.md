@@ -22,6 +22,6 @@ is a technical checklist, not a legal determination.
 
 ## Browser installer
 
-The browser installer bundles Espressif esptool-js and esp-flasher-stub (Apache-2.0), pako (MIT and zlib) for compression and ZIP checks, atob-lite (MIT), and @wasm-os/mklfs (MIT) with littlefs (BSD-3-Clause). See [web/notices.txt](web/notices.txt) and the generated `licenses.txt` for credits and license texts. The npm lock pins the exact browser dependencies. The firmware package also includes `GPL.txt`, `firmware-notices.txt` with ESP-IDF and component terms, and `install.txt`. Its source link identifies the matching project revision, not the tip of a moving branch.
+The browser installer bundles Espressif esptool-js and esp-flasher-stub (Apache-2.0), @noble/hashes (MIT) for the flash transfer checksum, pako (MIT and zlib) for compression and ZIP checks, atob-lite (MIT), and @wasm-os/mklfs (MIT) with littlefs (BSD-3-Clause). See [web/notices.txt](web/notices.txt) and the generated `licenses.txt` for credits and license texts. The npm lock pins the exact browser dependencies. The firmware package also includes `GPL.txt`, `firmware-notices.txt` with ESP-IDF and component terms, and `install.txt`. Its source link identifies the matching project revision, not the tip of a moving branch.
 
 The installer uses the Latin regular webfonts Jacquard 24 and Jersey 25 by The Soft Type Project Authors, distributed under the [SIL Open Font License 1.1](web/fonts-OFL.txt). Both the static site and the downloadable installer include the copyright notices and license in `licenses.txt`.

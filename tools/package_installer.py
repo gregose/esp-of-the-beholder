@@ -147,7 +147,8 @@ def main():
     subprocess.run([*bundle, "main.js", "--minify", "--outfile=installer.js"], cwd=work, check=True)
     subprocess.run([*bundle, "test.js", "--external:node:*", "--outfile=checks.js"], cwd=work, check=True)
     licenses = [
-        web / "notices.txt", modules / "esptool-js/LICENSE", modules / "pako/LICENSE",
+        web / "notices.txt", modules / "esptool-js/LICENSE", modules / "@noble/hashes/LICENSE",
+        modules / "pako/LICENSE",
         modules / "pako/lib/zlib/README",
         modules / "atob-lite/LICENSE.md",
         ROOT / "managed_components/joltwallet__littlefs/src/littlefs/LICENSE.md",

@@ -16,13 +16,14 @@ Ctrl+C when finished. Never serve a checkout or share a private build.
 Save before changing power. With the buttons on top, connect a data cable
 to the upper USB-C port (USB TO UART), farthest from the power LED.
 Confirm the board model and select the ESP32-P4, not the ESP32-C6.
-Update writes only the factory app at 0x10000. First install writes the
-merged layout from 0 and destroys onboard settings and saves. Neither
-writes the game card. Use stable power throughout writing and verification.
+Update assumes a compatible prior installation. It checks the partition
+table and writes only the factory app at 0x10000. It does not check the
+installed firmware or the compatibility of existing game data or saves.
+First install writes the merged layout from 0 and destroys onboard settings
+and saves. Neither writes the game card. Use stable power throughout writing
+and verification. The device checksum checks transfer integrity, not origin.
 Do not use first install to recover saves. Keep the tab open for an
 interrupted update; reconnect the same device for an app-only retry.
-To restore an older compatible app, use Update with an installer that
-recognizes both builds. Earlier installers cannot identify newer builds.
 
 Corresponding source: follow the exact revision link beside the downloads
 or append the full revision in latest.json to:

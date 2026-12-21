@@ -80,7 +80,7 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
               <progress id="progress" aria-label="Bytes transferred" aria-describedby="status"></progress>
               <small id="count"></small>
               <small id="speed"></small>
-              <small id="estimate" hidden></small>
+              <small id="estimate"></small>
             </div>
             <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off" aria-describedby="board-name">My board matches the model above.</label>
             <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this erases all onboard saves and settings.</label>
@@ -153,10 +153,10 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
       <p>With the buttons on top, connect a data cable to the <strong>upper USB-C port (USB TO UART)</strong>, farthest from the power LED. The lower port is USB OTG.</p>
       <p>Use desktop Chrome or Edge over HTTPS or localhost. Close other tabs and serial monitors using the port. Select the ESP32-P4, not the ESP32-C6.</p>
       <p>If the P4 security check blocks flashing, stop and report the message. Don’t change security settings or switch install modes.</p>
-      <p>Keep USB connected. Update reads game data and the installed firmware before you confirm. Verification reads back everything written. The counter restarts for each step. A slow connection can take over 30 minutes for a full readback. After a check without a write, power-cycle the board to play.</p>
-      <p><strong>Interrupted update?</strong> Keep this tab open. Reconnect the same board to retry the app only. To restore an older app, use Update with an installer that supports both builds.</p>
-      <p>If the board won’t boot or the installer can’t identify the app, stop. <strong>First-time install erases saves.</strong> Use save-preserving recovery instead.</p>
-      <p>Browser verification is still being tested on hardware. If it fails, don’t assume the write failed or reinstall. Report the error and selected build.</p>
+      <p><strong>Update</strong> requires a compatible installation. It checks the partition table and replaces only the app. It leaves saves, settings and game data in place without checking their compatibility or identifying the old firmware.</p>
+      <p>Keep USB connected. The counter tracks compressed bytes sent, then the handheld checks the written firmware. A slower connection is marked “fallback”. After a check without a write, power-cycle the board to play.</p>
+      <p><strong>Interrupted update?</strong> Keep this tab open. Reconnect the same board to retry the app only. Never use First-time install for recovery: it erases onboard saves.</p>
+      <p>Browser verification is still being tested on hardware. If it fails, don’t assume the write failed or reinstall. Report the error and selected build. The checksum verifies the transfer, not the source. Use a trusted build.</p>
       <p><a href="#gate">Back to installer</a></p>
     </section>
   </main>
