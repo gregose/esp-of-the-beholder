@@ -57,7 +57,7 @@ function controls() {
   cancel.hidden = busy || !ready;
   byId("model").hidden = !ready || busy;
   byId("loss").hidden = !ready || busy || !full;
-  byId("instructions").hidden = !build.digest || busy || room !== 0;
+  byId("checksum").hidden = !build.digest || busy || room !== 0;
   action.hidden = busy;
   action.classList.toggle("danger", full && ready);
   action.textContent = ready
@@ -179,7 +179,6 @@ function offer() {
   byId("offered").append(` · Debug ${manifest.revision.slice(0, 12)}`);
   if (supported) start();
   if (build.digest) {
-    byId("instructions").textContent = "Compare checksum";
     byId("local-info").textContent = `Build: ${manifest.revision} · Manifest SHA-256: ${build.digest}`;
     return;
   }
@@ -205,7 +204,7 @@ async function init() {
     offer();
     return;
   }
-  byId("private").hidden = byId("instructions").hidden = false;
+  byId("private").hidden = false;
   if (!supported) return;
   status("Select manifest.json, app.bin and install.bin together.");
   const access = byId("access");
