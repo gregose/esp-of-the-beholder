@@ -25,8 +25,7 @@ function checkSecurity(info, secureDownloadMode, lastKey) {
   requireCheck(!reasons.length, `P4 security check blocked: ${reasons.join(", ")}. See USB help.`);
 }
 
-export async function identify(loader) {
-  await loader.detectChip();
+async function prepareRom(loader, previous) {
   const chip = loader.chip;
   requireCheck(chip?.CHIP_NAME === "ESP32-P4" && chip.IMAGE_CHIP_ID === 18 &&
     !loader.IS_STUB && !loader.syncStubDetected,
@@ -40,17 +39,63 @@ export async function identify(loader) {
   const id = await chip.readMac(loader);
   requireCheck(/^([a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(id) && !/^(00:){5}00$|^(ff:){5}ff$/i.test(id),
     "Unable to identify this device.");
+  requireCheck(!previous || (previous.id === id && previous.revision === revision),
+    "Device changed during serial reconnect. Select the original handheld.");
   await chip.postConnect(loader);
-  await loader.runStub();
-  await loader.changeBaud();
-  requireCheck(loader.IS_STUB === true && loader.FLASH_WRITE_SIZE === WRITE_BLOCK && await chip.readMac(loader) === id &&
-    await loader.detectFlashSize() === "32MB", "Could not confirm the same device with 32 MB flash.");
-  // esptool-js detects capacity but does not send esptool's SPI_SET_PARAMS.
-  // The LittleFS region crosses the 16 MiB boundary. Configure the stub in RAM.
-  const params = new DataView(new ArrayBuffer(24));
-  [0, 32 * 1024 * 1024, 65536, 4096, 256, 0xffff].forEach((value, i) => params.setUint32(i * 4, value, true));
-  await loader.checkCommand("configure 32 MB SPI flash", 0x0b, new Uint8Array(params.buffer));
   return { id, revision };
+}
+
+export class P4Loader extends ESPLoader {
+  // changeBaud() can reset into ROM and call connect(..., false) before
+  // reloading the stub. Recheck the board and restore P4 flash power first.
+  async connect(mode, attempts) {
+    await super.connect(mode, attempts, true);
+    this.board = await prepareRom(this, this.board);
+  }
+
+  async checkFlash(id) {
+    requireCheck(this.IS_STUB === true, "P4 RAM stub is not running after the serial speed change.");
+    requireCheck(this.FLASH_WRITE_SIZE === WRITE_BLOCK,
+      "Expected a 16 KiB flash write block size. Use the upper USB TO UART port.");
+    const speed = this.transport.baudrate;
+    let current;
+    try {
+      current = await this.chip.readMac(this);
+    } catch (cause) {
+      throw new Error(`Could not recheck device identity at ${speed} baud. Reconnect USB.`, { cause });
+    }
+    requireCheck(current === id,
+      "Device identity changed after loading the RAM stub. Reconnect the original handheld.");
+    // Use esptool-js's detectFlashSize mapping but distinguish a silent bus
+    // from an unknown density without displaying a device identifier.
+    let flash;
+    try {
+      flash = await this.readFlashId();
+    } catch (cause) {
+      throw new Error(`SPI flash probe failed at ${speed} baud. Reconnect USB.`, { cause });
+    }
+    const response = flash === 0 ? "all zeros" : flash === 0xffffff ? "all ones" : "invalid";
+    requireCheck(Number.isInteger(flash) && flash > 0 && flash < 0xffffff && flash !== 0xffff3f,
+      `No valid SPI flash response (${response}) at ${speed} baud. See USB help.`);
+    const density = flash >>> 16;
+    const capacity = this.DETECTED_FLASH_SIZES[density];
+    requireCheck(capacity, `Unknown flash capacity code 0x${density.toString(16)} at ${speed} baud. Expected 32 MB.`);
+    requireCheck(capacity === "32MB", `Detected ${capacity} flash. This build requires 32 MB.`);
+  }
+
+  async identify() {
+    await this.connect();
+    await this.runStub();
+    requireCheck(this.IS_STUB === true, "P4 RAM stub did not start. Reconnect USB.");
+    await this.changeBaud();
+    await this.checkFlash(this.board.id);
+    // esptool-js does not send esptool's SPI_SET_PARAMS. The LittleFS region
+    // crosses the 16 MiB boundary. Configure the stub in RAM.
+    const params = new DataView(new ArrayBuffer(24));
+    [0, 32 * 1024 * 1024, 65536, 4096, 256, 0xffff].forEach((value, i) => params.setUint32(i * 4, value, true));
+    await this.checkCommand("configure 32 MB SPI flash", 0x0b, new Uint8Array(params.buffer));
+    return this.board;
+  }
 }
 
 export function makeReader(loader) {
@@ -106,16 +151,15 @@ async function restart(transport, revision) {
 
 export function makeDevice(port) {
   const transport = new Transport(port);
-  const loader = new ESPLoader({
+  const loader = new P4Loader({
     transport, baudrate: 921600, serialOptions: { bufferSize: 65536 },
     terminal: { clean() {}, write() {}, writeLine() {} },
   });
   return {
-    identify: () => identify(loader),
+    identify: () => loader.identify(),
     read: makeReader(loader),
     async write(id, address, data, progress, begin) {
-      requireCheck(await loader.chip.readMac(loader) === id && await loader.detectFlashSize() === "32MB",
-        "Device changed. Reconnect the original handheld.");
+      await loader.checkFlash(id);
       begin();
       await loader.writeFlash({
         fileArray: [{ address, data }], flashSize: "keep", flashFreq: "keep", flashMode: "keep",

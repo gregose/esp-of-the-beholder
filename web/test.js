@@ -7,7 +7,7 @@ import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 import { ESPLoader, getStubJsonByChipName } from "esptool-js";
 import { APP, DATA, END, loadBuild, previousRevision, sha, validateManifest, validatePayload } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
-import { bootStatus, identify, makeReader, prepare } from "./device.js";
+import { bootStatus, makeReader, P4Loader, prepare } from "./device.js";
 
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
 const build = await loadBuild(get);
@@ -220,21 +220,25 @@ test("interrupted update can retry only the cached app on the same compatible bo
 });
 
 function rom() {
-  return {
+  const loader = new P4Loader({
+    transport: { getInfo: () => "", baudrate: 921600 },
+    terminal: { clean: noop, writeLine: noop, write: noop }, baudrate: 921600,
+  });
+  return Object.assign(loader, {
     chip: {
       CHIP_NAME: "ESP32-P4", IMAGE_CHIP_ID: 18, EFUSE_MAX_KEY: 5, getChipRevision: () => 302, postConnect: noop,
       usesUsbOtg: () => false, usesUsbJtagSerial: () => false, readMac: () => "02:00:00:00:00:01",
     },
-    detectChip: noop, secureDownloadMode: false, changeBaud: noop, detectFlashSize: () => "32MB",
-    FLASH_WRITE_SIZE: 0x4000,
+    openAndSync: noop, identifyChip() { return this.chip; },
+    changeBaud: noop, readFlashId: () => 0x1940c8,
     checkCommand(name, command, bytes) {
       assert.equal(command, 0x0b);
       assert.equal(new DataView(bytes.buffer).getUint32(4, true), 32 * 1024 * 1024);
     },
-    getSecurityInfo() { return this.info; },
-    info: { flags: 0, chipId: 18, apiVersion: 3, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
+    getSecurityInfo() { return this.infoResponse; },
+    infoResponse: { flags: 0, chipId: 18, apiVersion: 3, flashCryptCnt: 0, keyPurposes: Array(7).fill(0) },
     runStub() { this.IS_STUB = true; },
-  };
+  });
 }
 
 test("the pinned ROM parser distinguishes security blocks before loading the stub", async () => {
@@ -248,7 +252,7 @@ test("the pinned ROM parser distinguishes security blocks before loading the stu
     };
     const loader = rom();
     loader.chip.EFUSE_MAX_KEY = parser.romFromChipId(18).EFUSE_MAX_KEY;
-    loader.detectChip = async () => { loader.secureDownloadMode = await parser.readSecureDownloadMode(); };
+    loader.openAndSync = async () => { loader.secureDownloadMode = await parser.readSecureDownloadMode(); };
     loader.getSecurityInfo = () => parser.getSecurityInfo();
     return loader;
   }
@@ -256,12 +260,12 @@ test("the pinned ROM parser distinguishes security blocks before loading the stu
   const packet = Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0);
   const observed = packet.with(11, 0x13);
   for (const response of [packet, observed, packet.with(11, 255)]) {
-    assert.equal((await identify(fromPacket(response))).revision, 302);
+    assert.equal((await fromPacket(response).identify()).revision, 302);
   }
   for (let index = 0; index < 6; index++) {
     const loader = fromPacket(observed.with(5 + index, 0x13));
-    await assert.rejects(identify(loader), new RegExp(`KEY${index} purpose 19`));
-    assert.equal(loader.IS_STUB, undefined);
+    await assert.rejects(loader.identify(), new RegExp(`KEY${index} purpose 19`));
+    assert.equal(loader.IS_STUB, false);
   }
   for (const [offset, value, reason] of [
     [0, 1, /secure boot/], [0, 4, /secure download mode/], [3, 128, /ROM flags 0x80000000/],
@@ -269,28 +273,94 @@ test("the pinned ROM parser distinguishes security blocks before loading the stu
     [12, 13, /no matching chip type/],
   ]) {
     const loader = fromPacket(observed.with(offset, value));
-    await assert.rejects(identify(loader), reason);
-    assert.equal(loader.IS_STUB, undefined);
+    await assert.rejects(loader.identify(), reason);
+    assert.equal(loader.IS_STUB, false);
   }
-  await assert.rejects(identify(fromPacket(new Uint8Array(16))), /no matching chip type/);
+  await assert.rejects(fromPacket(new Uint8Array(16)).identify(), /no matching chip type/);
 });
 
 test("ROM identity and security fail closed before any flash operations", async () => {
-  assert.equal((await identify(rom())).revision, 302);
+  assert.equal((await rom().identify()).revision, 302);
   for (const mutate of [
     r => r.chip.CHIP_NAME = "ESP32-C6", r => r.chip.getChipRevision = () => 299,
-    r => r.info.flags = 1, r => r.info.flashCryptCnt = 1, r => delete r.info.keyPurposes,
-    r => delete r.info.flags, r => r.info.keyPurposes.pop(), r => delete r.info.keyPurposes[3],
-    r => delete r.info.apiVersion, r => r.info.keyPurposes[6] = 256, r => delete r.info.keyPurposes[6],
+    r => r.infoResponse.flags = 1, r => r.infoResponse.flashCryptCnt = 1, r => delete r.infoResponse.keyPurposes,
+    r => delete r.infoResponse.flags, r => r.infoResponse.keyPurposes.pop(), r => delete r.infoResponse.keyPurposes[3],
+    r => delete r.infoResponse.apiVersion, r => r.infoResponse.keyPurposes[6] = 256, r => delete r.infoResponse.keyPurposes[6],
     r => r.chip.EFUSE_MAX_KEY = 4, r => delete r.chip.EFUSE_MAX_KEY,
     r => delete r.secureDownloadMode, r => r.secureDownloadMode = true,
-    r => r.chip.usesUsbOtg = () => true, r => r.detectFlashSize = () => "16MB",
-    r => r.info.chipId = null, r => r.runStub = noop, r => r.syncStubDetected = true,
-    r => r.FLASH_WRITE_SIZE *= 2, r => r.checkCommand = () => { throw new Error("SPI setup failed"); },
+    r => r.chip.usesUsbOtg = () => true, r => r.infoResponse.chipId = null, r => r.syncStubDetected = true,
+    r => r.checkCommand = () => { throw new Error("SPI setup failed"); },
   ]) {
     const loader = rom();
     mutate(loader);
-    await assert.rejects(identify(loader));
+    await assert.rejects(loader.identify());
+  }
+});
+
+test("post-stub checks distinguish each blocker without revealing board identity", async () => {
+  for (const [mutate, reason] of [
+    [r => r.runStub = noop, /stub did not start/],
+    [r => r.changeBaud = () => { r.IS_STUB = false; }, /stub is not running/],
+    [r => r.FLASH_WRITE_SIZE = 0x800, /block size/],
+    [r => r.changeBaud = () => { r.chip.readMac = () => "02:00:00:00:00:02"; }, /identity changed/],
+    [r => r.changeBaud = () => { r.chip.readMac = () => { throw Error("02:00:00:00:00:02"); }; }, /recheck device identity/],
+    [r => r.readFlashId = () => { throw Error("1940c8"); }, /SPI flash probe failed/],
+    [r => r.readFlashId = () => 0, /all zeros.*921600 baud/],
+    [r => r.readFlashId = () => 0xffffff, /all ones.*921600 baud/],
+    [r => r.readFlashId = () => 0xffff3f, /No valid SPI flash response/],
+    [r => r.readFlashId = () => 0x011940c8, /No valid SPI flash response/],
+    [r => r.readFlashId = () => 0x7f40c8, /capacity code 0x7f/],
+    [r => r.readFlashId = () => 0x1840c8, /Detected 16MB/],
+    [r => r.readFlashId = () => 0x1a40c8, /Detected 64MB/],
+  ]) {
+    const loader = rom();
+    mutate(loader);
+    loader.checkCommand = () => assert.fail("SPI setup before confirming the board");
+    await assert.rejects(loader.identify(), error => {
+      assert.match(error.message, reason);
+      assert.doesNotMatch(error.message, /02:00:|40c8/i);
+      return true;
+    });
+  }
+  const loader = rom();
+  const { id } = await loader.identify();
+  loader.readFlashId = () => 0x1840c8;
+  await assert.rejects(loader.checkFlash(id), /Detected 16MB/);
+  loader.readFlashId = () => 0x3940c8;
+  await loader.checkFlash(id);
+  await assert.rejects(loader.checkFlash("other"), /identity changed/);
+});
+
+test("the pinned baud fallback rechecks ROM identity and powers flash before reloading the stub", async () => {
+  for (const reconnect of ["same", "changed", "protected"]) {
+    const loader = rom();
+    const events = [];
+    delete loader.changeBaud;
+    delete loader.runStub;
+    Object.assign(loader.transport, {
+      getVid: () => 0x1a86, getPid: () => 0x55d4, changeBaudrate: () => true,
+      drainInput: noop, disconnect: noop, flushInput: noop, read: () => new TextEncoder().encode("OHAI"),
+    });
+    loader.command = op => assert.equal(op, 0x0f);
+    loader.readReg = () => { throw new Error("serial port reset"); };
+    loader.identifyChip = () => {
+      events.push("detect");
+      if (loader.board && reconnect === "protected") loader.infoResponse.flags = 1;
+      if (loader.board && reconnect === "changed") loader.chip.readMac = () => "02:00:00:00:00:02";
+      return loader.chip;
+    };
+    loader.chip.postConnect = () => events.push("power");
+    loader.checkCommand = (_, op) => {
+      if (op === 0x06) events.push("stub");
+      if (op === 0x0b) events.push("setup");
+    };
+    if (reconnect === "same") {
+      await loader.identify();
+      assert.deepEqual(events, ["detect", "power", "stub", "detect", "power", "stub", "setup"]);
+    } else {
+      await assert.rejects(loader.identify(), reconnect === "changed" ? /Device changed/ : /secure boot/);
+      assert.deepEqual(events, ["detect", "power", "stub", "detect"]);
+    }
   }
 });
 
