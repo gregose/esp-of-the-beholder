@@ -1,5 +1,5 @@
 {
-  "name": "torchgate",
+  "name": "esp-of-the-beholder-installer",
   "private": true,
   "type": "module",
   "dependencies": {

@@ -57,7 +57,6 @@ function controls() {
   cancel.hidden = busy || !ready;
   byId("model").hidden = !ready || busy;
   byId("loss").hidden = !ready || busy || !full;
-  byId("checksum").hidden = !build.digest || busy || room !== 0;
   action.hidden = busy;
   action.classList.toggle("danger", full && ready);
   action.textContent = ready
@@ -177,14 +176,9 @@ byId("copy").onclick = async () => {
 function offer() {
   const { manifest, folder } = build;
   byId("offered").textContent = `Debug ${manifest.revision.slice(0, 12)}`;
+  byId("source").href += `/tree/${manifest.revision}`;
   if (supported) start();
-  if (build.digest) {
-    byId("local-info").textContent = `Build: ${manifest.revision} · Manifest SHA-256: ${build.digest}`;
-    return;
-  }
-  const repo = "https://github.com/gregose/esp-of-the-beholder";
-  byId("source").href = `${repo}/tree/${manifest.revision}`;
-  byId("source").textContent = `Source at ${manifest.revision.slice(0, 12)}`;
+  if (!folder) return;
   byId("manifest").href = folder + "manifest.json";
   for (const key of ["app", "install"]) {
     const file = manifest.files[key];

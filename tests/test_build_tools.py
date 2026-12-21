@@ -39,9 +39,9 @@ class BuildToolTests(unittest.TestCase):
                    PROJECT_VENDOR_DIRTY_PATHS_JSON="[]")
         env.pop("BUILD_PROFILE", None)
         env.pop("BOARD", None)
-        env.pop("TORCHGATE", None)
+        env.pop("WEB_INSTALLER", None)
         if installer:
-            env["TORCHGATE"] = "1"
+            env["WEB_INSTALLER"] = "1"
         if profile is not None:
             env["BUILD_PROFILE"] = profile
         if board is not None:
@@ -93,8 +93,8 @@ class BuildToolTests(unittest.TestCase):
             result = self.run_profile_selection(root, "debug", board, complete=True, installer=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             args = (root / "idf-args.txt").read_text().splitlines()
-            self.assertIn(f"SDKCONFIG_DEFAULTS={root}/sdkconfig.defaults.{board};{root}/sdkconfig.torchgate", args)
-            self.assertIn("PROJECT_VER=torchgate1-aaaaaaaaaaaaaaaa", args)
+            self.assertIn(f"SDKCONFIG_DEFAULTS={root}/sdkconfig.defaults.{board};{root}/sdkconfig.web-installer", args)
+            self.assertIn("PROJECT_VER=installer1-aaaaaaaaaaaaaaaa", args)
 
     def test_invalid_profile_preserves_previous_outputs(self):
         with tempfile.TemporaryDirectory() as temporary:

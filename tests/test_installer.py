@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.torchgate import check_site
-from tools.torchgate_delivery import API, REPO, select
+from tools.installer_delivery import API, REPO, select
+from tools.package_installer import check_site
 
 
 class DeliveryTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class DeliveryTests(unittest.TestCase):
             name = path.removeprefix(f"/{REPO}/{self.revision}/")
             return b"wrong source" if missing == name else Path(name).read_bytes()
 
-        with patch("tools.torchgate_delivery.read", request):
+        with patch("tools.installer_delivery.read", request):
             return select(event, self.revision, enabled, "test")
 
     def test_private_build_is_never_selected_for_pages_even_if_flag_is_on(self):

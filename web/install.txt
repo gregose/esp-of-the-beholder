@@ -16,7 +16,8 @@ merged layout from 0 and destroys onboard settings and saves. Neither
 writes the game card. Use stable power throughout writing and verification.
 Do not use first install to recover saves. Keep the tab open for an
 interrupted update; reconnect the same device for an app-only retry.
-For a previous compatible app, open its retained installer separately.
+To restore an older compatible app, use Update with an installer that
+recognizes both builds. Earlier installers cannot identify newer builds.
 
 Corresponding source: follow the exact revision link beside the downloads
 or append the full revision in latest.json to:
@@ -26,7 +27,7 @@ for the pinned ESP-IDF environment, dependencies and host recovery steps.
 From a clean checkout in that environment, use the exact revision as
 PROJECT_SOURCE_REV, PROJECT_VENDOR_DIRTY_PATHS_JSON='[]',
 BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5, BUILD_PROFILE=debug and
-TORCHGATE=1; run bash tools/build.sh and python -m tools.torchgate.
+WEB_INSTALLER=1; run bash tools/build.sh and python -m tools.package_installer.
 No signing key is needed for the supported unsecured boards.
 
 This firmware incorporates modified ScummVM v2026.4.0 (GPLv3 or later)

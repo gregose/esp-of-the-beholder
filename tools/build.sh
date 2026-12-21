@@ -59,13 +59,13 @@ echo "Build profile: $build_profile"
 echo "Board: $board; target: $target"
 
 project_args=()
-if [[ "${TORCHGATE:-}" == 1 ]]; then
+if [[ "${WEB_INSTALLER:-}" == 1 ]]; then
     if [[ "$target" != esp32p4 || "$build_profile" != debug ]]; then
-        echo "Torchgate requires the Waveshare board and debug profile" >&2
+        echo "The web installer requires the Waveshare board and debug profile" >&2
         exit 2
     fi
-    sdkconfig_defaults+=";$root_dir/sdkconfig.torchgate"
-    project_args=(-D "PROJECT_VER=torchgate1-${PROJECT_SOURCE_REV:0:16}")
+    sdkconfig_defaults+=";$root_dir/sdkconfig.web-installer"
+    project_args=(-D "PROJECT_VER=installer1-${PROJECT_SOURCE_REV:0:16}")
 fi
 
 mkdir -p dist

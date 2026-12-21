@@ -20,7 +20,7 @@ WRITE_BLOCK = 0x4000
 ASSETS = {
     "index.html", "style.css", "eye.svg", "panel.svg", "dungeon.png", "iron.png", "stone.png",
     "jacquard-24-latin-400-normal.woff2", "jersey-25-latin-400-normal.woff2",
-    "torchgate.js", "licenses.txt",
+    "installer.js", "licenses.txt",
 }
 OFFSETS = [
     ("0x2000", "bootloader.bin"),
@@ -86,7 +86,7 @@ def firmware(revision):
     require({"CONFIG_COMPILER_OPTIMIZATION_DEBUG=y", "CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE=y",
              "CONFIG_ESP32P4_REV_MIN_300=y", "CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y",
              "# CONFIG_BOOTLOADER_COMPILE_TIME_DATE is not set"} <= config,
-            "Expected the Torchgate debug configuration")
+            "Expected the web installer debug configuration")
     image = stem.with_suffix(".bin").read_bytes()
     app = (build / "esp_of_the_beholder.bin").read_bytes()
     table = (build / "partition_table/partition-table.bin").read_bytes()
@@ -143,7 +143,7 @@ def main():
     modules = work / "node_modules"
     bundle = [modules / ".bin/esbuild", "--bundle", "--target=es2022", "--format=esm",
               "--loader:.wasm=binary", "--external:fs", "--external:path"]
-    subprocess.run([*bundle, "main.js", "--minify", "--outfile=torchgate.js"], cwd=work, check=True)
+    subprocess.run([*bundle, "main.js", "--minify", "--outfile=installer.js"], cwd=work, check=True)
     subprocess.run([*bundle, "test.js", "--external:node:*", "--outfile=checks.js"], cwd=work, check=True)
     licenses = [
         web / "notices.txt", modules / "esptool-js/LICENSE", modules / "pako/LICENSE",
@@ -151,8 +151,8 @@ def main():
         ROOT / "managed_components/joltwallet__littlefs/src/littlefs/LICENSE.md",
         web / "fonts-OFL.txt",
     ]
-    assets = {name: (web / name).read_bytes() for name in ASSETS - {"torchgate.js", "licenses.txt"}}
-    assets["torchgate.js"] = (work / "torchgate.js").read_bytes()
+    assets = {name: (web / name).read_bytes() for name in ASSETS - {"installer.js", "licenses.txt"}}
+    assets["installer.js"] = (work / "installer.js").read_bytes()
     assets["licenses.txt"] = b"\n\n".join(path.read_bytes() for path in licenses)
     folder = f"firmware/{revision}"
     binary_files = {f"{folder}/{key}.bin": value for key, value in payloads.items()}

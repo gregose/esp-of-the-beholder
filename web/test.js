@@ -35,10 +35,11 @@ function device() {
   };
 }
 
-async function previousDevice() {
+async function previousDevice(version = "installer1-abcdef0123456789") {
   const unit = device();
   const previous = app.slice();
-  previous.set(new TextEncoder().encode("abcdef0123456789"), 59);
+  previous.fill(0, 48, 80);
+  previous.set(new TextEncoder().encode(version), 48);
   previous.set(new Uint8Array(await crypto.subtle.digest("SHA-256", previous.slice(0, -32))), previous.length - 32);
   unit.flash.set(previous, APP);
   return unit;
@@ -49,10 +50,11 @@ const noop = () => {};
 test("static site carries no build and the staged installer pins one revision", async () => {
   assert.equal(await loadBuild(path => readFile(`../guide/${path}`)), null);
   assert.deepEqual((await readdir("../guide")).sort(),
-    ["dungeon.png", "eye.svg", "index.html", "iron.png", "jacquard-24-latin-400-normal.woff2",
+    ["dungeon.png", "eye.svg", "index.html", "installer.js", "iron.png", "jacquard-24-latin-400-normal.woff2",
       "jersey-25-latin-400-normal.woff2", "latest.json", "licenses.txt", "panel.svg", "stone.png",
-      "style.css", "torchgate.js"]);
+      "style.css"]);
   assert.equal(manifest.revision, process.env.PROJECT_SOURCE_REV);
+  assert.equal(new TextDecoder().decode(app.subarray(48, 80)).split("\0")[0], `installer1-${manifest.revision.slice(0, 16)}`);
   assert.equal(folder, `firmware/${manifest.revision}/`);
   await validatePayload(manifest, "app", app);
   await validatePayload(manifest, "install", full);
@@ -98,6 +100,20 @@ test("local selection pins all three files and rejects incomplete, mixed and mal
   assert.deepEqual(unit.writes, [[APP, app.length]]);
   assert.deepEqual(unit.flash, full);
   assert.equal((await prepare(unit, selection, "app", noop)).flash, undefined);
+});
+
+test("updates recognize the previous installer family but refuse unknown formats", async () => {
+  const unit = await previousDevice("torchgate1-abcdef0123456789");
+  const session = await prepare(unit, build, "app", noop);
+  assert.equal(session.installed.revision, "abcdef0123456789");
+  assert.equal(unit.writes.length, 0);
+  await session.flash(true, false, noop, noop);
+  assert.deepEqual(unit.writes, [[APP, app.length]]);
+  for (const version of ["installer2-abcdef0123456789", "torchgate1-abcdef012345678", "other-abcdef0123456789"]) {
+    const unknown = await previousDevice(version);
+    await assert.rejects(prepare(unknown, build, "app", noop), /Unknown save format/);
+    assert.equal(unknown.writes.length, 0);
+  }
 });
 
 test("reject tampered metadata, paths, erase bounds and changed signed-off layout", async () => {

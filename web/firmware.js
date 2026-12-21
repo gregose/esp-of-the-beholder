@@ -10,7 +10,7 @@ export const BOARD = "waveshare-esp32-p4-wifi6-touch-lcd-5";
 const LAYOUT = "da26ada3155607e6c6bf9f0e891e733eaec7cd91262cc3903cd32c05fbbdcaa5";
 const ENGINE = "6b2cc168d3201305039e78bc067f3cd10c1267d3c12a8aad12ab0656920318a8";
 const BOOT = "39b4fd96942e50e08d05e33ce10f1b9b8aff7a65a7eb7da7dd7fbb79d31aca6a";
-// These pre-Torchgate apps were installed over the same original bootloader.
+// These app-only builds were installed over the same original bootloader.
 const ORIGINAL_BOOT = "5e7935675bb4f17e78fc8967601ba899e02a81af2318c95d8f3f34fc282241eb";
 const PREVIOUS = [
   {
@@ -128,7 +128,8 @@ async function checkApp(bytes) {
   requireCheck(await checkImage(bytes) === bytes.length && view(bytes).getUint32(32, true) === 0xabcd5432 &&
     text.decode(bytes.subarray(80, 112)).split("\0")[0] === "esp_of_the_beholder", "Unknown application.");
   const version = text.decode(bytes.subarray(48, 80)).split("\0")[0];
-  const match = /^torchgate1-([0-9a-f]{16})$/.exec(version);
+  // Earlier private installers used a different prefix for the same save format.
+  const match = /^(?:installer1|torchgate1)-([0-9a-f]{16})$/.exec(version);
   requireCheck(match, "Unknown save format or build. See USB help.");
   return match[1];
 }

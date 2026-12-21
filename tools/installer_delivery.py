@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Select private push artifacts and main-only Pages deployments."""
+"""Select private installer artifacts and main-only Pages deployments."""
 import http.client
 import json
 import os

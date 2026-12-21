@@ -1,0 +1,2 @@
+# Keep the web installer's boot region byte-comparable across builds.
+CONFIG_BOOTLOADER_COMPILE_TIME_DATE=n
