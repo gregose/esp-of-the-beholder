@@ -39,21 +39,20 @@ Form: a two-page spread, with both choices side by side even on phones.
             <div>Waveshare ESP32-P4-WIFI6-Touch-LCD-5<small id="offered">5-inch touchscreen · <span>USB-to-UART</span></small></div>
           </div>
           <fieldset id="modes" aria-label="Installation type">
-            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases onboard saves and settings</small></label>
-            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps onboard saves and settings</small></label>
+            <label><input type="radio" name="mode" value="install" autocomplete="off"><strong>First-time install</strong><small>Erases saves and settings</small></label>
+            <label><input type="radio" name="mode" value="app" autocomplete="off"><strong>Update</strong><small>Keeps saves and settings</small></label>
           </fieldset>
-          <p id="intro">Save first. Connecting USB can restart the handheld.</p>
-          <p id="status" role="status" aria-live="polite">Looking for a build…</p>
-          <noscript>Enable JavaScript to check for a build. The field guide is available below.</noscript>
+          <p id="status" role="status" aria-live="polite"></p>
+          <noscript>Enable JavaScript to use the installer.</noscript>
           <div id="meter" hidden><progress id="progress" aria-label="Bytes transferred"></progress><small id="count"></small></div>
-          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off">I checked the model on the board and it matches the one above.</label>
-          <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this replaces all onboard saves and settings.</label>
+          <label id="model" hidden><input id="confirm" type="checkbox" autocomplete="off">My board matches the model above.</label>
+          <label id="loss" hidden><input id="erase" type="checkbox" autocomplete="off">I understand this erases all onboard saves and settings.</label>
           <button id="action" class="primary" hidden></button>
           <input id="picker" type="file" multiple accept=".json,.bin" aria-label="Build files" hidden>
           <button id="access" class="primary" hidden>Choose build files</button>
           <a id="instructions" href="#downloads" hidden>Get a private build</a>
           <button id="copy" class="link" hidden>Copy desktop link</button> <span role="status" id="copied"></span>
-          <button id="cancel" class="link" hidden>Disconnect without writing</button>
+          <button id="cancel" class="link" hidden>Disconnect</button>
         </div>
       </div>
       <ol class="map" aria-label="Installation progress">
@@ -66,7 +65,7 @@ Form: a two-page spread, with both choices side by side even on phones.
     </section>
     <section id="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">Field guide</h2>
-      <p>With your microSD card in place, turn on the handheld and wait for <strong>Choose Your Quest</strong>. You don’t need an account, a computer or an update to play.</p>
+      <p>Insert your microSD card, turn on the handheld and wait for <strong>Choose Your Quest</strong>.</p>
       <h3>At the gate</h3>
       <p>Tap a game to continue your latest save, or start from the beginning if you haven’t saved. Hold the game to see the intro and title screen.</p>
       <p>A grey tile means the game wasn’t found. Power off before checking the card. Put your own DOS game files in separate folders, for example <code>games/EOB/</code> and <code>games/EOB2/</code>. Neither game is included.</p>
@@ -85,24 +84,26 @@ Form: a two-page spread, with both choices side by side even on phones.
     <section id="downloads">
       <h2>Builds &amp; licenses</h2>
       <div id="private" hidden>
-        <p>With repository access, download the <strong>esp-of-the-beholder</strong> artifact from a successful main run in <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/torchgate.yml">GitHub Actions</a>. Extract it into an empty folder. Open <code>firmware/</code>, then the revision folder. <a href="#gate">Choose all three files together</a>: <code>manifest.json</code>, <code>app.bin</code> and <code>install.bin</code>. Compare the manifest SHA-256 below with the run summary before connecting. Reload to choose another build.</p>
-        <p>For local use instead, run <code>python3 -m http.server 8000 --bind 127.0.0.1</code> from the extracted folder and visit <a href="http://127.0.0.1:8000/">127.0.0.1:8000</a>. Stop with Ctrl+C. Never serve your checkout.</p>
+        <p>Download the <strong>esp-of-the-beholder</strong> artifact from a successful main run in <a href="https://github.com/gregose/esp-of-the-beholder/actions/workflows/torchgate.yml">GitHub Actions</a>. Extract it into an empty folder, then <a href="#gate">choose all three files</a> in <code>firmware/&lt;revision&gt;/</code>.</p>
+        <p>Compare the manifest SHA-256 with the run summary before connecting. Reload to switch builds.</p>
         <p id="local-info"></p>
+        <p>For local setup and licenses, see <code>install.txt</code>, <code>GPL.txt</code> and <code>firmware-notices.txt</code> in the extracted folder.</p>
       </div>
       <div id="files" hidden>
         <p>Waveshare debug build · <a id="source">Exact source</a> · <a href="install.txt">Build &amp; install instructions</a> · <a id="manifest">Manifest</a></p>
         <p><a id="app" download>App only · keeps saves</a><small id="app-hash"></small></p>
         <p><a id="install" download>Full image · erases onboard saves and settings</a><small id="install-hash"></small></p>
-        <p>Modified ScummVM v2026.4.0 · <a href="GPL.txt">GPLv3 or later</a> · <a href="firmware-notices.txt">Third-party notices</a>. A private build’s source requires repository access.</p>
+        <p>Modified ScummVM v2026.4.0 · <a href="GPL.txt">GPLv3 or later</a> · <a href="firmware-notices.txt">Third-party notices</a></p>
       </div>
       <p><a href="licenses.txt">Browser software licenses</a></p>
     </section>
     <section id="help">
       <h2>USB help</h2>
-      <p>Use current desktop Chrome or Edge over HTTPS or localhost. Close serial monitors and other tabs using the port. Check the USB-to-UART label, use a data cable and choose the ESP32-P4, never the companion ESP32-C6. A cable or port change may reset the unit.</p>
-      <p>Checking and verifying can take several minutes. Leave the tab open and keep power steady. After checking without writing, disconnect and power-cycle to return to the game.</p>
-      <p><strong>An interrupted write can prevent startup.</strong> For an app update, keep this tab open and reconnect the same handheld for an app-only retry. To return to an older compatible app, open its retained installer and choose Update. If the original installation can’t be identified, stop and seek help with save-preserving recovery. Never choose first install as a shortcut.</p>
-      <p>Browser flashing still needs on-device validation. <a href="#gate">Return to the installer</a></p>
+      <p>Use desktop Chrome or Edge over HTTPS or localhost. Close other tabs and serial monitors using the port. Connect a data cable to <strong>USB-to-UART</strong> on the ESP32-P4, never the ESP32-C6.</p>
+      <p>Keep USB connected during writing and verification. Checks can take several minutes. After a check without a write, power-cycle the board to play.</p>
+      <p><strong>Interrupted update?</strong> Keep this tab open. Reconnect the same board to retry the app only. To restore a compatible older app, open its installer and choose Update.</p>
+      <p>If the board won’t boot or the installer can’t identify the app, stop. <strong>First-time install erases saves.</strong> Use save-preserving recovery instead.</p>
+      <p>Browser flashing hasn’t been tested on hardware yet. <a href="#gate">Back to installer</a></p>
     </section>
   </main>
 </body>

@@ -9,6 +9,7 @@ const cancel = byId("cancel");
 const model = byId("confirm");
 const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
+const supported = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
 let build, device, prepared, retry;
 let mode;
 let room = 0;
@@ -19,7 +20,7 @@ async function get(path) {
   const response = await fetch(url, {
     mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store",
   });
-  requireCheck(response.ok, `Cannot load ${path}. Check the installer and try again.`);
+  requireCheck(response.ok, `Couldn’t load ${path.split("/").pop()}. Reload the page.`);
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -56,18 +57,18 @@ function controls() {
   cancel.hidden = busy || !ready;
   byId("model").hidden = !ready || busy;
   byId("loss").hidden = !ready || busy || !full;
+  byId("instructions").hidden = !build.digest || busy || room !== 0;
   action.hidden = busy;
   action.classList.toggle("danger", full && ready);
   action.textContent = ready
-    ? (full ? "Erase onboard saves and settings and install" : "Update firmware · Keep saves")
+    ? (full ? "Erase onboard saves and settings and install" : "Update firmware")
     : (retry ? "Reconnect for app-only retry" : "Connect handheld");
   confirm();
 }
 
 function start() {
   stage(0);
-  const message = mode ? "Connect a USB data cable to USB-to-UART." : "Choose an installation type.";
-  status(build.digest ? `Compare the manifest SHA-256 under Builds & licenses with your Actions run. ${message}` : message);
+  status(mode === "app" ? "Save your game before connecting. USB can restart the board." : "");
   controls();
 }
 
@@ -84,43 +85,41 @@ async function connect() {
   const port = await navigator.serial.requestPort();
   device = makeDevice(port);
   stage(1);
-  status(mode === "app" ? "Checking chip, layout, engine data and app. This can take several minutes."
-    : "Checking chip and flash, then verifying the full download.");
+  status("Checking device…");
   prepared = await prepare(device, build, mode, progress, retry);
   byId("meter").hidden = true;
   if (prepared.installed?.current) {
     await close();
-    status("Already up to date. No write needed. Power-cycle to play.");
+    status("Already up to date. Power-cycle to play.");
     return;
   }
   const { revision, installed } = prepared;
-  const identity = `ESP32-P4 v${Math.floor(revision / 100)}.${revision % 100} · 32 MB.`;
-  status(installed ? `${identity} Installed: ${installed.revision}. Verified app download. Only the app will change.`
-    : `${identity} Verified full image. This will replace all onboard data.`);
+  const identity = `ESP32-P4 v${Math.floor(revision / 100)}.${revision % 100} · 32 MB`;
+  status(installed && !retry ? `${identity} · Installed: ${installed.revision}` : identity);
 }
 
 async function write() {
   await prepared.flash(model.checked, erase.checked, receipt => {
     retry = receipt;
     stage(2);
-    status("Writing firmware. Keep USB connected.");
+    status("Writing firmware… Keep USB connected.");
   }, () => {
     stage(3);
-    status("Verifying flash against the download. Keep USB connected.");
+    status("Verifying…");
   });
   retry = null;
   byId("meter").hidden = true;
-  status("Write verified. Restarting and checking startup…");
+  status("Restarting…");
   let boot;
   try {
     boot = await device.restart(build.manifest.revision);
   } catch (error) {
-    status(`Write verified. Restart not confirmed: ${error.message} Check the handheld for the game selector.`, true);
+    status(`Write verified. Startup unconfirmed: ${error.message} Check the screen.`, true);
     return;
   }
-  status(boot === "ready" ? "Write verified. The way is clear. Choose your quest."
-    : boot === "revision" ? "Write verified. Expected build detected, but startup wasn’t confirmed. Check the handheld."
-      : "Write verified. Check the handheld for the game selector.");
+  if (boot === "ready") status(mode === "app" ? "Update complete." : "Installation complete.");
+  else if (boot === "revision") status("New build detected. Check the screen for the game selector.");
+  else status("Write verified. Startup unconfirmed. Check the screen.");
 }
 
 async function run(operation) {
@@ -130,10 +129,13 @@ async function run(operation) {
   try {
     await operation();
   } catch (error) {
-    const prefix = room < 2 ? "No write started." : "Write not verified. The handheld may not boot.";
-    const advice = retry ? " Keep this tab open and reconnect the same board for an app-only retry."
-      : " See USB help.";
-    status(`${prefix} ${error.name === "NotFoundError" ? "No port selected." : error.message}${advice}`, true);
+    if (room === 0 && error.name === "NotFoundError") {
+      status("No port selected.");
+    } else {
+      const advice = retry ? " Keep this tab open and reconnect the same board to retry."
+        : room >= 2 ? " The board may not boot. See USB help." : " Nothing written.";
+      status(`${room >= 2 ? "Write not verified. " : ""}${error.message}${advice}`, true);
+    }
     prepared = null;
   } finally {
     if (operation === write || !prepared) {
@@ -153,12 +155,10 @@ action.onclick = () => run(prepared ? write : connect);
 cancel.onclick = () => run(async () => {
   await close();
   start();
-  status("Disconnected without writing. Power-cycle to play.");
+  status("Disconnected. Power-cycle to play.");
 });
 modes.onchange = event => {
   mode = event.target.value;
-  byId("intro").textContent = mode === "app" ? "Save first. Connecting USB can restart the handheld."
-    : "For a new board only. Installation erases onboard data, not the microSD card.";
   if (build && !action.hidden) start();
 };
 window.addEventListener("beforeunload", event => {
@@ -176,14 +176,11 @@ byId("copy").onclick = async () => {
 
 function offer() {
   const { manifest, folder } = build;
-  byId("offered").textContent = `Available: ${manifest.revision.slice(0, 12)} · Debug`;
-  if (!window.isSecureContext || !navigator.serial?.requestPort || window.self !== window.top) {
-    status("To connect, open this page directly in desktop Chrome or Edge over HTTPS or localhost.");
-  } else {
-    start();
-  }
+  byId("offered").textContent = `USB-to-UART · Debug ${manifest.revision.slice(0, 12)}`;
+  if (supported) start();
   if (build.digest) {
-    byId("local-info").textContent = `Selected build: ${manifest.revision} · Manifest SHA-256: ${build.digest}. See install.txt and GPL.txt in the extracted installer.`;
+    byId("instructions").textContent = "Compare checksum";
+    byId("local-info").textContent = `Build: ${manifest.revision} · Manifest SHA-256: ${build.digest}`;
     return;
   }
   const repo = "https://github.com/gregose/esp-of-the-beholder";
@@ -201,35 +198,33 @@ function offer() {
 async function init() {
   stage(0);
   for (const input of modes.elements) input.checked = false;
-  byId("copy").hidden = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
+  byId("copy").hidden = supported;
+  if (!supported) status("USB requires desktop Chrome or Edge over HTTPS or localhost.");
   build = await loadBuild(get);
   if (build) {
     offer();
     return;
   }
   byId("private").hidden = byId("instructions").hidden = false;
-  if (!window.isSecureContext || !navigator.serial?.requestPort || window.self !== window.top) {
-    status("Open this page directly in desktop Chrome or Edge over HTTPS to use a private build.");
-    return;
-  }
-  status("Select manifest.json, app.bin and install.bin from your extracted build.");
+  if (!supported) return;
+  status("Select manifest.json, app.bin and install.bin together.");
   const access = byId("access");
   const picker = byId("picker");
   access.hidden = false;
   access.onclick = () => picker.click();
   picker.onchange = async () => {
     access.disabled = true;
-    status("Checking both images and the manifest…");
+    status("Checking files…");
     try {
       build = await loadLocal(picker.files);
-      access.hidden = byId("instructions").hidden = true;
+      access.hidden = true;
       offer();
     } catch (error) {
-      status(`Build rejected. ${error.message}`, true);
+      status(error instanceof SyntaxError ? "Invalid manifest.json. Extract a fresh build." : error.message, true);
       picker.value = "";
       access.disabled = false;
     }
   };
 }
 
-init().catch(error => status(`Installer unavailable. ${error.message} Open the complete site over HTTPS or localhost.`, true));
+init().catch(error => status(`Installer unavailable: ${error.message}`, true));

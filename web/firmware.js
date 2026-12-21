@@ -124,7 +124,7 @@ async function checkApp(bytes) {
     text.decode(bytes.subarray(80, 112)).split("\0")[0] === "esp_of_the_beholder", "Unknown application.");
   const version = text.decode(bytes.subarray(48, 80)).split("\0")[0];
   const match = /^torchgate1-([0-9a-f]{16})$/.exec(version);
-  requireCheck(match, "Unknown save format or build. Keep your saves and use USB help.");
+  requireCheck(match, "Unknown save format or build. See USB help.");
   return match[1];
 }
 
@@ -137,7 +137,7 @@ export async function checkEngine(bytes, fresh) {
       "Unexpected files in the install image.");
   }
   requireCheck(await sha(fs.readFile("kyra.dat")) === ENGINE,
-    "Incompatible kyra.dat. Stop here to protect your saves.");
+    "Incompatible kyra.dat. See USB help.");
 }
 
 async function checkLayout(bytes, m, fresh) {
@@ -156,7 +156,7 @@ export async function validatePayload(m, mode, bytes) {
   requireCheck(mode === "app" || mode === "install", "Invalid write mode.");
   const file = m.files[mode];
   requireCheck(bytes.length === file.size && await sha(bytes) === file.sha256,
-    "Download size or SHA-256 mismatch. Download a fresh installer.");
+    "Image size or SHA-256 mismatch. Get a fresh build.");
   let app = bytes;
   if (mode === "install") {
     await checkLayout(bytes.subarray(0x2000, 0x8c00), m, true);

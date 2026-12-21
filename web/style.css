@@ -62,7 +62,6 @@ main { display: flex; flex-direction: column }
 h1, h2, h3, p { margin: 0 }
 h1, h2 { font-size: clamp(2.4rem, 3.65vw, 3.25rem); letter-spacing: -.035em; line-height: 1.08; text-wrap: balance }
 p { margin-top: .85em }
-#intro { font-size: 1.15rem; line-height: 1.4 }
 .board { margin: 1.3rem 0; line-height: 1.35; gap: .85em; font-size: clamp(1rem, 1.45vw, 1.24rem) }
 .board svg { width: 4.9em; height: auto; flex: none }
 .board span { white-space: nowrap }
@@ -166,7 +165,6 @@ code { font-size: .88em; color: #addcc4 }
   #modes { gap: .45rem }
   #modes label { padding: .6rem; gap: .35rem }
   #modes small { font-size: .84rem }
-  #intro, #status { font-size: 1rem }
   #instructions { margin-right: 1em }
   dl { display: block }
   dt { margin-top: .85em }
