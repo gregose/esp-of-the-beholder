@@ -10,7 +10,9 @@ export const DATA = 0xc10000;
 export const END = DATA + 0x800000;
 export const WRITE_BLOCK = 0x4000;
 export const BOARD = "waveshare-esp32-p4-wifi6-touch-lcd-5";
+// The same canonical ESP-IDF table, including padding: SHA-256 for images, MD5 for the stub.
 const LAYOUT = "da26ada3155607e6c6bf9f0e891e733eaec7cd91262cc3903cd32c05fbbdcaa5";
+export const TABLE_MD5 = "f72a6d291eaee82f1f931316504f3924";
 const ENGINE = "6b2cc168d3201305039e78bc067f3cd10c1267d3c12a8aad12ab0656920318a8";
 const BOOT = "39b4fd96942e50e08d05e33ce10f1b9b8aff7a65a7eb7da7dd7fbb79d31aca6a";
 const SHA = /^[a-f0-9]{64}$/;
@@ -106,11 +108,6 @@ async function checkEngine(bytes) {
     "Incompatible kyra.dat. See USB help.");
 }
 
-export async function checkLayout(table) {
-  requireCheck(table.length === TABLE_SIZE && await sha(table) === LAYOUT,
-    "Partition table differs. Do not overwrite your saves.");
-}
-
 export async function validatePayload(m, mode, bytes) {
   await validateManifest(m, m.revision);
   requireCheck(mode === "app" || mode === "install", "Invalid write mode.");
@@ -119,7 +116,9 @@ export async function validatePayload(m, mode, bytes) {
     "Image size or SHA-256 mismatch. Get a fresh build.");
   let app = bytes;
   if (mode === "install") {
-    await checkLayout(bytes.subarray(TABLE, TABLE + TABLE_SIZE));
+    const table = bytes.subarray(TABLE, TABLE + TABLE_SIZE);
+    requireCheck(await sha(table) === LAYOUT && flashDigest(table) === TABLE_MD5,
+      "Unexpected partition table in the selected firmware.");
     const boot = bytes.subarray(0x2000, TABLE);
     requireCheck(await sha(boot) === BOOT, "Unrecognized bootloader in the selected firmware.");
     await checkImage(boot);

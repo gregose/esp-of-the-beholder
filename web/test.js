@@ -24,7 +24,6 @@ function device() {
   return {
     flash, writes, checksums,
     identify: async () => ({ id: "unit", revision: 302 }),
-    readTable: () => flash.slice(0x8000, 0x8c00),
     digest(address, length) {
       checksums.push([address, length]);
       return createHash("md5").update(flash.subarray(address, address + length)).digest("hex");
@@ -88,12 +87,12 @@ test("one staged artifact pins both verified images before USB and keeps the upd
   expected.set(app, APP);
   const session = await prepare(unit, selection, "app", noop);
   assert.equal(unit.writes.length, 0);
-  assert.deepEqual(unit.checksums, []);
+  assert.deepEqual(unit.checksums, [[0x8000, 0xc00]]);
   await assert.rejects(session.flash(false, false, noop, noop));
   await assert.rejects(session.flash(true, true, noop, noop));
   await session.flash(true, false, noop, noop);
   assert.deepEqual(unit.writes, [[APP, app.length]]);
-  assert.deepEqual(unit.checksums, unit.writes);
+  assert.deepEqual(unit.checksums, [[0x8000, 0xc00], [APP, app.length]]);
   assert.deepEqual(unit.flash, expected);
 });
 
@@ -168,19 +167,21 @@ test("reject tampered metadata, paths, erase bounds and changed signed-off layou
   await assert.rejects(validatePayload(altered, "install", extra), /outside install/);
 });
 
-test("the installed partition table is mandatory, even for the same build", async () => {
+test("a different installed table blocks Update, including a change to the last padding byte", async () => {
   const unit = device();
   unit.flash[0x8bff] ^= 1;
-  await assert.rejects(prepare(unit, build, "app", noop), /Partition table/);
-  unit.readTable = () => new Uint8Array(1);
-  await assert.rejects(prepare(unit, build, "app", noop), /Partition table/);
+  await assert.rejects(prepare(unit, build, "app", noop), /Partition table differs/);
   assert.deepEqual(unit.writes, []);
-  assert.deepEqual(unit.checksums, []);
+  assert.deepEqual(unit.checksums, [[0x8000, 0xc00]]);
 });
 
-test("the local install image still requires the correct engine data and bootloader", async () => {
+test("the local install image still requires the correct layout, engine data and bootloader", async () => {
   const bytes = full.slice();
   const m = structuredClone(manifest);
+  bytes[0x8000] ^= 1;
+  m.files.install.sha256 = await sha(bytes);
+  await assert.rejects(validatePayload(m, "install", bytes), /partition table/);
+  bytes[0x8000] ^= 1;
   bytes.set(await buildLittlefsImage([{ name: "kyra.dat", data: new Uint8Array([42]) }],
     END - DATA, { wasmBytes }), DATA);
   m.files.install.sha256 = await sha(bytes);
@@ -192,9 +193,9 @@ test("the local install image still requires the correct engine data and bootloa
 
 test("destructive install needs explicit consent and verifies the entire range without reading it back", async () => {
   const unit = device();
-  unit.readTable = () => assert.fail("no flash reads for first-time install");
   unit.flash.fill(0);
   const session = await prepare(unit, build, "install", noop);
+  assert.deepEqual(unit.checksums, []);
   await assert.rejects(session.flash(true, false, noop, noop));
   assert.equal(unit.writes.length, 0);
   await assert.rejects(session.flash(true, true, noop, () => unit.flash[END - 1] ^= 1), /checksum differs/);
@@ -367,32 +368,29 @@ test("the pinned baud fallback rechecks ROM identity and powers flash before rel
   }
 });
 
-test("the pinned reader requests only the 3 KiB table and drains and checks its trailer", async () => {
+test("Update uses only the stub checksum for the table and distinguishes missing evidence from a mismatch", async () => {
   const loader = rom();
-  const table = full.slice(0x8000, 0x8c00);
-  const digest = createHash("md5").update(table).digest();
-  const frames = [table, digest];
-  const acks = [];
-  loader.checkCommand = (_, op, packet) => {
-    assert.equal(op, 0xd2);
-    const params = new DataView(packet.buffer);
-    assert.equal(params.getUint32(0, true), 0x8000);
-    assert.equal(params.getUint32(4, true), 3072);
-    return 0;
+  delete loader.checkCommand;
+  loader.IS_STUB = true;
+  const unit = device();
+  unit.digest = loader.digest.bind(loader);
+  const checksum = createHash("md5").update(full.subarray(0x8000, 0x8c00)).digest();
+  const commands = [];
+  let reply = Uint8Array.of(...checksum, 0, 0);
+  loader.command = async (op, data) => {
+    const params = new DataView(data.buffer);
+    commands.push([op, params.getUint32(0, true), params.getUint32(4, true)]);
+    if (!reply) throw new Error("No serial data received.");
+    return [0, reply];
   };
-  loader.transport.read = timeout => {
-    assert.ok(timeout > 0 && timeout <= 10000);
-    if (!frames.length) throw new Error("No serial data received.");
-    return frames.shift();
-  };
-  loader.transport.write = bytes => acks.push(new DataView(bytes.buffer).getUint32(0, true));
-  assert.deepEqual(await loader.readTable(), table);
-  assert.deepEqual(acks, [3072]);
-  assert.equal(frames.length, 0);
-  for (const reply of [[table], [table, new Uint8Array(16)], [table, digest.subarray(0, 15)], [table.slice(1)]]) {
-    frames.push(...reply);
-    await assert.rejects(loader.readTable(), /partition table/i);
+  await prepare(unit, build, "app", noop);
+  assert.deepEqual(commands, [[0x13, 0x8000, 0xc00]]);
+  reply = new Uint8Array(18);
+  await assert.rejects(prepare(unit, build, "app", noop), /Partition table differs/);
+  for (reply of [null, new Uint8Array(17), Uint8Array.of(...checksum, 1, 0)]) {
+    await assert.rejects(prepare(unit, build, "app", noop), /Couldn’t get the partition table checksum/);
   }
+  assert.deepEqual(unit.writes, []);
 });
 
 test("the pinned stub command verifies exactly the write range and rejects missing or malformed evidence", async () => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
-import { checkLayout, flashDigest, requireCheck, TABLE, TABLE_SIZE, validatePayload, WRITE_BLOCK } from "./firmware.js";
+import { flashDigest, requireCheck, TABLE, TABLE_MD5, TABLE_SIZE, validatePayload, WRITE_BLOCK } from "./firmware.js";
 
 function checkSecurity(info, secureDownloadMode, lastKey) {
   requireCheck(info?.chipId === 18, "P4 security response has no matching chip type. Reconnect USB.");
@@ -46,9 +46,6 @@ async function prepareRom(loader, previous) {
 }
 
 export class P4Loader extends ESPLoader {
-  // Transport.read applies this to gaps in incoming data, not the whole read.
-  FLASH_READ_TIMEOUT = 10000;
-
   // changeBaud() can reset into ROM and call connect(..., false) before
   // reloading the stub. Recheck the board and restore P4 flash power first.
   async connect(mode, attempts) {
@@ -100,29 +97,16 @@ export class P4Loader extends ESPLoader {
     return this.board;
   }
 
-  async readTable() {
-    let table, trailer;
-    try {
-      table = await this.readFlash(TABLE, TABLE_SIZE);
-      // readFlash ACKs the data but leaves the stub's binary MD5 queued.
-      trailer = await this.transport.read(3000);
-    } catch (cause) {
-      throw new Error("Couldn’t read the partition table. Check the USB cable.", { cause });
-    }
-    requireCheck(table.length === TABLE_SIZE && trailer.length === 16 && this.toHex(trailer) === flashDigest(table),
-      "Partition table transfer failed. Reconnect USB.");
-    return table;
-  }
-
   async digest(address, length) {
     requireCheck(this.IS_STUB === true, "P4 RAM stub unavailable for verification.");
+    const label = address === TABLE ? "partition table checksum" : "on-board checksum";
     let result;
     try {
       result = await this.flashMd5sum(address, length);
     } catch (cause) {
-      throw new Error("Couldn’t get the on-board checksum. Check the USB cable.", { cause });
+      throw new Error(`Couldn’t get the ${label}. Check the USB connection.`, { cause });
     }
-    requireCheck(typeof result === "string" && /^[0-9a-f]{32}$/.test(result), "Invalid on-board checksum.");
+    requireCheck(typeof result === "string" && /^[0-9a-f]{32}$/.test(result), `Invalid ${label}.`);
     return result;
   }
 }
@@ -169,7 +153,6 @@ export function makeDevice(port) {
   return {
     get baudrate() { return transport.baudrate; },
     identify: () => loader.identify(),
-    readTable: () => loader.readTable(),
     digest: (address, length) => loader.digest(address, length),
     async write(id, address, data, progress, begin) {
       await loader.checkFlash(id);
@@ -198,8 +181,9 @@ export async function prepare(device, build, mode, progress, retry, phase) {
   const bytes = retry ? retry.bytes : await get(folder + file.path);
   await validatePayload(manifest, mode, bytes);
   if (mode === "app") {
-    phase?.("Checking the partition table…");
-    await checkLayout(await device.readTable());
+    phase?.("Checking the partition table on the board…");
+    requireCheck(await device.digest(TABLE, TABLE_SIZE) === TABLE_MD5,
+      "Partition table differs. Do not overwrite your saves.");
   }
   const expected = flashDigest(bytes);
   let used = false;
