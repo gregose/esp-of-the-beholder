@@ -307,7 +307,7 @@ test("post-stub checks distinguish each blocker without revealing board identity
     [r => r.FLASH_WRITE_SIZE = 0x800, /block size/],
     [r => r.changeBaud = () => { r.chip.readMac = () => "02:00:00:00:00:02"; }, /identity changed/],
     [r => r.changeBaud = () => { r.chip.readMac = () => { throw Error("02:00:00:00:00:02"); }; }, /recheck device identity/],
-    [r => r.readFlashId = () => { throw Error("1940c8"); }, /SPI flash probe failed/],
+    [r => r.readFlashId = () => { throw Error("raw transport detail"); }, /SPI flash probe failed/],
     [r => r.readFlashId = () => 0x19401f, /Unsupported flash type/],
     [r => r.readFlashId = () => 0x7f40c8, /capacity code 0x7f/],
     [r => r.readFlashId = () => 0x1840c8, /Detected 16MB/],
@@ -318,7 +318,7 @@ test("post-stub checks distinguish each blocker without revealing board identity
     loader.checkCommand = () => assert.fail("SPI setup before confirming the board");
     await assert.rejects(loader.identify(), error => {
       assert.match(error.message, reason);
-      assert.doesNotMatch(error.message, /02:00:|40c8/i);
+      assert.doesNotMatch(error.message, /02:00:|raw transport detail/);
       return true;
     });
   }
@@ -333,10 +333,48 @@ test("post-stub checks distinguish each blocker without revealing board identity
   await assert.rejects(loader.checkFlash(id), /no flash response/);
 });
 
+test("the pinned P4 packet parser checks exactly three RDID bytes even with signed SPI register values", async () => {
+  for (const [words, reason] of [
+    [[0x1940c8], null], [[0xff1940c8, 0x011940c8], null], [[0x801940c8, 0x1940c8], null],
+    [[0xff1940c8, 0x1940ef], /disagree.*0xff1940c8.*0x001940ef/],
+    [[0x011940c8, 0x1840c8], /disagree/], [[0xff1840c8], /Detected 16MB.*0xff1840c8/],
+    [[0xfe7f40c8], /Unknown flash capacity/], [[0xff19401f], /Unsupported flash type/],
+    [[0x80000000], /all zeros/], [[0xffffffff], /all ones/], [[0x01ffff3f], /no flash response/],
+    [[0x801940ff], /invalid manufacturer/], [["missing status"], /probe failed/], [["failed status"], /probe failed/],
+  ]) {
+    const loader = rom();
+    loader.chip = { ...loader.romFromChipId(18), ...loader.chip };
+    loader.IS_STUB = true;
+    delete loader.readFlashId;
+    delete loader.checkCommand;
+    loader.transport.flushInput = noop;
+    let reply;
+    const requests = [];
+    loader.transport.write = packet => {
+      const view = new DataView(packet.buffer, packet.byteOffset);
+      const op = packet[1], address = view.getUint32(8, true);
+      const word = op === 0x0a && address === 0x5008d058 ? words.shift() : 0;
+      if (op === 0x09 && address === 0x5008d028) requests.push(view.getUint32(12, true) + 1);
+      reply = Uint8Array.of(1, op, 2, 0, 0, 0, 0, 0, 0, 0);
+      new DataView(reply.buffer).setUint32(4, typeof word === "number" ? word : 0x1940c8, true);
+      if (word === "missing status") reply = reply.slice(0, 8);
+      if (word === "failed status") reply[8] = 1;
+    };
+    loader.transport.read = () => reply;
+    const expected = words.map(() => 24);
+    const check = loader.checkFlash("02:00:00:00:00:01", { recover: !reason });
+    if (reason) await assert.rejects(check, reason);
+    else await check;
+    assert.deepEqual(requests, expected);
+    assert.equal(words.length, 0);
+  }
+});
+
 test("only an invalid preflight ID can trigger one SPI reattach, NOR reset and fresh same-board probe", async () => {
   for (const [second, reason] of [
     [0x1940c8, null], [0, /all zeros/], [0xffffff, /all ones/], [0xffff3f, /no flash response/],
-    [0x011940c8, /malformed 24-bit ID/], [0xff1940c8 | 0, /malformed 24-bit ID/],
+    [0x1011940c8, /Invalid SPI register/], [-0x100000001, /Invalid SPI register/],
+    [NaN, /Invalid SPI register/], [0x1940c8 + 0.5, /Invalid SPI register/],
     [0x194000, /invalid manufacturer/], [0x1940ff, /invalid manufacturer/],
     [0x1840c8, /Detected 16MB/], [0x7f40c8, /Unknown flash capacity/],
     ["changed", /Device identity changed/], ["attach failed", /reinitialize SPI/],

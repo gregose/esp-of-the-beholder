@@ -46,8 +46,6 @@ async function prepareRom(loader, previous) {
 }
 
 function flashIdError(id) {
-  // RDID requests 24 bits, but esptool-js returns the whole SPI_W0 register.
-  if (!Number.isInteger(id) || id < 0 || id > 0xffffff) return "malformed 24-bit ID";
   if (id === 0) return "all zeros";
   if (id === 0xffffff) return "all ones";
   if (id === 0xffff3f) return "no flash response";
@@ -63,6 +61,16 @@ export class P4Loader extends ESPLoader {
     this.board = await prepareRom(this, this.board);
   }
 
+  // esptool-js readReg() otherwise discards the stub's status bytes.
+  async readPacket(op, timeout) {
+    const packet = await super.readPacket(op, timeout);
+    if (this.IS_STUB && op === this.ESP_READ_REG) {
+      const status = packet[1];
+      requireCheck(status.length === 2 && status[0] === 0, "Invalid RAM stub register response.");
+    }
+    return packet;
+  }
+
   async probeFlash(id) {
     requireCheck(this.IS_STUB === true, "P4 RAM stub is not running after the serial speed change.");
     requireCheck(this.FLASH_WRITE_SIZE === WRITE_BLOCK,
@@ -76,17 +84,23 @@ export class P4Loader extends ESPLoader {
     }
     requireCheck(current === id,
       "Device identity changed after loading the RAM stub. Reconnect the original handheld.");
+    let word;
     try {
-      return await this.readFlashId();
+      word = await this.readFlashId();
     } catch (cause) {
       throw new Error(`SPI flash probe failed at ${speed} baud. Reconnect USB.`, { cause });
     }
+    requireCheck(Number.isInteger(word) && word >= -0x80000000 && word <= 0xffffffff,
+      `Invalid SPI register value at ${speed} baud. See USB help.`);
+    // readPacket() decodes a signed 32-bit SPI_W0. Only the three low bytes
+    // were clocked in by RDID, as in the P4 IDF driver's three-byte copy.
+    return { jedec: word & 0xffffff, raw: `0x${(word >>> 0).toString(16).padStart(8, "0")}`, upper: word >>> 24 };
   }
 
   async checkFlash(id, { recover = false } = {}) {
     const speed = this.transport.baudrate;
     let flash = await this.probeFlash(id);
-    if (recover && flashIdError(flash)) {
+    if (recover && flashIdError(flash.jedec)) {
       // The stub already greeted us. Don't replay ROM SYNC or P4 power-up.
       // Use default SPI pins and esptool 5.6's volatile NOR reset for warm re-entry.
       try {
@@ -96,18 +110,25 @@ export class P4Loader extends ESPLoader {
         await this.runSpiflashCommand(0x99, new Uint8Array(), 0);
         await new Promise(resolve => setTimeout(resolve, 1));
       } catch (cause) {
-        throw new Error(`Couldn’t reinitialize SPI flash at ${speed} baud. See USB help.`, { cause });
+        throw new Error(`Couldn’t reinitialize SPI flash at ${speed} baud (RDID ${flash.raw}). See USB help.`, { cause });
       }
       flash = await this.probeFlash(id);
     }
-    const error = flashIdError(flash);
-    requireCheck(!error, `SPI probe failed (${error}) at ${speed} baud. See USB help.`);
+    const error = flashIdError(flash.jedec);
+    const detail = `RDID ${flash.raw} at ${speed} baud.`;
+    requireCheck(!error, `SPI probe failed (${error}). ${detail} See USB help.`);
     // Adesto encodes density in a different byte; its IDs cannot use this map.
-    requireCheck((flash & 0xff) !== 0x1f, "Unsupported flash type. Cannot confirm 32 MB.");
-    const density = flash >>> 16;
+    requireCheck((flash.jedec & 0xff) !== 0x1f, `Unsupported flash type. Cannot confirm 32 MB. ${detail}`);
+    const density = flash.jedec >>> 16;
     const capacity = this.DETECTED_FLASH_SIZES[density];
-    requireCheck(capacity, `Unknown flash capacity code 0x${density.toString(16)} at ${speed} baud. Expected 32 MB.`);
-    requireCheck(capacity === "32MB", `Detected ${capacity} flash. This build requires 32 MB.`);
+    requireCheck(capacity, `Unknown flash capacity code 0x${density.toString(16)}. Expected 32 MB. ${detail}`);
+    requireCheck(capacity === "32MB", `Detected ${capacity} flash. This build requires 32 MB. ${detail}`);
+    if (flash.upper) {
+      // Confirm all three bytes independently, not just the density code.
+      const confirm = await this.probeFlash(id);
+      requireCheck(confirm.jedec === flash.jedec,
+        `SPI IDs disagree (RDID ${flash.raw} / ${confirm.raw}) at ${speed} baud. See USB help.`);
+    }
   }
 
   async identify() {
