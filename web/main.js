@@ -11,7 +11,6 @@ const back = byId("back");
 const access = byId("access");
 const picker = byId("picker");
 const repository = byId("source").href;
-const model = byId("confirm");
 const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
 const SELECT = 0, CONNECT = 1, CHECK = 2, WRITE = 3, VERIFY = 4;
@@ -46,7 +45,6 @@ function status(message, error = false) {
   byId("meter").hidden = true;
   byId("status").textContent = message;
   byId("status").classList.toggle("error", error);
-  byId("status").parentElement.scrollTop = 0;
 }
 
 function linkSpeed() {
@@ -79,8 +77,8 @@ function progress(done, total) {
   }
 }
 
-function confirm() {
-  action.disabled = action.hidden || !mode || Boolean(prepared && (!model.checked || (mode === "install" && !erase.checked)));
+function updateAction() {
+  action.disabled = action.hidden || !mode || (prepared && mode === "install" && !erase.checked);
 }
 
 function controls() {
@@ -92,7 +90,6 @@ function controls() {
   modes.hidden = modes.disabled = busy || !choosing;
   back.hidden = busy || (!device && !canReturn);
   back.textContent = needsClose ? "Disconnect" : room >= WRITE ? "Start over" : "Back";
-  byId("model").hidden = !ready || busy;
   byId("loss").hidden = !ready || busy || !full;
   action.hidden = busy || needsClose || !(choosing || ready || retry);
   byId("commands").hidden = back.hidden && action.hidden;
@@ -100,13 +97,13 @@ function controls() {
   byId("action-label").textContent = ready
     ? (full ? "Erase saves & install" : "Update firmware")
     : (retry ? "Reconnect for app-only retry" : "Connect handheld");
-  confirm();
+  updateAction();
 }
 
 function resetChoices() {
   mode = null;
   for (const input of modes.elements) input.checked = false;
-  model.checked = erase.checked = false;
+  erase.checked = false;
 }
 
 function chooseMode() {
@@ -117,7 +114,7 @@ function chooseMode() {
 
 async function close() {
   prepared = null;
-  model.checked = erase.checked = false;
+  erase.checked = false;
   if (device) await device.close();
   device = null;
 }
@@ -143,6 +140,7 @@ async function goBack() {
 }
 
 async function connect() {
+  erase.checked = false;
   stage(CONNECT);
   status("Select the ESP32-P4 serial port.");
   const port = await navigator.serial.requestPort();
@@ -157,7 +155,7 @@ async function connect() {
 
 async function write() {
   status("Rechecking the board before writing…");
-  await prepared.flash(model.checked, erase.checked, receipt => {
+  await prepared.flash(erase.checked, receipt => {
     retry = receipt;
     stage(WRITE);
     status("Writing firmware…");
@@ -209,11 +207,11 @@ async function run(operation) {
     if (build) controls();
     else selectFirmware();
     if (operation === goBack && !device && !retry) (build ? modes.elements[0] : access).focus({ preventScroll: true });
-    else if (prepared) model.focus({ preventScroll: true });
+    else if (prepared) (mode === "install" ? erase : action).focus({ preventScroll: true });
   }
 }
 
-model.onchange = erase.onchange = confirm;
+erase.onchange = updateAction;
 action.onclick = () => {
   if (!action.disabled) run(prepared ? write : connect);
 };
@@ -224,7 +222,7 @@ modes.onchange = event => {
   if (modes.disabled) return;
   mode = event.target.value;
   status(mode === "app" ? "Save first. Update needs a compatible installation." : "");
-  confirm();
+  updateAction();
 };
 window.addEventListener("beforeunload", event => {
   if (busy || retry) event.preventDefault();

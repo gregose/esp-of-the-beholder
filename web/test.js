@@ -88,9 +88,8 @@ test("one staged artifact pins both verified images before USB and keeps the upd
   const session = await prepare(unit, selection, "app", noop);
   assert.equal(unit.writes.length, 0);
   assert.deepEqual(unit.checksums, [[0x8000, 0xc00]]);
-  await assert.rejects(session.flash(false, false, noop, noop));
-  await assert.rejects(session.flash(true, true, noop, noop));
-  await session.flash(true, false, noop, noop);
+  await assert.rejects(session.flash(true, noop, noop), /Erase confirmation/);
+  await session.flash(false, noop, noop);
   assert.deepEqual(unit.writes, [[APP, app.length]]);
   assert.deepEqual(unit.checksums, [[0x8000, 0xc00], [APP, app.length]]);
   assert.deepEqual(unit.flash, expected);
@@ -196,19 +195,19 @@ test("destructive install needs explicit consent and verifies the entire range w
   unit.flash.fill(0);
   const session = await prepare(unit, build, "install", noop);
   assert.deepEqual(unit.checksums, []);
-  await assert.rejects(session.flash(true, false, noop, noop));
+  await assert.rejects(session.flash(false, noop, noop), /Erase confirmation/);
   assert.equal(unit.writes.length, 0);
-  await assert.rejects(session.flash(true, true, noop, () => unit.flash[END - 1] ^= 1), /checksum differs/);
+  await assert.rejects(session.flash(true, noop, () => unit.flash[END - 1] ^= 1), /checksum differs/);
   assert.deepEqual(unit.writes, [[0, END]]);
   assert.deepEqual(unit.checksums, unit.writes);
-  await assert.rejects(session.flash(true, true, noop, noop));
+  await assert.rejects(session.flash(true, noop, noop), /Reconnect/);
 });
 
 test("interrupted update can retry only the cached app on the same compatible board", async () => {
   const unit = device();
   const session = await prepare(unit, build, "app", noop);
   let receipt;
-  await assert.rejects(session.flash(true, false, value => { receipt = value; },
+  await assert.rejects(session.flash(false, value => { receipt = value; },
     () => unit.flash[APP] ^= 1), /checksum differs/);
   const offline = { ...build, get: () => assert.fail("retry must not re-fetch") };
   await assert.rejects(prepare(unit, offline, "install", noop, receipt));
@@ -218,8 +217,8 @@ test("interrupted update can retry only the cached app on the same compatible bo
   await assert.rejects(prepare(unit, offline, "app", noop, receipt), /Partition/);
   unit.flash[0x8000] ^= 1;
   const retry = await prepare(unit, offline, "app", noop, receipt);
-  await assert.rejects(retry.flash(false, false, noop, noop));
-  await retry.flash(true, false, noop, noop);
+  await assert.rejects(retry.flash(true, noop, noop), /Erase confirmation/);
+  await retry.flash(false, noop, noop);
   assert.deepEqual(unit.writes, [[APP, app.length], [APP, app.length]]);
 });
 

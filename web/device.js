@@ -216,9 +216,9 @@ export async function prepare(device, build, mode, progress, retry, phase) {
   let used = false;
   return {
     revision,
-    async flash(confirmed, erase, onWrite, onVerify) {
-      requireCheck(!used && confirmed === true && erase === (mode === "install"),
-        "Confirm the board and the intended operation first.");
+    async flash(erase, onWrite, onVerify) {
+      requireCheck(!used, "Reconnect the handheld before another write.");
+      requireCheck(erase === (mode === "install"), "Erase confirmation does not match the installation type.");
       used = true;
       const receipt = mode === "app" ? { id, hash: file.sha256, bytes } : null;
       await device.write(id, file.offset, bytes, progress, () => onWrite(receipt));

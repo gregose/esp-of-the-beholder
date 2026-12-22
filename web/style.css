@@ -113,10 +113,9 @@ h1 svg:last-child { transform: scaleX(-1) }
 .board svg { width: 65px; aspect-ratio: 68 / 43; flex: none }
 .board small { margin-top: 5px; color: #e1d7b9; font-size: 1.25rem }
 .stage {
-  height: 16.5rem;
+  min-height: 16.5rem;
   margin-inline: -9px;
   padding: 9px;
-  overflow: auto;
   display: flex;
   flex-direction: column;
   justify-content: safe center;
@@ -179,11 +178,11 @@ h1 svg:last-child { transform: scaleX(-1) }
 .primary:enabled:hover { filter: brightness(1.22) }
 .primary:disabled { filter: grayscale(.75); opacity: .72 }
 .primary.danger { background: #70261e; color: #fff2d7; text-shadow: 2px 3px #400909; box-shadow: inset 0 2px #eb9f71, 0 3px #160b0c }
-#status, #meter, #model, #loss, .link, #copied, noscript { font-size: 1.3125rem; line-height: 1.2; margin: 0 }
+#status, #meter, #loss, .link, #copied, noscript { font-size: 1.3125rem; line-height: 1.2; margin: 0 }
 #modes:not([hidden]) + #status, #treasure:not([hidden]) ~ #status { display: grid; align-items: center; min-height: 1.2em }
 #status { text-wrap: balance }
 #status.error, #loss { color: #ffbda5 }
-#model, #loss { display: flex; gap: .55em; align-items: start; text-align: left }
+#loss { display: flex; gap: .55em; align-items: start; text-align: left }
 input[type=checkbox] { width: 1em; height: 1em; flex: none; margin-top: .1em; accent-color: #29664d }
 progress { width: 100%; accent-color: #68da9f }
 #meter small { font-size: 1em }
@@ -269,6 +268,17 @@ code, #files small { font: inherit; color: #addcc4 }
   #back { padding-inline: 10px }
   .primary { padding-inline: 7px }
 }
+@media (min-width: 851px) and (max-height: 830px) {
+  #gate { padding-block: 18px }
+  .brand { font-size: clamp(55px, min(5.7vw, 9svh), 84px) }
+  .leaf { padding-block: 12px 14px }
+  h1 { font-size: clamp(54px, min(5.2vw, 8svh), 74px) }
+  .board { margin-block: 10px 6px }
+  .map { margin-top: 10px }
+}
+@media (min-width: 1160px) and (max-height: 830px) {
+  .stage { min-height: 15.5rem }
+}
 @media (max-width: 850px) {
   #gate { padding: 14px 10px }
   .panel { width: min(100%, 574px); display: flex; flex-direction: column; gap: 0; padding: 9px 13px 8px }
@@ -282,7 +292,7 @@ code, #files small { font: inherit; color: #addcc4 }
   .board { font-size: 1.3125rem; margin: 11px auto 9px; gap: 9px }
   .board svg { width: 49px }
   .board small { font-size: clamp(.9375rem, 4vw, 1.125rem); margin-top: 4px }
-  .stage { height: 15rem; gap: 8px }
+  .stage { min-height: 15rem; gap: 8px }
   #modes:not([hidden]) + #status, #treasure:not([hidden]) ~ #status { min-height: 2.4em }
   #modes { gap: 10px }
   #modes label { padding: 7px 2px; gap: 4px; border-width: 3px; min-height: 96px }
@@ -294,7 +304,7 @@ code, #files small { font: inherit; color: #addcc4 }
   .primary { font-size: 1.4375rem; min-height: 49px; gap: 4px; padding: 5px; border-width: 4px }
   .primary svg { width: 16px; height: 16px }
   #access { min-height: 54px; font-size: 1.625rem }
-  #status, #meter, #model, #loss { font-size: 1.125rem }
+  #status, #meter, #loss { font-size: 1.125rem }
   .map { width: 95%; margin-top: 10px }
   .map svg { width: 35px; height: 34px; padding: 2px }
   nav { width: calc(100% - 28px); margin: 10px auto 1px; font-size: 1.25rem }
@@ -309,7 +319,7 @@ code, #files small { font: inherit; color: #addcc4 }
   .panel { padding-inline: 10px }
   .leaf { padding-inline: 7px }
   .board svg { width: 39px }
-  .stage { height: 16rem; margin-inline: -6px; padding-inline: 6px }
+  .stage { min-height: 16rem; margin-inline: -6px; padding-inline: 6px }
   #modes { gap: 7px }
   #modes strong { font-size: 1.0625rem }
   #modes small { max-width: 103px }
