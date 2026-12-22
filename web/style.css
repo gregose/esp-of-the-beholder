@@ -44,6 +44,7 @@ small { display: block; line-height: 1.28 }
   text-shadow: 2px 2px #080812;
 }
 .panel {
+  --courses: 11;
   position: relative;
   display: grid;
   width: min(1180px, 100%);
@@ -52,12 +53,52 @@ small { display: block; line-height: 1.28 }
   grid-template-columns: minmax(0, 1.01fr) minmax(0, 1fr);
   background: linear-gradient(#15122222, #07081933), var(--stone);
   background-position: center bottom;
+  /* Four courses per tile; keep the same end stones behind both rows of rubies. */
+  background-size: auto, 384px calc(4 * (100% - 20px) / var(--courses));
   border: 4px solid #10101a;
   box-shadow: inset 4px 4px #999485, inset -5px -5px #282335, inset 0 0 0 9px #191822,
     0 0 0 3px #5c5449, 0 22px 45px #000b;
 }
-.trim { position: absolute; inset: 7px; pointer-events: none; z-index: 1; filter: drop-shadow(2px 2px #09070d) }
-.trim svg { position: absolute; top: 0; left: 0; width: 64px; aspect-ratio: 1 }
+/* Center on each flex row, but measure the inset from the stone frame. */
+.ruby { position: absolute; width: 44px; --inset: 19px; pointer-events: none }
+.ruby:first-child { left: var(--inset) }
+.ruby:last-child { right: var(--inset) }
+nav .ruby { transform: translateY(-2px) }
+.ruby svg { width: 100%; aspect-ratio: 1 }
+#treasure { position: relative }
+#treasure .glint { top: 54% }
+.glint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1em;
+  height: 1em;
+  font-size: 2px;
+  color: #fff5bf;
+  background: #fffef0;
+  pointer-events: none;
+  animation: glint 760ms steps(1) both;
+}
+@keyframes glint {
+  0% { transform: translate(-5em, 1em); opacity: .45 }
+  12% { transform: translate(-3em, 0); opacity: .85 }
+  24%, 60% {
+    transform: translate(-1em, -2em);
+    opacity: 1;
+    box-shadow: -1em 0, 1em 0, 0 -1em, 0 1em, 0 -2em #ffc45e, 0 2em #ffc45e;
+  }
+  38% {
+    transform: translate(-1em, -2em);
+    box-shadow: -1em 0, 1em 0, 0 -1em, 0 1em, -2em 0, 2em 0, 0 -2em, 0 2em,
+      -1em -1em, 1em -1em, -1em 1em, 1em 1em, 0 -3em, 0 3em, -3em 0, 3em 0, 0 -4em, 0 4em,
+      -4em 0 #ffc45e, 4em 0 #ffc45e, 0 -5em #ffc45e, 0 5em #ffc45e;
+  }
+  72% { transform: translate(1em, -3em); opacity: .9; box-shadow: none }
+  85% { transform: translate(3em, -4em); opacity: .5 }
+  100% { opacity: 0 }
+}
+.trim { position: absolute; inset: -7px; pointer-events: none; z-index: 1; filter: drop-shadow(2px 2px #09070d) }
+.trim svg { position: absolute; top: 0; left: 0; width: 48px; aspect-ratio: 1 }
 .trim svg:nth-child(even) { left: auto; right: 0; transform: scaleX(-1) }
 .trim svg:nth-child(3) { top: auto; bottom: 0; transform: scaleY(-1) }
 .trim svg:last-child { top: auto; bottom: 0; transform: rotate(180deg) }
@@ -90,8 +131,6 @@ header, nav { grid-column: 1 / -1 }
   box-shadow: var(--recess), inset 0 0 22px 5px #06050fc9;
   background: #161721 center 38% / cover url(dungeon.png);
 }
-.art .trim { inset: -7px }
-.art .trim svg { width: 48px }
 .leaf {
   min-width: 0;
   padding: 22px 26px 24px;
@@ -228,8 +267,8 @@ nav span {
   box-shadow: inset 3px 3px #a49d86, inset -4px -4px #292535, inset 6px 6px #655f67, 0 4px #211f2b;
   text-shadow: 2px 2px #0e0c18, 0 -1px #171320;
 }
-nav a:nth-child(2) span { background-position: 50% 0 }
-nav a:last-child span { background-position: 100% 0 }
+nav a:nth-of-type(2) span { background-position: 50% 0 }
+nav a:last-of-type span { background-position: 100% 0 }
 nav a:hover span, nav a:focus-visible span {
   box-shadow: inset 3px 3px #d6bf83, inset -4px -4px #302938, inset 6px 6px #797070, 0 4px #282330;
 }
@@ -268,6 +307,7 @@ code, #files small { font: inherit; color: #addcc4 }
 }
 @media (min-width: 851px) and (max-height: 830px) {
   #gate { padding-block: 18px }
+  .panel { --courses: 9 }
   .brand { margin-top: 7px; font-size: clamp(52px, min(5.7vw, 8svh), 66px); line-height: 1.1 }
   .torch { width: 38px }
   .leaf { padding-block: 12px 14px }
@@ -288,8 +328,10 @@ code, #files small { font: inherit; color: #addcc4 }
 }
 @media (max-width: 850px) {
   #gate { padding: 14px 10px }
-  .panel { width: min(100%, 574px); display: flex; flex-direction: column; gap: 0; padding: 9px 13px 8px }
-  .panel .trim svg { width: 32px }
+  .panel { --courses: 13; width: min(100%, 574px); display: flex; flex-direction: column; gap: 0; padding: 9px 13px 8px }
+  .ruby { width: 22px; --inset: 11px }
+  .ruby .glint { font-size: 1px }
+  .trim svg { width: 32px }
   .brand { font-size: clamp(29px, 9.3vw, 56px); line-height: 1.32; gap: .11em; margin: 4px auto 8px }
   .brand span { font-size: .63em }
   .torch { width: min(6.3vw, 32px); margin: 0 1px }
@@ -314,7 +356,7 @@ code, #files small { font: inherit; color: #addcc4 }
   #status, #meter, #loss { font-size: 1.125rem }
   .map { width: 95%; margin-top: 10px }
   .map svg { width: 35px; height: 34px; padding: 2px }
-  nav { width: calc(100% - 28px); margin: 10px auto 1px; font-size: 1.25rem }
+  nav { width: auto; margin: 10px 27px 1px; font-size: 1.25rem }
   nav a { width: min(128px, 33.33%) }
   nav span { min-height: 40px }
   main > section:not(#gate) { padding: 1.4rem 1.2rem; font-size: 1.25rem }
@@ -323,6 +365,7 @@ code, #files small { font: inherit; color: #addcc4 }
 }
 @media (max-width: 370px) {
   .panel { padding-inline: 10px }
+  .ruby { width: 18px; --inset: 10px }
   .leaf { padding-inline: 7px }
   .board svg { width: 39px }
   .stage { min-height: 16rem; margin-inline: -6px; padding-inline: 6px }

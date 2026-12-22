@@ -44,12 +44,40 @@ function flame(ctx) {
   return tick;
 }
 
+function lightJewels(reduced) {
+  const visible = new Set();
+  const glint = document.createElement("div");
+  glint.className = "glint";
+  let timer;
+  function sync() {
+    clearTimeout(timer);
+    glint.remove();
+    if (reduced.matches || document.hidden || !visible.size) return;
+    timer = setTimeout(() => {
+      const targets = [...visible];
+      targets[Math.floor(Math.random() * targets.length)].append(glint);
+    }, 1800 + Math.random() * 3200);
+  }
+  glint.addEventListener("animationend", sync);
+  reduced.addEventListener("change", sync);
+  document.addEventListener("visibilitychange", sync);
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.intersectionRatio === 1) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    sync();
+  }, { threshold: 1 });
+  for (const target of document.querySelectorAll(".ruby, #treasure")) observer.observe(target);
+}
+
 export function lightTorches() {
   if (!window.IntersectionObserver) return;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const canvases = [...document.querySelectorAll(".torch canvas")];
   const contexts = canvases.map(canvas => canvas.getContext("2d"));
   if (contexts.some(ctx => !ctx)) return;
+  lightJewels(reduced);
   let visible = false;
   let timer;
   function sync() {
