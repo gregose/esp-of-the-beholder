@@ -108,6 +108,34 @@
     <path fill="#114335" d="M15 16h2v4h-2Z"/>
     <path fill="#73ffb8" d="M15 16h2v2h-2Z"/>
   </symbol>
+  <symbol id="lid" viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <path fill="#0d0a10" d="M4 0h24v2h2v10h-2v4H4v-4H2V2h2Z"/>
+    <path fill="#9f4922" d="M4 1h24v2h1v8h-2v4H5v-4H3V3h1Z"/>
+    <path fill="#efa339" d="M4 1h24v2H4ZM3 3h3v9H4v-2H3Zm23 0h3v7h-1v2h-2Z"/>
+    <path fill="#fff1a6" d="M4 1h8v1H4Zm15 0h7v1h-7ZM3 3h1v6H3Zm23 0h1v5h-1Z"/>
+    <path fill="#321323" d="M6 3h20v10H6Z"/>
+    <path fill="#702846" d="M7 5h18v7H7Z"/>
+    <path fill="#ae4652" d="M7 8h18v4H7Z"/>
+    <path fill="#f0923f" d="M7 10h18v3H7ZM9 4h1v3H9Zm13 0h1v3h-1Z"/>
+    <path fill="#ffdf78" d="M15 4h2v2h2v1h-2v2h-2V7h-2V6h2Z"/>
+  </symbol>
+  <symbol id="hoard" viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <svg y="18" width="32" height="14" viewBox="0 18 32 14" overflow="hidden"><use href="#chest" width="32" height="32"/></svg>
+    <path fill="#0d0a10" d="M2 12h4v-2h5V9h9v1h6v2h4v6H2Z"/>
+    <path fill="#da7623" d="M3 13h4v-2h5v-1h8v1h5v2h4v5H3Z"/>
+    <path fill="#ffbd33" d="M4 13h3v-2h6v-1h5v2h3v-1h4v2h3v2H4Z"/>
+    <path fill="#fff5a1" d="M4 13h4v1H4Zm4-2h4v1H8Zm5-1h4v1h-4Zm-2 3h6v1h-6Zm7-1h2v1h-2Zm5 1h5v1h-5Z"/>
+    <path fill="#4733b6" d="M8 12h4v3H8Zm11-2h4v1h1v2h-1v2h-4v-2h-1v-2h1Z"/>
+    <path fill="#bb65ff" d="M19 10h4v3h-4Z"/>
+    <path fill="#31bdff" d="M8 12h3v2H8Z"/>
+    <path fill="#fffaff" d="M8 12h1v1H8Zm11-2h2v2h-2Zm3 3h1v1h-1Z"/>
+    <path fill="#975020" d="M3 16h26v2H3Z"/>
+    <path fill="#ffea89" d="M3 15h26v1H3Zm3 1h1v2H6Zm17 0h1v2h-1Z"/>
+    <path fill="#35181d" d="M12 15h8v3h-8Zm-5 1h2v2H7Zm17 0h2v2h-2Z"/>
+    <path fill="#ffaa39" d="M13 16h6v2h-6Z"/>
+    <path fill="#fff4ab" d="M13 16h6v1h-6Z"/>
+    <path fill="#73ffb8" d="M15 17h2v1h-2Z"/>
+  </symbol>
   <symbol id="screen" viewBox="0 0 68 43" shape-rendering="crispEdges">
     <path fill="#cbab75" d="M3 1h61v2h2v36h-2v2H3v-2H1V3h2Z"/>
     <path fill="#111e25" d="M3 3h61v36H3Z"/>

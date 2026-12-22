@@ -71,6 +71,91 @@ function lightJewels(reduced) {
   for (const target of document.querySelectorAll(".ruby, #treasure")) observer.observe(target);
 }
 
+export function openTreasure(chest) {
+  chest.hidden = false;
+  const ctx = chest.querySelector("canvas").getContext("2d");
+  if (!ctx || !window.IntersectionObserver) return () => { chest.hidden = true; };
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const outside = chest.querySelector(".outside");
+  const inside = chest.querySelector(".inside");
+  const opening = [1, 1, 1, .85, .55, .25, -.25, -.65, -.9, -1];
+  const colors = [["#cb7aff", "#823cee"], ["#77deff", "#3f80ff"], ["#fff48d", "#ffad29"]];
+  const sparks = [];
+  let visible = false;
+  let timer, frame = 0;
+
+  function lid(angle) {
+    // Fold the two faces about the same hinge in the chest's 32px grid.
+    outside.setAttribute("transform", `translate(0 12) scale(1 ${Math.max(0, angle)}) translate(0 -12)`);
+    inside.setAttribute("transform", `translate(0 12) scale(1 ${Math.max(0, -angle)}) translate(0 -12)`);
+  }
+
+  function scatter(count) {
+    for (let i = 0; i < count; i++) {
+      const side = Math.random() < .5 ? -1 : 1;
+      sparks.push({
+        age: 0, life: 14 + Math.floor(Math.random() * 12),
+        x: 48 + side * Math.random() * 8, range: side * (9 + Math.random() * 29),
+        rise: 7 + Math.random() * 12, star: Math.random() < .18,
+        color: colors[Math.floor(Math.random() * colors.length)],
+      });
+    }
+  }
+
+  function tick() {
+    if (frame < opening.length) lid(opening[frame]);
+    if (frame === 6) scatter(30);
+    if (frame === 9) scatter(12);
+    if (frame < opening.length) frame++;
+    else scatter(Math.random() < .4 ? 2 : 1);
+    ctx.clearRect(0, 0, 96, 39);
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const spark = sparks[i];
+      const t = ++spark.age / spark.life;
+      const x = Math.round(spark.x + spark.range * t);
+      const y = Math.round(21 - spark.rise * 4 * t * (1 - t) + 6 * t * t);
+      ctx.fillStyle = spark.color[t > .72 ? 1 : 0];
+      if (spark.star && t > .3 && t < .56) {
+        ctx.fillRect(x - 1, y, 3, 1);
+        ctx.fillRect(x, y - 2, 1, 5);
+        ctx.fillStyle = "#fffde1";
+      }
+      ctx.fillRect(x, y, 1, 1);
+      if (t >= 1) sparks.splice(i, 1);
+    }
+  }
+
+  function sync() {
+    clearInterval(timer);
+    if (reduced.matches) {
+      lid(-1);
+      frame = opening.length;
+      sparks.length = 0;
+      ctx.clearRect(0, 0, 96, 39);
+    } else if (visible && !document.hidden) {
+      timer = setInterval(tick, 65);
+    }
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    sync();
+  });
+  lid(1);
+  sync();
+  observer.observe(chest);
+  reduced.addEventListener("change", sync);
+  document.addEventListener("visibilitychange", sync);
+  return () => {
+    chest.hidden = true;
+    clearInterval(timer);
+    observer.disconnect();
+    reduced.removeEventListener("change", sync);
+    document.removeEventListener("visibilitychange", sync);
+    ctx.clearRect(0, 0, 96, 39);
+  };
+}
+
 export function lightTorches() {
   if (!window.IntersectionObserver) return;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");

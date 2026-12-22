@@ -59,6 +59,16 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
             </div>
           </div>
           <div class="stage" role="group" aria-label="Installer controls">
+            <div id="reward" aria-hidden="true" hidden>
+              <svg viewBox="0 0 32 32">
+                <use class="inside" href="panel.svg#lid"/>
+                <use href="panel.svg#hoard"/>
+                <g class="outside" transform="scale(1 0)">
+                  <svg height="18" overflow="hidden"><use href="panel.svg#chest" width="32" height="32"/></svg>
+                </g>
+              </svg>
+              <canvas width="96" height="39"></canvas>
+            </div>
             <div id="treasure" aria-hidden="true" hidden><svg><use href="panel.svg#chest"/></svg></div>
             <fieldset id="modes" aria-label="Installation type" hidden disabled>
               <label>

@@ -2,7 +2,7 @@
 import { loadBuild, requireCheck } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
 import { FAST_BAUD, makeDevice, prepare } from "./device.js";
-import { lightTorches } from "./torches.js";
+import { lightTorches, openTreasure } from "./torches.js";
 
 const byId = id => document.getElementById(id);
 const action = byId("action");
@@ -20,6 +20,7 @@ let mode;
 let room = SELECT;
 let busy = false;
 let transferStarted, waiting;
+let stopReward;
 
 async function get(path) {
   const url = new URL(path, document.baseURI);
@@ -122,6 +123,8 @@ async function close() {
 async function goBack() {
   const reselect = room === CONNECT && !device && !retry && !build.folder;
   await close();
+  stopReward?.();
+  stopReward = null;
   if (retry) {
     stage(CONNECT);
     status("Keep this tab open. Reconnect the same board to retry.");
@@ -175,14 +178,16 @@ async function write() {
   if (boot === "ready") status(mode === "app" ? "Update complete." : "Installation complete.");
   else if (boot === "revision") status("New build detected. Check the screen for the game selector.");
   else status("Write verified. Startup unconfirmed. Check the screen.");
+  return boot;
 }
 
 async function run(operation) {
   if (busy || !build) return;
   busy = true;
   controls();
+  let result;
   try {
-    await operation();
+    result = await operation();
   } catch (error) {
     if (operation === goBack) {
       status(`Could not close USB: ${error.message}`, true);
@@ -210,6 +215,7 @@ async function run(operation) {
     if (operation === goBack && !device && !retry) (build ? modes.elements[0] : access).focus({ preventScroll: true });
     else if (prepared) (mode === "install" ? erase : action).focus({ preventScroll: true });
   }
+  if (operation === write && result === "ready" && !device) stopReward = openTreasure(byId("reward"));
 }
 
 erase.onchange = updateAction;
