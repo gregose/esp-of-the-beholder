@@ -156,18 +156,22 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
       </div>
       <p><a id="source" href="https://github.com/gregose/esp-of-the-beholder">Source &amp; licenses on GitHub</a></p>
     </section>
-    <section id="help">
-      <h2>USB help</h2>
-      <p>Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only.</p>
-      <p>With the buttons on top, connect a data cable to the <strong>upper USB-C port (USB TO UART)</strong>, farthest from the power LED. The lower port is USB OTG.</p>
-      <p>Use desktop Chrome or Edge over HTTPS or localhost. Close other tabs and serial monitors using the port. Select the ESP32-P4, not the ESP32-C6.</p>
-      <p>If the P4 security check blocks flashing, stop and report the message. Don’t change security settings or switch install modes.</p>
-      <p>If the SPI probe fails, stop and report the full message, including any RDID values and baud rate. Don’t share a serial log or switch install modes.</p>
-      <p><strong>Update</strong> requires a compatible installation. It checks the partition table and replaces only the app. It leaves saves, settings and game data in place without checking their compatibility or identifying the old firmware.</p>
-      <p>Keep USB connected. If the connection is noisy, the installer may repeat board checks at a slower speed marked “fallback” before offering a write. If it stops, report the step and baud rates shown. After a check without a write, power-cycle the board to play.</p>
-      <p>The counter tracks compressed bytes sent, then the handheld checks the written firmware. A failed transfer or verification never switches speeds or retries automatically.</p>
-      <p><strong>Interrupted update?</strong> Keep this tab open. Reconnect the same board to retry the app only. Never use First-time install for recovery: it erases onboard saves.</p>
-      <p>Browser verification is still being tested on hardware. If it fails, don’t assume the write failed or reinstall. Report the error and selected build. The checksum verifies the transfer, not the source. Use a trusted build.</p>
+    <section id="help" aria-labelledby="help-title">
+      <h2 id="help-title">USB help</h2>
+      <dl>
+        <dt>No USB connection</dt>
+        <dd>Use desktop Chrome or Edge and a data cable in the upper USB-C port (USB TO UART). Close other tabs or apps using the port, then select the ESP32-P4.</dd>
+        <dt>“Fallback” speed</dt>
+        <dd>Keep USB connected. The transfer will take longer at this speed.</dd>
+        <dt>“Nothing written”</dt>
+        <dd>If a check fails, stop and report the message. Don’t switch modes or change security settings.</dd>
+        <dt>Update interrupted</dt>
+        <dd>Keep this tab open. Choose “Reconnect for app-only retry” and select the same handheld. First-time install erases your saves.</dd>
+        <dt>“Write not verified”</dt>
+        <dd>The write may have finished. Report the error and <a href="#downloads">selected build</a> before retrying.</dd>
+        <dt>“Startup unconfirmed”</dt>
+        <dd>The write was verified. Check the handheld for “Choose Your Quest” instead of reinstalling.</dd>
+      </dl>
       <p><a href="#gate">Back to installer</a></p>
     </section>
   </main>
