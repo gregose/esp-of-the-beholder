@@ -1,8 +1,8 @@
 ESP of the Beholder — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only
 
-In the web installer, select Choose firmware ZIP and pick the original
-Build firmware artifact. Do not extract it first. Choose Update or
-First-time install after the ZIP check. Before writing, use Back to
+In the web installer, click “Choose firmware ZIP” and pick the original
+“Build firmware” artifact. Do not extract it first. Choose “Update” or
+“First-time install” after the ZIP check. Before writing, use “Back” to
 disconnect or return to the ZIP picker.
 
 To run the bundled installer offline instead, extract the ZIP into an
@@ -13,21 +13,23 @@ empty directory, open a terminal there and run:
 Open http://127.0.0.1:8000/ in desktop Chrome or Edge. Stop the server with
 Ctrl+C when finished. Never serve a checkout or share a private build.
 
-Save before changing power. With the buttons on top, connect a data cable
-to the upper USB-C port (USB TO UART), farthest from the power LED.
-Select the ESP32-P4, not the ESP32-C6. Connecting never starts a write.
-After the board checks, click Update firmware for an app-only update.
-Update assumes a compatible prior installation. It checks the partition
+Save with “Camp > Game Options > Save Game” before changing power. With
+the buttons on top, connect a data cable to the upper USB-C port
+(USB TO UART), farthest from the power LED. Click “Connect handheld”
+and select the ESP32-P4, not the ESP32-C6. Connecting never starts a write.
+After the board checks, click “Update firmware” for an app-only update.
+“Update” assumes a compatible prior installation. It checks the partition
 table and writes only the factory app at 0x10000. It does not check the
 installed firmware or the compatibility of existing game data or saves.
-First-time install requires the erase checkbox and Erase saves & install.
+“First-time install” requires the erase checkbox and “Erase saves & install”.
 It writes the merged layout from 0 and destroys onboard settings and saves.
 Neither writes the game card. Use stable power throughout writing
 and verification. The device checksum checks transfer integrity, not origin.
-Do not use first install to recover saves. Keep the tab open for an
-interrupted update; reconnect the same device for an app-only retry.
+Do not use “First-time install” to recover saves. For an interrupted
+update, keep the tab open, click “Reconnect for app-only retry” and
+select the same handheld.
 
-Corresponding source: follow the exact revision link beside the downloads
+Corresponding source: follow “Source & licenses on GitHub” under “Builds”
 or append the full revision in latest.json to:
 https://github.com/gregose/esp-of-the-beholder/tree/
 Private builds require repository access. See docs/build.md at that revision

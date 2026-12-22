@@ -296,7 +296,7 @@ h2 { font: 3rem/1 Jacquard, serif; color: var(--gold) }
 h3 { font: 2rem/1 Jersey, sans-serif; margin: 1em 0 0; color: var(--gold) }
 p { margin-top: .85em }
 dl { display: grid; grid-template-columns: 1fr 2.4fr; gap: 1em }
-dt, p strong { color: var(--gold); font-weight: normal }
+dt, p strong, dd strong { color: var(--gold); font-weight: normal }
 dd { margin: 0 }
 code, #files small { font: inherit; color: #addcc4 }
 

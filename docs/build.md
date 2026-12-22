@@ -22,11 +22,13 @@ The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) i
 
 ### Browser installer
 
-The [ESP of the Beholder installer](https://www.nullmethod.com/esp-of-the-beholder/) and [field guide](https://www.nullmethod.com/esp-of-the-beholder/#guide) are for **Waveshare ESP32-P4-WIFI6-Touch-LCD-5** only. Pages is public even while the repository is private. The Pages API confirmed Actions mode and HTTPS enforcement at setup, but the signed-out site returned 404 before the first deployment. A successful local build is not evidence that the URL is live or that Web Serial works on the board.
+The [ESP of the Beholder installer](https://www.nullmethod.com/esp-of-the-beholder/) and [Field guide](https://www.nullmethod.com/esp-of-the-beholder/#guide) are for **Waveshare ESP32-P4-WIFI6-Touch-LCD-5** only. Pages is public even while the repository is private. The Pages API confirmed Actions mode and HTTPS enforcement at setup, but the signed-out site returned 404 before the first deployment. A successful local build is not evidence that the URL is live or that Web Serial works on the board.
 
 **Test a private build.** While signed in, open a successful [Build firmware](https://github.com/gregose/esp-of-the-beholder/actions/workflows/firmware.yml) run for a trusted commit on `main` or a `ci/*` test branch. Under **Artifacts**, download `esp-of-the-beholder-<commit>-<attempt>`. In desktop Chrome or Edge, click **Choose firmware ZIP** and select the original Actions ZIP without extracting it. The browser reads the ZIP locally, without uploading it or requesting GitHub credentials. If rejected, retry with a fresh download. **Builds** identifies the selected firmware, not the installed app. Check the board model and choose **Update** to keep saves or **First-time install** to erase them.
 
-**Connect handheld** stays disabled until you select an installation type. Keyboard focus alone doesn’t select it. Connecting never starts a write. Once the checks pass, **Update firmware** is ready without a checkbox, including on an app-only retry. Only First-time install asks for erase confirmation. Before writing, **Back** disconnects the device and clears the selection and erase consent. Select a mode again to reopen the port picker, or use **Back** from the installation choices to return to the ZIP picker. **Back** is unavailable during active operations. After an interrupted update, keep the tab open: the installer retains the original app and only allows an app-only retry on the same board.
+**Connect handheld** stays disabled until you select an installation type. Keyboard focus alone doesn’t select it. Connecting never starts a write. Once the checks pass, **Update firmware** is ready without a checkbox, including on an app-only retry. Only **First-time install** asks for erase confirmation. Before writing, **Back** disconnects the device and clears the selection and erase consent. Select a mode again to reopen the port picker, or use **Back** from the installation choices to return to the ZIP picker. **Back** is unavailable during active operations. After an interrupted update, keep the tab open. Click **Reconnect for app-only retry** and select the same handheld. The installer retains the original app and won’t accept a different board.
+
+**Playing on the handheld.** On **Choose Your Quest**, tap a game to continue or hold it for the title screen. Use **Camp > Preferences > Movement** to switch between **Arrows** and **Swipe pad**, and **Camp > Preferences > Volume** to adjust sound. Tap the compass for the map and **Back** to return. Before changing power or USB connections, use **Camp > Game Options > Save Game** and wait for the save to finish. **Camp > Preferences > Game auto save** controls periodic saves, not whether the game continues from a manual save.
 
 **ZIP checks.** `web/installer_zip.js` accepts a single unencrypted ZIP32 archive with stored or DEFLATE entries, at most 40 MB compressed and expanded, 64 entries and a 64 KiB directory. The installer checks names, headers, sizes and data descriptors before reading the contents of only `latest.json`, `firmware/<commit>/manifest.json`, `app.bin` and `install.bin` in that revision. It checks their CRCs, limits each JSON file to 8 KiB, verifies the manifest SHA-256 and validates both payloads before enabling USB. It never runs code from the ZIP. Unexpected folders, multiple revisions, duplicate entries, links, ZIP64 and other layouts are unsupported. Internal hashes detect corruption, not provenance. To check the manifest independently against the trusted run summary, set `ZIP` to the downloaded file path and run `unzip -p "$ZIP" 'firmware/*/manifest.json' | shasum -a 256` on macOS or use `sha256sum` on Linux.
 
@@ -62,7 +64,7 @@ sbx exec -w "$PWD" -e PROJECT_SOURCE_REV="$(git rev-parse HEAD)" \
 
 **Successful flash.** In either mode the chest opens only after the device checksum matches, the expected build reports display, touch, LittleFS, game discovery and selector startup, and USB closes. A verified write alone, a revision without selector evidence, or an error does not open it. Follow the status text rather than inferring failure from a missing animation. The violet, blue and gold sparks pause when the chest is offscreen or the tab is hidden. Reduced motion shows the open chest without animation. **Start over** or reloading ends the effect; the automatic board restart does not. Check both modes with simulated serial responses, including a lost acknowledgment, checksum mismatch, incomplete startup and failed USB close.
 
-**Browser checks.** Without opening a serial port, try an invalid ZIP, a valid ZIP, both modes, Back and the same ZIP again. Check that the selected revision and source link reset and no mode is preselected. At laptop heights (including 1366×768 and 1440×800), tall desktop and phone widths, check the full model, upper-port cue, keyboard focus, navigation links and unsupported-browser message. The artwork, frame and progress row should stay fixed as the controls change, without a scrollbar inside the panel. With simulated USB, check that Update waits for a click, only First-time install asks for erase consent and Back clears it. Neither Back nor a new selection should be available during a write, and an interrupted update must remain locked to its original board and app. A simulated run is not hardware acceptance.
+**Browser checks.** Without opening a serial port, try an invalid ZIP, a valid ZIP, both modes, **Back** and the same ZIP again. Check that the selected revision and source link reset and no mode is preselected. At laptop heights (including 1366×768 and 1440×800), tall desktop and phone widths, check the full model, upper-port cue, keyboard focus, navigation links and unsupported-browser message. The artwork, frame and progress row should stay fixed as the controls change, without a scrollbar inside the panel. With simulated USB, check that **Update** waits for a click, only **First-time install** asks for erase consent and **Back** clears it. Neither **Back** nor a new selection should be available during a write, and an interrupted update must remain locked to its original board and app. A simulated run is not hardware acceptance.
 
 **P4 security check.** Both modes check the [ROM security response](https://docs.espressif.com/projects/esptool/en/latest/esp32p4/advanced-topics/serial-protocol.html#commands) before loading the RAM stub. The installer requires chip type 18, normal download mode, zero security flags, a zero flash encryption counter and zero purposes for [KEY0 through KEY5 on P4 revision 3](https://github.com/espressif/esp-idf/blob/v6.1.1/components/efuse/esp32p4/esp_efuse_table_v3.0.csv#L210-L221). The protocol carries seven purpose bytes. Like [Espressif’s esptool](https://github.com/espressif/esptool/blob/v5.6.0/esptool/cmds.py#L2749-L2756), the installer interprets only entries through `EFUSE_MAX_KEY` (5 on this target). The seventh byte must be present and well formed, but has no corresponding P4 key block. Its value alone does not establish any protection state. If blocked, report the on-screen reason, not a serial dump or device identifier. Don’t change eFuses or switch to first-time install to work around the check.
 
@@ -76,9 +78,9 @@ sbx exec -w "$PWD" -e PROJECT_SOURCE_REV="$(git rev-parse HEAD)" \
 
 **SPI probe recovery.** Only an unresponsive ID or invalid manufacturer during initial preflight can trigger one input drain, [default-pin SPI attach](https://docs.espressif.com/projects/esptool/en/latest/esp32p4/advanced-topics/serial-protocol.html#spi-attach-command) and [volatile flash reset](https://github.com/espressif/esptool/blob/v5.6.0/esptool/cmds.py#L2185-L2197) (`0x66`, `0x99`, wait at least 1 ms). The installer rechecks identity and requests a fresh ID. A second invalid ID, malformed word, unknown density or unsupported capacity stops the operation. A serial framing failure ends that connection attempt as described above. The final check before writing never attempts recovery. If blocked, report the complete on-screen error including the RDID register value(s) and baud when shown, not a serial log or board identifier. Never force a flash size or switch modes to bypass a failed check.
 
-**Update assumes a compatible prior installation.** Save before connecting: USB can restart the board. Update and every retry ask the RAM stub for the checksum of exactly `0xc00` bytes at `0x8000`, including partition table padding. Only a 16-byte checksum comes back, not the table. The installer does not inspect the installed bootloader, app, `kyra.dat`, saves or microSD. A matching table cannot establish compatibility or tell whether the selected build is already installed. If unsure about compatibility, stop before writing. Update writes only the factory app at `0x10000`; even rounding up to a 16 KiB block must not reach past `0xc10000`. Settings, engine data and saves stay in place.
+**Update assumes a compatible prior installation.** Save before connecting: USB can restart the board. **Update** and every retry ask the RAM stub for the checksum of exactly `0xc00` bytes at `0x8000`, including partition table padding. Only a 16-byte checksum comes back, not the table. The installer does not inspect the installed bootloader, app, `kyra.dat`, saves or microSD. A matching table cannot establish compatibility or tell whether the selected build is already installed. If unsure about compatibility, stop before writing. **Update** writes only the factory app at `0x10000`; even rounding up to a 16 KiB block must not reach past `0xc10000`. Settings, engine data and saves stay in place.
 
-**Table reference and failures.** The expected MD5 in `web/firmware.js` comes from the canonical Waveshare table generated by ESP-IDF v6.1.1, not the selected ZIP or a connected board. In SBX, verify `build/partition_table/partition-table.bin` is exactly 3,072 bytes and its `sha256sum` matches `LAYOUT` before using `md5sum` on the same file. The packaged installer checks both pins against the merged image. A missing or invalid reply means the installer could not establish the layout; check USB and reconnect. **Partition table differs** means the board returned a different checksum. Stop and investigate the layout, not the cable. Neither result permits a write. Never switch to First-time install to bypass the check.
+**Table reference and failures.** The expected MD5 in `web/firmware.js` comes from the canonical Waveshare table generated by ESP-IDF v6.1.1, not the selected ZIP or a connected board. In SBX, verify `build/partition_table/partition-table.bin` is exactly 3,072 bytes and its `sha256sum` matches `LAYOUT` before using `md5sum` on the same file. The packaged installer checks both pins against the merged image. A missing or invalid reply means the installer could not establish the layout; check USB and reconnect. “Partition table differs” means the board returned a different checksum. Stop and investigate the layout, not the cable. Neither result permits a write. Never switch to **First-time install** to bypass the check.
 
 **First-time install erases onboard saves and settings.** It works on a blank device, so it checks the partition table, bootloader, app and `kyra.dat` in the selected full image, not an existing installation. Each connection starts with one unchecked erase confirmation. Checking it enables **Erase saves & install**; only clicking that button starts the write. The merged image starts at `0x0`, including the bootloader at `0x2000` and LittleFS at `0xc10000`. Neither mode writes the microSD.
 
@@ -694,10 +696,7 @@ Change them in the board's `sdkconfig.defaults`, never in `build/sdkconfig`:
 | `BEHOLDER_AUDIO_TEST_TONE_MS` | 0 | A non-zero value plays a quiet triangle tone for this long at start, for wiring checks |
 | `BEHOLDER_AUDIO_TASK_CORE` / `_PRIORITY` | 0 / 6 | ScummVM runs on core 1 at priority 4; touch uses priority 5 |
 
-Speaker volume (#64) is a player setting, not a Kconfig option. EOB's
-**Camp → Preferences** menu gets a "Volume: N of 10" row directly under "Sounds
-are ON/OFF". Each tap steps to the next level and wraps from 10 back to 1.
-"Sounds are ON/OFF" and "Bar Graphs" behave as before.
+Speaker volume (#64) is a player setting, not a Kconfig option. Tap **Camp > Preferences > Volume** to step through the levels, wrapping from 10 back to 1. The row shows “Volume: N of 10” directly under **Sounds**. **Sounds** and **Bar Graphs** behave as before.
 
 - **Settings.** The backend registers `device_volume_levels`=10 and
   `device_volume`=3. The engine shows the row only when those defaults exist,
@@ -894,17 +893,7 @@ autosave defaults and any existing ini value alone (the maintained Sunton
 behavior); it does not force the upstream timer off. The feature control
 governs the project's native preference and timer/retry/message customization.
 
-- Camp → Preferences → `Game auto save: On/Off` controls periodic autosaving
-  only (#71 v3). It defaults to On and persists as `game_autosave` in the
-  application section of `/scummvm-data/scummvm.ini`. Off immediately
-  disables the autosave timer and its success messages. Existing autosaves
-  and manual saves are not deleted, manual Save/Load remain available, and
-  the last-save record still follows every gameplay save. Toggling it no
-  longer changes the record (earlier firmware wrote `save=title`, which now
-  counts as no record).
-  The row uses the native Preferences buttons and On/Off labels; DOS EOB
-  targets have it only when the backend offers the setting, with or without
-  the Volume row. Sunton does not offer it.
+- **Camp > Preferences > Game auto save** controls periodic autosaving only (#71 v3). It defaults to **On** and persists as `game_autosave` in the application section of `/scummvm-data/scummvm.ini`. **Off** immediately disables the autosave timer and its success messages. Existing autosaves and manual saves are not deleted, **Save Game** and **Load Game** remain available, and the last-save record still follows every gameplay save. Toggling it no longer changes the record (earlier firmware wrote `save=title`, which now counts as no record). The row uses the native **Preferences** buttons and **On**/**Off** labels; DOS EOB targets have it only when the backend offers the setting, with or without the **Volume** row. Sunton does not offer it.
 - ScummVM's own autosave writes Kyra/EOB slot 999. The default period is
   `CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S` (Waveshare: 120 s; upstream: 300 s).
   An explicit `autosave_period` in `scummvm.ini` overrides it.
@@ -1167,8 +1156,8 @@ LittleFS, created and reload-checked on 2026-11-29:
 
 Select it by its label, not by row position:
 
-1. From EOB's title: Load Game In Progress → `SCREENSHOT PARTY`.
-2. During play: Camp → Game Options → Load Game → `SCREENSHOT PARTY`.
+1. From EOB's title: **Load Game In Progress > SCREENSHOT PARTY**.
+2. During play: **Camp > Game Options > Load Game > SCREENSHOT PARTY**.
 
 Then capture with the shared commands: `tools.host_device screenshot` on the
 host and `tools.decode_screenshot` in SBX (see the screenshot loop below).
@@ -1181,8 +1170,7 @@ If the save is missing, for example after a full merged-image flash
 overwrote LittleFS or on the Sunton (which never had it), recreate it:
 
 1. Start a New Party with the four role names above.
-2. Camp → Game Options → Save Game → the first "Empty Slot", labelled
-   `SCREENSHOT PARTY`.
+2. Choose **Camp > Game Options > Save Game**, select the first **Empty Slot** and name it **SCREENSHOT PARTY**.
 3. Update the slot number here.
 
 Never copy names from Greg's saves, and never commit save files.
@@ -1527,7 +1515,7 @@ The full spec, choices and verification status are in [touch-controls.md](touch-
 | Face | Tap | Open the inventory |
 | Face or name strip | Long-press | Start a place swap; tap another character to complete it, or the same one or empty panel to cancel |
 | Movement arrow | Tap / hold | Move once; holding repeats after 350 ms, every 250 ms (steps) or 400 ms (turns) |
-| Swipe pad (optional) | Swipe up / down / left / right | One step forward / back or one quarter-turn, with a brief flash (Camp → Preferences → Movement: Swipe pad); see [Swipe pad check](#swipe-pad-check-33) |
+| Swipe pad (optional) | Swipe up / down / left / right | One step forward / back or one quarter-turn, with a brief flash (set **Camp > Preferences > Movement** to **Swipe pad**); see [Swipe pad check](#swipe-pad-check-33) |
 | Compass | Tap | Open the full-screen automap (when ScummVM's `automap` option is on); Up, Down and Back buttons on its left; see [Compass automap check](#compass-automap-check-70) |
 | Anywhere | Extra fingers | Ignored; only the first finger counts, and there is no two-finger right click |
 
@@ -1747,17 +1735,9 @@ Greg's visual sign-off (2026-11-29): "map looks great"; Back by finger was not s
 
 Behaviour, thresholds and limits are in [touch-controls.md](touch-controls.md) ("Swipe pad movement option"); the design record is D-020 in [decisions.md](decisions.md). Host coverage: `python -m unittest tests.test_eob_move_pad -v` in SBX (classifier, layout and rendering on a synthetic panel, and the real pad functions in a scripted stub main loop; it does not run the real button list, menus, drawing or backend gesture path).
 
-**Dialogue play check (#84, not yet verified on hardware):** Select **Swipe pad** in
-Camp → Preferences → Movement. In the EOB2 forest encounter or at “Enter Castle
-Darkmoon”, tap the left-most choice once. It should select that option without a
-pad flash or movement. Back in the dungeon, swipe once to confirm one movement
-command. EOB1 NPC choices use the same loop. The host regression exercises
-`runDialogue` with the arrow list still active and checks both two- and
-three-choice layouts and the first swipe after the dialogue; it does not load
-either game's data. Waveshare debug firmware built at `76961b9784a` in the
-pinned SBX; no USB board was attached, so this fix has not been flashed.
+**Dialogue play check (#84, not yet verified on hardware):** Set **Camp > Preferences > Movement** to **Swipe pad**. In the EOB2 forest encounter or at “Enter Castle Darkmoon”, tap the left-most choice once. It should select that option without a pad flash or movement. Back in the dungeon, swipe once to confirm one movement command. EOB1 NPC choices use the same loop. The host regression exercises `runDialogue` with the arrow list still active and checks both two- and three-choice layouts and the first swipe after the dialogue; it does not load either game's data. Waveshare debug firmware built at `76961b9784a` in the pinned SBX; no USB board was attached, so this fix has not been flashed.
 
-- **Inputs:** Camp → Preferences → **Movement: Arrows** row (tap to toggle to **Swipe pad**; applies when the camp menu closes). Then one-finger strokes starting on the pad (game x 0–67, y 121–175; Waveshare logical x 64–305, y 436–633; panel = (64 + 3.6·gx, 3.6·gy)). Tunables: `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000, `eob_touch_pad_flash_ms` 250.
+- **Inputs:** Tap **Camp > Preferences > Movement** to switch from **Arrows** to **Swipe pad**. The change applies when the camp menu closes. Then use one-finger strokes starting on the pad (game x 0–67, y 121–175; Waveshare logical x 64–305, y 436–633; panel = (64 + 3.6·gx, 3.6·gy)). Tunables: `eob_touch_swipe_distance` 20, `eob_touch_swipe_max_ms` 1000, `eob_touch_pad_flash_ms` 250.
 - **Outputs:** at most one stock arrow command per stroke with a brief pressed flash of its glyph, the saved `eob_touch_move_pad` setting, and `eob-touch: movement …`, `pad …` lines with `--debugflags=Touch`.
 - **Safety gates:** touch mode on, low-res EOB (not SegaCD, hi-res or hi-colour), arrow art recognised at play-field load, arrow buttons in the active list, no touch keyboard; no command during a place swap. Toggling writes only the ScummVM config; moving the party changes game state in memory only.
 - **Limits:** EOB2 layout and the Sunton are unverified; the corrected candidate's rapid-swipe and "more" prompt checks have not been individually reported. Serial `drag` sends down, one move and up back to back, so it exercises the engine decision, not the GT911 recogniser or stroke feel.
@@ -1772,7 +1752,7 @@ sbx exec -w "$PWD" "$SBX" bash -lc \
    grep -aq "pad left -> turn-left" captures/pad-left.raw'
 ```
 
-Detailed play checks (about two minutes, by finger): in Camp → Preferences switch Movement to Swipe pad and close the camp menu; the arrows become one panel showing forward, back and the two turn glyphs. Swipe up, down, left and right on it, including once into a wall: each moves or turns once with a short pressed flash of that glyph. Tap the pad and make a diagonal stroke: nothing, no flash. Swipe rapidly during movement, then stop: there must be no extra steps afterward; busy strokes may be dropped, and a fresh swipe when idle should still work. While a "more" text prompt is waiting, swipe the pad, then dismiss the prompt by tapping elsewhere: nothing moves afterward. Tap a door and a floor item in the view: they react on touch-down. Open and close the spellbook and the compass map: the pad redraws cleanly. Switch back to Arrows: six arrows, strafe and hold-repeat return. Optionally reboot in Swipe pad mode to check it is remembered.
+Detailed play checks (about two minutes, by finger): set **Camp > Preferences > Movement** to **Swipe pad** and close the camp menu; the arrows become one panel showing forward, back and the two turn glyphs. Swipe up, down, left and right on it, including once into a wall: each moves or turns once with a short pressed flash of that glyph. Tap the pad and make a diagonal stroke: nothing, no flash. Swipe rapidly during movement, then stop: there must be no extra steps afterward; busy strokes may be dropped, and a fresh swipe when idle should still work. While a "more" text prompt is waiting, swipe the pad, then dismiss the prompt by tapping elsewhere: nothing moves afterward. Tap a door and a floor item in the view: they react on touch-down. Open and close the spellbook and the compass map: the pad redraws cleanly. Switch back to **Arrows**: six arrows, strafe and hold-repeat return. Optionally reboot in **Swipe pad** mode to check it is remembered.
 
 Troubleshooting: `pad unavailable` means the arrow art was not recognised and the arrows stay; `pad tap|ambiguous|timeout … -> none` means the stroke was too short, too diagonal or too slow; `-> none (busy)` means a command was still waiting; `(nested)` means a stroke or pending command was dropped at a nested poll or after a movement callback; `(swap)` or `(modal)` means it was gated; no `pad` line means the stroke started outside the pad, Arrows is selected, or another button list was active.
 
