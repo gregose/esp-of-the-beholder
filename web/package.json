@@ -1,0 +1,14 @@
+{
+  "name": "esp-of-the-beholder-installer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "@wasm-os/mklfs": "0.1.0",
+    "esptool-js": "0.7.1",
+    "pako": "2.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

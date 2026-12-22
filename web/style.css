@@ -1,0 +1,401 @@
+@font-face {
+  font-family: Jacquard;
+  src: url(jacquard-24-latin-400-normal.woff2) format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: Jersey;
+  src: url(jersey-25-latin-400-normal.woff2) format("woff2");
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --gold: #ffdb86;
+  --stone: url(stone.png) center / 384px 256px;
+  --recess: 0 -3px #17141c, 0 3px #989184, 3px 0 #847e77, -3px 0 #21202c,
+    0 0 0 5px #121119, inset 0 4px 5px #0a070bcb;
+}
+* { box-sizing: border-box }
+[hidden], #offered:empty { display: none !important }
+body, h1, h2, p, ol, fieldset, button, input { margin: 0; padding: 0; border: 0 }
+body {
+  font: 1.375rem/1.4 Jersey, sans-serif;
+  color: #fce7c4;
+  overflow-wrap: anywhere;
+  background: radial-gradient(ellipse at center, #16212633, #070911df), var(--stone), #10101a;
+  image-rendering: pixelated;
+}
+button, input, label { color: inherit; font: inherit; cursor: pointer }
+button:disabled, :disabled label, input:disabled { cursor: not-allowed }
+a, .link { color: var(--gold); text-underline-offset: .2em }
+a:hover, .link:hover { color: white }
+:focus-visible { outline: 3px solid #92ffe0; outline-offset: 4px }
+svg { display: block; height: auto }
+small { display: block; line-height: 1.28 }
+
+#gate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 100svh;
+  padding: 30px 3vw;
+  font-size: 1.5625rem;
+  line-height: 1.15;
+  text-shadow: 2px 2px #080812;
+}
+.panel {
+  --courses: 11;
+  position: relative;
+  display: grid;
+  width: min(1180px, 100%);
+  padding: 3px 28px 11px;
+  gap: 18px 22px;
+  grid-template-columns: minmax(0, 1.01fr) minmax(0, 1fr);
+  background: linear-gradient(#15122222, #07081933), var(--stone);
+  background-position: center bottom;
+  /* Four courses per tile; keep the same end stones behind both rows of rubies. */
+  background-size: auto, 384px calc(4 * (100% - 20px) / var(--courses));
+  border: 4px solid #10101a;
+  box-shadow: inset 4px 4px #999485, inset -5px -5px #282335, inset 0 0 0 9px #191822,
+    0 0 0 3px #5c5449, 0 22px 45px #000b;
+}
+/* Center on each flex row, but measure the inset from the stone frame. */
+.ruby { position: absolute; width: 50px; --inset: 16px; pointer-events: none }
+.ruby:first-child { left: var(--inset) }
+.ruby:last-child { right: var(--inset) }
+nav .ruby { transform: translateY(-4px) }
+.ruby svg { width: 100%; aspect-ratio: 1 }
+.ruby .glint { left: 46%; top: 46% }
+#treasure { position: relative }
+#treasure .glint { top: 54% }
+.glint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1em;
+  height: 1em;
+  font-size: 2px;
+  color: #fff5bf;
+  background: #fffef0;
+  pointer-events: none;
+  animation: glint 760ms steps(1) both;
+}
+@keyframes glint {
+  0% { transform: translate(-5em, 1em); opacity: .45 }
+  12% { transform: translate(-3em, 0); opacity: .85 }
+  24%, 60% {
+    transform: translate(-1em, -2em);
+    opacity: 1;
+    box-shadow: -1em 0, 1em 0, 0 -1em, 0 1em, 0 -2em #ffc45e, 0 2em #ffc45e;
+  }
+  38% {
+    transform: translate(-1em, -2em);
+    box-shadow: -1em 0, 1em 0, 0 -1em, 0 1em, -2em 0, 2em 0, 0 -2em, 0 2em,
+      -1em -1em, 1em -1em, -1em 1em, 1em 1em, 0 -3em, 0 3em, -3em 0, 3em 0, 0 -4em, 0 4em,
+      -4em 0 #ffc45e, 4em 0 #ffc45e, 0 -5em #ffc45e, 0 5em #ffc45e;
+  }
+  72% { transform: translate(1em, -3em); opacity: .9; box-shadow: none }
+  85% { transform: translate(3em, -4em); opacity: .5 }
+  100% { opacity: 0 }
+}
+.trim { position: absolute; inset: -7px; pointer-events: none; z-index: 1; filter: drop-shadow(2px 2px #09070d) }
+.trim svg { position: absolute; top: 0; left: 0; width: 48px; aspect-ratio: 1 }
+.trim svg:nth-child(even) { left: auto; right: 0; transform: scaleX(-1) }
+.trim svg:nth-child(3) { top: auto; bottom: 0; transform: scaleY(-1) }
+.trim svg:last-child { top: auto; bottom: 0; transform: rotate(180deg) }
+header, nav { grid-column: 1 / -1 }
+.brand, h1, .board, nav, nav span, .map, .map li { display: flex; align-items: center; justify-content: center }
+.brand {
+  margin-top: 9px;
+  gap: .15em;
+  font: clamp(55px, 5.7vw, 84px)/1.17 Jacquard, serif;
+  white-space: nowrap;
+  color: #ffe483;
+  text-shadow: 0 2px #efa83f, 2px 4px #9e481d, 3px 6px #2c1111, -2px -2px #120e13, 5px 7px 2px #000;
+  background: linear-gradient(90deg, transparent, #100e1b99 15%, #0c0b14bb 50%, #100e1b99 85%, transparent);
+}
+.brand span { font-size: .61em; color: #f5c964 }
+.esp { width: 1.53em; aspect-ratio: 43 / 20; margin-top: .05em; filter: drop-shadow(2px 4px 2px #0d060d) }
+.torch {
+  position: relative;
+  width: 46px;
+  aspect-ratio: 36 / 60;
+  margin: 0 12px;
+  filter: drop-shadow(0 -9px 14px #fd751f);
+}
+.torch svg, .torch canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+.torch .flame, .torch canvas { height: 45%; image-rendering: pixelated }
+.torch:has(canvas:not([hidden])) .flame { display: none }
+.art {
+  position: relative;
+  border: 6px ridge #af824b;
+  box-shadow: var(--recess), inset 0 0 22px 5px #06050fc9;
+  background: #161721 center 38% / cover url(dungeon.png);
+}
+.leaf {
+  min-width: 0;
+  padding: 22px 26px 24px;
+  background: linear-gradient(100deg, #25293822, #140d1a44), url(iron.png);
+  border: 5px ridge #786955;
+  box-shadow: var(--recess), inset 0 0 35px #070613;
+  text-align: center;
+}
+h1 {
+  gap: 16px;
+  font: clamp(54px, 5.2vw, 74px)/1 Jacquard, serif;
+  color: #ffda7b;
+  text-shadow: 0 3px #a05629, 3px 5px #0a0510;
+  white-space: nowrap;
+}
+h1 svg { width: 25%; min-width: 0; aspect-ratio: 52 / 12 }
+h1 svg:last-child { transform: scaleX(-1) }
+.board { margin: 18px auto 14px; gap: 14px; text-align: left; font-size: 1.5rem; line-height: 1.15; text-wrap: balance; color: #ffedba }
+.board svg { width: 65px; aspect-ratio: 68 / 43; flex: none }
+.board small { margin-top: 5px; color: #e1d7b9; font-size: 1.25rem }
+.stage {
+  min-height: 16.5rem;
+  margin-inline: -9px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 10px;
+}
+.stage > * { flex: none }
+#treasure svg, #reward > svg { width: 96px; aspect-ratio: 1; margin: auto; filter: drop-shadow(0 5px #0a0815) }
+#reward { position: relative; align-self: center; width: min(100%, 288px); aspect-ratio: 96 / 39; pointer-events: none }
+#reward > svg { position: absolute; bottom: 0; left: calc(100% / 3); width: calc(100% / 3) }
+#reward canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated }
+#reward:not([hidden]) ~ #status { color: #ffea9c; font-size: 1.5rem }
+#modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; gap: 15px }
+#modes label {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 108px;
+  gap: 5px;
+  padding: 9px 2px;
+  border: 5px ridge #ad905e;
+  background: linear-gradient(#3b39437a, #16141fa8), url(iron.png);
+  box-shadow: 0 0 0 3px #0d0b13, inset 2px 2px #787179, inset -3px -3px #10111c;
+}
+#modes input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
+#modes svg { width: 22px; height: 22px }
+#modes input:not(:checked) + svg .gem { display: none }
+#modes strong { font: clamp(1.5rem, 2.06vw, 1.9375rem)/.93 Jersey, sans-serif; color: var(--gold) }
+#modes small { font-size: 1.25rem; color: #f4e4c4; text-wrap: balance }
+#modes:enabled label:hover { border-color: #ffe6a4; filter: brightness(1.15) }
+#modes label:has(:focus-visible) { outline: 3px solid #92ffe0; outline-offset: 2px }
+#modes label:has(:checked) { border-color: #8bdfae; background: linear-gradient(#163d35cc, #184934bb), url(iron.png) }
+#modes label:has(:checked) strong { color: #b3ffd2 }
+#commands { display: flex; justify-content: center; align-items: stretch; gap: 14px }
+#back {
+  min-height: 44px;
+  padding: 6px 14px;
+  color: var(--gold);
+  background: linear-gradient(#3734429c, #17141dcb), url(iron.png);
+  border: 4px ridge #ad905e;
+  box-shadow: 0 0 0 3px #0d0b13, inset 2px 2px #787179, inset -3px -3px #10111c;
+  text-shadow: inherit;
+}
+#back:hover { border-color: #ffe6a4; filter: brightness(1.15) }
+.primary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 8px 12px;
+  font-size: 2rem;
+  line-height: 1;
+  color: #fff3c5;
+  text-shadow: 2px 3px #10271f;
+  text-wrap: balance;
+  background: linear-gradient(#487564, #285341 48%, #21483c 49%, #153b33);
+  border: 6px ridge #cc9855;
+  box-shadow: 0 0 0 3px #050709, 0 7px #090a12, inset 0 3px #82b79a, inset 0 -3px #0c231f;
+}
+.primary svg { width: 20px; height: 20px }
+#access { min-height: 70px; font-size: 2.1875rem }
+#action { flex: 1; min-width: 0 }
+.primary:enabled:hover { filter: brightness(1.22) }
+.primary:disabled { filter: grayscale(.75); opacity: .72 }
+.primary.danger { background: #70261e; color: #fff2d7; text-shadow: 2px 3px #400909; box-shadow: inset 0 2px #eb9f71, 0 3px #160b0c }
+#status, #meter, #loss, .link, #copied, noscript { font-size: 1.3125rem; line-height: 1.2; margin: 0 }
+#modes:not([hidden]) + #status, #treasure:not([hidden]) ~ #status { display: grid; align-items: center; min-height: 1.2em }
+#status { text-wrap: balance }
+#status.error, #loss { color: #ffbda5 }
+#loss { display: flex; gap: .55em; align-items: start; text-align: left }
+input[type=checkbox] { width: 1em; height: 1em; flex: none; margin-top: .1em; accent-color: #29664d }
+progress { width: 100%; accent-color: #68da9f }
+#meter small { font-size: 1em }
+#speed { color: #b3ffd2 }
+#estimate { margin-top: 6px; color: #e1d7b9 }
+.link { align-self: center; background: none; text-decoration: underline }
+#diagnostics { margin-block: 8px; color: #b3ffd2 }
+#diagnostics button { min-height: 44px; padding-inline: 12px }
+#trace {
+  margin: 0;
+  padding: 12px;
+  font: .9375rem/1.45 monospace;
+  text-align: left;
+  white-space: pre-wrap;
+  user-select: all;
+  background: #100f16;
+}
+.map { width: 92%; margin: 16px auto 0; list-style: none; isolation: isolate }
+.map li { position: relative; flex: 1 }
+.map li + li::before {
+  content: "";
+  position: absolute;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: #30262a;
+  box-shadow: 0 1px #9a7244, 0 -1px #09080d;
+  z-index: -1;
+}
+.map svg {
+  width: 48px;
+  height: 46px;
+  padding: 4px;
+  border: 2px solid #826846;
+  background: #100f16;
+  box-shadow: inset 2px 3px #050506, 0 2px #070509, 0 -1px #a59077;
+}
+.map li.lit svg { background: #153e32; border-color: #ffda81; box-shadow: inset 0 0 0 2px #1f7257, 0 2px #060a0d }
+.map li:not(.lit) use { filter: saturate(.72) brightness(.92) }
+.map span, #treasure[hidden] + #modes[hidden] + #status:empty, #copied:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+nav { width: min(640px, 100%); margin: -6px auto -3px; justify-content: space-between }
+nav a {
+  width: 128px;
+  padding: 2px 3px 6px;
+  text-decoration: none;
+  background: #100f18;
+  color: #ffe4a1;
+  box-shadow: 0 2px #706a60, 0 -2px #100d18;
+  -webkit-tap-highlight-color: transparent;
+}
+nav span {
+  min-height: 46px;
+  background: url(stone.png) 0 0 / 300% 400%;
+  box-shadow: inset 3px 3px #a49d86, inset -4px -4px #292535, inset 6px 6px #655f67, 0 4px #211f2b;
+  text-shadow: 2px 2px #0e0c18, 0 -1px #171320;
+}
+nav a:nth-of-type(2) span { background-position: 50% 0 }
+nav a:last-of-type span { background-position: 100% 0 }
+nav a:hover span, nav a:focus-visible span {
+  box-shadow: inset 3px 3px #d6bf83, inset -4px -4px #302938, inset 6px 6px #797070, 0 4px #282330;
+}
+nav a:is(:active, .pressed) span {
+  transform: translateY(3px);
+  box-shadow: inset 3px 4px #13111d, inset -2px -2px #6a6157, inset 6px 7px #292431;
+}
+@media (prefers-reduced-motion: reduce) {
+  nav a:is(:active, .pressed) span { transform: none }
+}
+
+main > section:not(#gate) {
+  margin: 0 auto;
+  max-width: 50rem;
+  padding: 2.3rem 3rem;
+  border-top: 4px ridge #967947;
+  background: linear-gradient(#16151ce8, #141725eb), url(iron.png);
+}
+h2 { font: 3rem/1 Jacquard, serif; color: var(--gold) }
+h3 { font: 2rem/1 Jersey, sans-serif; margin: 1em 0 0; color: var(--gold) }
+p { margin-top: .85em }
+dl { display: grid; grid-template-columns: 1fr 2.4fr; gap: 1em }
+dt, p strong, dd strong { color: var(--gold); font-weight: normal }
+dd { margin: 0 }
+code, #files small { font: inherit; color: #addcc4 }
+
+@media (min-width: 851px) and (max-width: 1120px) {
+  #gate { padding: 22px 2vw }
+  .panel { padding-inline: 18px; grid-template-columns: 45% minmax(0, 1fr); gap: 16px }
+  .leaf { padding: 18px 15px }
+  .board small { font-size: 1.125rem }
+  #modes small { font-size: 1.0625rem }
+  #action { font-size: 1.6875rem }
+  #back { padding-inline: 10px }
+  .primary { padding-inline: 7px }
+}
+@media (min-width: 851px) and (max-height: 830px) {
+  #gate { padding-block: 18px }
+  .panel { --courses: 9 }
+  .brand { margin-top: 7px; font-size: clamp(52px, min(5.7vw, 8svh), 66px); line-height: 1.1 }
+  .torch { width: 38px }
+  .leaf { padding-block: 12px 14px }
+  h1 { font-size: clamp(50px, 7svh, 58px) }
+  .board { margin-block: 10px 6px }
+  .stage { min-height: 14.75rem; gap: 8px }
+  #treasure svg { width: 84px }
+  #reward { width: 252px }
+  #treasure:has(~ #status.error) svg { width: 56px }
+  #modes label { min-height: 92px; padding-block: 4px; gap: 2px }
+  #modes svg { width: 18px; height: 18px }
+  #action { min-height: 56px; padding-block: 5px }
+  .map { margin-top: 10px }
+  .map svg { width: 42px; height: 40px; padding: 3px }
+  nav span { min-height: 40px }
+}
+@media (min-width: 1160px) and (max-height: 830px) {
+  .stage { min-height: 13.5rem }
+}
+@media (max-width: 850px) {
+  #gate { padding: 14px 10px }
+  .panel { --courses: 13; width: min(100%, 574px); display: flex; flex-direction: column; gap: 0; padding: 9px 13px 8px }
+  .ruby { width: 25px; --inset: 10px }
+  .ruby .glint { font-size: 1px }
+  .trim svg { width: 32px }
+  .brand { font-size: clamp(29px, 9.3vw, 56px); line-height: 1.32; gap: .11em; margin: 4px auto 8px }
+  .brand span { font-size: .63em }
+  .torch { width: min(6.3vw, 32px); margin: 0 1px }
+  .art { height: min(67vw, 353px); margin-bottom: 14px; background-position: 50% 27% }
+  .leaf { padding: 15px 11px 14px }
+  h1 { font-size: clamp(42px, 11.8vw, 55px); gap: 10px }
+  .board { font-size: 1.3125rem; margin: 11px auto 9px; gap: 9px }
+  .board svg { width: 49px }
+  .board small { font-size: clamp(.9375rem, 4vw, 1.125rem); margin-top: 4px }
+  .stage { min-height: 15rem; gap: 8px }
+  #modes:not([hidden]) + #status, #treasure:not([hidden]) ~ #status { min-height: 2.4em }
+  #modes { gap: 10px }
+  #modes label { padding: 7px 2px; gap: 4px; border-width: 3px; min-height: 96px }
+  #modes strong { font-size: clamp(1.125rem, 5.25vw, 1.5625rem) }
+  #modes small { font-size: clamp(1rem, 4.28vw, 1.1875rem); line-height: 1.15; max-width: 125px }
+  #modes svg { width: 18px; height: 18px }
+  #commands { gap: 10px }
+  #back { font-size: 1.25rem; border-width: 3px; padding-inline: 8px }
+  .primary { font-size: 1.4375rem; min-height: 49px; gap: 4px; padding: 5px; border-width: 4px }
+  .primary svg { width: 16px; height: 16px }
+  #access { min-height: 54px; font-size: 1.625rem }
+  #status, #meter, #loss { font-size: 1.125rem }
+  .map { width: 95%; margin-top: 10px }
+  .map svg { width: 35px; height: 34px; padding: 2px }
+  nav { width: auto; margin: 10px 27px 1px; font-size: 1.25rem }
+  nav a { width: min(128px, 33.33%) }
+  nav span { min-height: 40px }
+  main > section:not(#gate) { padding: 1.4rem 1.2rem; font-size: 1.25rem }
+  dl { display: block }
+  dt { margin-top: .85em }
+}
+@media (max-width: 370px) {
+  .panel { padding-inline: 10px }
+  .ruby { width: 19px; --inset: 10px }
+  .leaf { padding-inline: 7px }
+  .board svg { width: 39px }
+  .stage { min-height: 16rem; margin-inline: -6px; padding-inline: 6px }
+  #modes { gap: 7px }
+  #modes strong { font-size: 1.0625rem }
+  #modes small { max-width: 103px }
+  #action { font-size: 1.25rem }
+  #access { font-size: 1.4375rem }
+  #back { padding-inline: 5px }
+  nav { font-size: 1.125rem }
+}
+@media (forced-colors: active) {
+  #modes input { position: static; width: 1em; height: 1em; opacity: 1 }
+  #modes svg { display: none }
+  .map li[aria-current] { outline: 2px solid Highlight }
+}

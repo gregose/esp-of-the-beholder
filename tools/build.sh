@@ -58,13 +58,23 @@ esac
 echo "Build profile: $build_profile"
 echo "Board: $board; target: $target"
 
+project_args=()
+if [[ "${WEB_INSTALLER:-}" == 1 ]]; then
+    if [[ "$target" != esp32p4 || "$build_profile" != debug ]]; then
+        echo "The web installer requires the Waveshare board and debug profile" >&2
+        exit 2
+    fi
+    sdkconfig_defaults+=";$root_dir/sdkconfig.web-installer"
+    project_args=(-D "PROJECT_VER=installer1-${PROJECT_SOURCE_REV:0:16}")
+fi
+
 mkdir -p dist
 rm -f -- "$artifact.bin" "$artifact.json"
 if [[ -d build ]]; then
     rm -rf -- build
 fi
 idf.py -B build -D "SDKCONFIG=$root_dir/build/sdkconfig" \
-    -D "SDKCONFIG_DEFAULTS=$sdkconfig_defaults" -D "BOARD=$board" set-target "$target"
+    -D "SDKCONFIG_DEFAULTS=$sdkconfig_defaults" -D "BOARD=$board" "${project_args[@]}" set-target "$target"
 idf.py -B build build
 
 python tools/merge_image.py \
