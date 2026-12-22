@@ -224,7 +224,6 @@ nav a {
 }
 nav span {
   min-height: 46px;
-  gap: 8px;
   background: url(stone.png) 0 0 / 300% 400%;
   box-shadow: inset 3px 3px #a49d86, inset -4px -4px #292535, inset 6px 6px #655f67, 0 4px #211f2b;
   text-shadow: 2px 2px #0e0c18, 0 -1px #171320;
@@ -241,7 +240,6 @@ nav a:is(:active, .pressed) span {
 @media (prefers-reduced-motion: reduce) {
   nav a:is(:active, .pressed) span { transform: none }
 }
-nav svg { width: 28px; height: 28px; filter: drop-shadow(2px 3px 1px #0008) }
 
 main > section:not(#gate) {
   margin: 0 auto;
@@ -318,8 +316,7 @@ code, #files small { font: inherit; color: #addcc4 }
   .map svg { width: 35px; height: 34px; padding: 2px }
   nav { width: calc(100% - 28px); margin: 10px auto 1px; font-size: 1.25rem }
   nav a { width: min(128px, 33.33%) }
-  nav span { gap: 3px; min-height: 40px }
-  nav svg { width: 22px; height: 22px }
+  nav span { min-height: 40px }
   main > section:not(#gate) { padding: 1.4rem 1.2rem; font-size: 1.25rem }
   dl { display: block }
   dt { margin-top: .85em }
@@ -336,7 +333,6 @@ code, #files small { font: inherit; color: #addcc4 }
   #access { font-size: 1.4375rem }
   #back { padding-inline: 5px }
   nav { font-size: 1.125rem }
-  nav svg { width: 18px; height: 18px }
 }
 @media (forced-colors: active) {
   #modes input { position: static; width: 1em; height: 1em; opacity: 1 }
