@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ESPError, ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
+import { ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
 import { flashDigest, requireCheck, TABLE, TABLE_MD5, TABLE_SIZE, validatePayload, WRITE_BLOCK } from "./firmware.js";
 import { linkFailure } from "./serial_trace.js";
 
@@ -69,6 +69,7 @@ function flashIdError(id) {
 export class P4Loader extends ESPLoader {
   // A lost acknowledgment must not cause an automatic replay of a flash block.
   WRITE_BLOCK_ATTEMPTS = 1;
+  ramBlocks = 0;
 
   stage(name) {
     this.step = name;
@@ -107,6 +108,8 @@ export class P4Loader extends ESPLoader {
   // Don't let esptool-js retry a failed P4 security query as a 12-byte S2
   // response or reconnect to probe a legacy magic register at the same rate.
   async checkCommand(name, op, ...args) {
+    if (op === this.ESP_MEM_BEGIN) this.stage("RAM begin");
+    if (op === this.ESP_MEM_DATA) this.stage(`RAM data ${++this.ramBlocks}`);
     if (op !== this.ESP_GET_SECURITY_INFO) return super.checkCommand(name, op, ...args);
     if (this.securityFailure) throw this.securityFailure;
     try {
@@ -117,6 +120,17 @@ export class P4Loader extends ESPLoader {
     }
   }
 
+  async memFinish(entry) {
+    this.stage("MEM_END");
+    await super.memFinish(entry);
+    this.stage("OHAI");
+  }
+
+  async applyUsbFlashWriteSize() {
+    this.stage("Stub interface");
+    await super.applyUsbFlashWriteSize();
+  }
+
   // esptool-js readReg() otherwise discards the stub's status bytes.
   async readPacket(op, timeout) {
     const packet = await super.readPacket(op, timeout);
@@ -125,7 +139,32 @@ export class P4Loader extends ESPLoader {
       const status = packet[1];
       requireCheck(status.length === 2 && status[0] === 0, "Invalid RAM stub register response.");
     }
+    if (this.IS_STUB && op === this.ESP_GET_SECURITY_INFO) {
+      requireCheck(packet[1].length === 22 && packet[1][20] === 0 && packet[1][21] === 0,
+        "Invalid RAM stub security response.");
+    }
     return packet;
+  }
+
+  // Keep ROM and stub startup at 115200. The stock changeBaud() silently
+  // reconnects after probing a legacy register that doesn't identify a P4.
+  async switchStubBaud() {
+    this.stage("Baud ACK");
+    const rates = new DataView(new ArrayBuffer(8));
+    rates.setUint32(0, this.baudrate, true);
+    rates.setUint32(4, this.transport.baudrate, true);
+    const [, status] = await this.command(this.ESP_CHANGE_BAUDRATE, new Uint8Array(rates.buffer));
+    requireCheck(status.length === 2 && status[0] === 0 && status[1] === 0, "Invalid baud change response.");
+
+    this.stage("Host baud");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const reopened = await this.transport.changeBaudrate(this.baudrate, this.serialOptions);
+    await this.transport.drainInput();
+    requireCheck(this.transport.baudrate === this.baudrate, "Serial port speed did not change.");
+    // A Web Serial reopen can reset the board. Demand a fresh P4 stub
+    // response before checking the original identity and touching SPI.
+    this.stage(reopened ? "Stub security after reopen" : "Stub security in place");
+    checkSecurity(await this.getSecurityInfo(false), this.secureDownloadMode, this.chip.EFUSE_MAX_KEY);
   }
 
   async probeFlash(id) {
@@ -188,12 +227,17 @@ export class P4Loader extends ESPLoader {
     }
   }
 
-  async identify(attempts, expectedId) {
+  async identify(attempts, expectedId, onSwitch) {
     this.stage("Port open");
     await this.connect("default_reset", attempts);
     const board = await prepareRom(this, expectedId);
-    this.stage("RAM stub");
+    this.stage("Stub load");
     await this.runStub();
+    requireCheck(this.IS_STUB === true, "P4 RAM stub is not running. Reconnect USB.");
+    if (this.baudrate !== this.romBaudrate) {
+      onSwitch?.();
+      await this.switchStubBaud();
+    }
     this.stage("Flash ID");
     await this.checkFlash(board.id, { recover: true });
     // esptool-js does not send esptool's SPI_SET_PARAMS. The LittleFS region
@@ -264,30 +308,32 @@ export function makeDevice(port, trace) {
       // Reset into ROM on the same port with a fresh parser and security cache.
       // No partition check, write or verification is inside this retry loop.
       for (const baudrate of [FAST_BAUD, 460800, 230400, ROM_BAUD]) {
-        rates.push(baudrate);
-        phase?.(`Connecting at ${baudrate} baud${baudrate === FAST_BAUD ? "" : " (fallback)"}…`);
+        rates.push(ROM_BAUD);
+        phase?.(`Starting the RAM stub at ${ROM_BAUD} baud${baudrate === FAST_BAUD ? "" : " (fallback)"}…`);
         transport = new InstallerTransport(port);
         transport.diagnostics = trace;
         loader = new P4Loader({
-          transport, baudrate, romBaudrate: baudrate, serialOptions: { bufferSize: 65536 },
+          transport, baudrate, romBaudrate: ROM_BAUD, serialOptions: { bufferSize: 65536 },
           terminal: { clean() {}, write() {}, writeLine() {} },
         });
-        trace?.begin(baudrate);
-        let board;
+        trace?.begin(ROM_BAUD);
+        let board, switching = false;
         try {
-          board = await loader.identify(baudrate === ROM_BAUD ? 7 : 1, expectedId);
+          board = await loader.identify(7, expectedId, () => {
+            switching = true;
+            rates.push(baudrate);
+            if (trace) trace.rate = baudrate;
+            phase?.(`Switching to ${baudrate} baud${baudrate === FAST_BAUD ? "" : " (fallback)"}…`);
+          });
         } catch (cause) {
-          trace?.finish(transport.baudrate, cause);
-          const opening = ["Port open", "Reset", "ROM sync"].includes(loader.step) && (cause instanceof ESPError ||
-            cause.name === "NetworkError" || cause.name === "NotSupportedError");
-          if (!opening && !linkFailure(cause)) throw cause;
-          if (baudrate === ROM_BAUD) {
-            if (!opening) throw new Error("Serial link failed. See USB help.", { cause });
-            throw new Error("Couldn’t connect at 921600, 460800, 230400 or 115200 baud. See USB help.", { cause });
-          }
+          const open = port.readable || port.writable;
+          trace?.finish(open ? transport.baudrate : 0, cause);
+          const unsupported = loader.step === "Host baud" && !open &&
+            (cause.name === "NetworkError" || cause.name === "NotSupportedError");
+          if (!switching || (!unsupported && !linkFailure(cause))) throw cause;
           expectedId ??= loader.boardId;
           loader.step = "USB close";
-          if (port.readable || port.writable) await transport.disconnect();
+          if (open) await transport.disconnect();
           continue;
         }
         trace?.finish(transport.baudrate);

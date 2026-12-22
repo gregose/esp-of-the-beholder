@@ -49,7 +49,7 @@ export class SerialTrace {
   lines = [];
 
   begin(rate) {
-    this.rate = rate;
+    this.rom = this.rate = rate;
     this.started = performance.now();
     this.resets = this.syncs = this.rxErrors = 0;
     this.boot = null;
@@ -85,7 +85,7 @@ export class SerialTrace {
     const result = error ? `${last}: ${reason(error)}` : "link OK";
     this.identified = !error;
     if (this.lines.length) this.lines.push("");
-    this.lines.push(`Requested ${this.rate}, configured ${configured || "none"} | ${ms} ms | ${result}`,
+    this.lines.push(`ROM ${this.rom} | Requested ${this.rate}, configured ${configured || "none"} | ${ms} ms | ${result}`,
       `  ${counts}${misses.length ? "; " + misses.join("; ") : ""}`, `  ms: ${timings}`);
   }
 

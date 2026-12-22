@@ -225,8 +225,8 @@ test("interrupted update can retry only the cached app on the same compatible bo
 
 function rom() {
   const loader = new P4Loader({
-    transport: { getInfo: () => "", baudrate: 921600 },
-    terminal: { clean: noop, writeLine: noop, write: noop }, baudrate: 921600,
+    transport: { getInfo: () => "", baudrate: 115200 },
+    terminal: { clean: noop, writeLine: noop, write: noop }, baudrate: 115200,
   });
   return Object.assign(loader, {
     chip: {
@@ -413,112 +413,135 @@ test("only an invalid preflight ID can trigger one SPI reattach, NOR reset and f
   }
 });
 
-test("Web Serial restarts a noisy preflight at a lower speed but never retries a security block", async () => {
-  for (const [rates, noise, persistent] of [
-    [[921600]], [[921600, 460800]], [[921600, 460800, 230400]],
-    [[921600, 460800], true], [[921600, 460800, 230400], true],
-    [[921600, 460800, 230400, 115200], true], [[921600, 460800, 230400, 115200], true, true],
-  ]) {
-    const opens = [], commands = [], phases = [];
-    const port = {
-      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x55d3 }),
-      setSignals: noop,
-      async open({ baudRate }) {
-        opens.push(baudRate);
-        if (!noise && baudRate === 460800 && rates.length === 3) throw new DOMException("Unsupported rate", "NetworkError");
-        let input;
-        this.readable = new ReadableStream({ start(controller) { input = controller; } });
-        this.writable = new WritableStream({ write(frame) {
-          const op = frame[2];
-          commands.push([baudRate, op]);
-          if (!noise && baudRate !== rates.at(-1)) return;
-          if (op === 8) {
-            for (let i = 0; i < 8; i++) input.enqueue(Uint8Array.of(192, 1, op, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 192));
-          } else if (op === 0x14) {
-            if (persistent || baudRate !== rates.at(-1)) {
-              input.enqueue(Uint8Array.of(0, 192, 1, op, 0, 192));
-              return;
-            }
-            const info = new Uint8Array(24);
-            info[0] = 1;
-            info[12] = 18;
-            input.enqueue(Uint8Array.of(192, 1, op, info.length, 0, 0, 0, 0, 0, ...info, 192));
-          }
-        } });
-      },
-      async close() { this.readable = this.writable = null; },
-    };
-    const trace = new SerialTrace();
-    const unit = makeDevice(port, trace);
-    await assert.rejects(unit.identify(message => phases.push(message)), persistent ? /Serial link failed/ : /secure boot/);
-    assert.equal(unit.checkpoint, `ROM security (${rates.join(" → ")} baud)`);
-    assert.equal(unit.baudrate, rates.at(-1));
-    await unit.close();
-    assert.deepEqual(opens, rates);
-    assert.deepEqual(commands.filter(([, op]) => op !== 8), (noise ? rates : rates.slice(-1)).map(rate => [rate, 0x14]));
-    assert.equal(phases.filter(message => message.includes("fallback")).length, rates.length - 1);
-    const report = trace.lines.join("\n");
-    assert.equal(report.match(/Requested /g).length, rates.length);
-    if (noise) assert.match(report, /ROM security: invalid packet head \(0x0\)/);
-    if (!persistent) assert.match(report, /ROM security: security check blocked/);
-    if (!noise && rates.length > 1) assert.match(report, /resets 1, SYNC 5; 5x timeout before packet after 0\/8 replies/);
-    if (!noise && rates.length === 3) assert.match(report, /Requested 460800, configured none .*Port open: NetworkError/);
-    assert.doesNotMatch(report, /secure boot|flags|0x1a86|0x55d3|Unsupported rate/);
-  }
-});
-
-test("the pinned transport records partial SYNC replies and a clean 230400 recovery without writing", async () => {
-  const opens = [];
-  const port = {
+function serialPort(fault) {
+  let blocks, synced = false, next = 115200;
+  return {
+    opens: [], security: [], changes: [],
     getInfo: () => ({}),
     setSignals: noop,
     async open({ baudRate }) {
-      opens.push(baudRate);
+      assert.equal(baudRate, next);
+      this.opens.push(baudRate);
+      const fast = baudRate !== 115200;
+      if (fault === "fallback" && baudRate === 460800) {
+        next = 115200;
+        throw new DOMException("Unsupported rate", "NetworkError");
+      }
+      const port = this;
       let input;
       this.readable = new ReadableStream({ start(controller) { input = controller; } });
       this.writable = new WritableStream({ write(frame) {
         const op = frame[2];
-        const reply = (word = 0, data = []) => {
-          const packet = Uint8Array.of(192, 1, op, data.length + 2, 0, 0, 0, 0, 0, ...data, 0, 0, 192);
+        const noise = () => input.enqueue(Uint8Array.of(0));
+        const reply = (word = 0, data = [], status = [0, 0]) => {
+          const packet = Uint8Array.of(192, 1, op, data.length + status.length, 0, 0, 0, 0, 0, ...data, ...status, 192);
           new DataView(packet.buffer).setUint32(5, word, true);
           input.enqueue(packet);
         };
         if (op === 8) {
-          for (let i = 0; i < (baudRate === 921600 ? 3 : 8); i++) reply(1);
-          if (baudRate === 921600) input.enqueue(Uint8Array.of(0));
+          assert.equal(baudRate, 115200);
+          blocks = 0;
+          const partial = fault === "fallback" && !synced;
+          for (let i = 0; i < (partial ? 3 : 8); i++) reply(1);
+          if (partial) noise();
+          synced = true;
         } else if (op === 0x14) {
-          const info = new Uint8Array(20);
+          port.security.push(baudRate);
+          if (fast && (fault === "slow" || fault === "swap" || (fault === "fallback" && baudRate === 921600))) {
+            next = 115200;
+            return noise();
+          }
+          const info = new Uint8Array(fast && fault !== "reset" ? 20 : 22);
           info[12] = 18;
+          if (fault === "romBlocked" || (fast && fault === "protected")) info[0] = 1;
           reply(0, info);
         } else if (op === 10) {
           const address = new DataView(frame.buffer, frame.byteOffset).getUint32(9, true);
+          assert.notEqual(address, 0x40001000);
+          if (address === 0x5012d044 && (fault === "swap" && port.opens.length > 1 || fast && fault === "changed")) {
+            return reply(0x0202);
+          }
           reply(({ 0x5012d04c: 0x32, 0x5012d044: 0x0101, 0x5012d048: 0x0200,
             0x5012d034: 65536, 0x501153fc: 3, 0x5008d058: 0x1940c8 })[address] ?? 0);
-        } else if (op === 5 && baudRate === 460800) input.enqueue(Uint8Array.of(0));
-        else if (op === 6) {
+        } else if (op === 7) {
+          assert.equal(baudRate, 115200);
+          if (++blocks === 3 && fault === "data") return noise();
           reply();
+        } else if (op === 6) {
+          assert.equal(blocks, 3);
+          if (fault === "end") return noise();
+          reply();
+          if (fault === "greeting") return noise();
           input.enqueue(Uint8Array.of(192, 79, 72, 65, 73, 192));
-        } else if ([5, 7, 9, 11].includes(op)) reply();
+        } else if (op === 15) {
+          const rates = new DataView(frame.buffer, frame.byteOffset + 9);
+          assert.equal(rates.getUint32(4, true), 115200);
+          assert.equal(baudRate, 115200);
+          port.changes.push(rates.getUint32(0, true));
+          if (fault === "reject") return reply(0, [], [1, 5]);
+          if (fault === "malformed") return reply(0, [], [0]);
+          if (fault === "lost" && port.changes.length === 1) return;
+          next = port.changes.at(-1);
+          reply();
+        } else if ([5, 9, 11].includes(op)) reply();
         else assert.fail(`unexpected command ${op}`);
       } });
     },
     async close() { this.readable = this.writable = null; },
   };
-  const trace = new SerialTrace();
-  const unit = makeDevice(port, trace);
-  try {
+}
+
+test("Web Serial starts the stub at 115200 and confirms each new link before SPI, without writing", async () => {
+  for (const [fault, rates, changes] of [
+    [null, [115200, 921600], [921600]],
+    ["lost", [115200, 115200, 460800], [921600, 460800]],
+    ["fallback", [115200, 921600, 115200, 460800, 115200, 230400], [921600, 460800, 230400]],
+    ["slow", [115200, 921600, 115200, 460800, 115200, 230400, 115200], [921600, 460800, 230400]],
+  ]) {
+    const port = serialPort(fault);
+    const trace = new SerialTrace();
+    const unit = makeDevice(port, trace);
     const board = await unit.identify();
-    assert.equal(board.revision, 302);
-    assert.deepEqual(opens, [921600, 460800, 230400]);
-    assert.equal(unit.baudrate, 230400);
-    const report = trace.lines.join("\n");
-    assert.match(report, /5x invalid packet head \(0x0\) after 3\/8 replies/);
-    assert.match(report, /RAM stub: invalid packet head \(0x0\)/);
-    assert.match(report, /Requested 230400, configured 230400 .*link OK/);
-    assert.match(report, /P4 identity \d+, Flash power \d+, RAM stub \d+, Flash ID \d+, Flash setup \d+/);
-    assert.ok(!report.includes(board.id));
-  } finally {
     await unit.close();
+    assert.deepEqual(port.opens, rates);
+    assert.deepEqual(port.changes, changes);
+    assert.deepEqual(port.security, rates.filter(rate => fault !== "fallback" || rate !== 460800));
+    assert.equal(unit.baudrate, rates.at(-1));
+    const report = trace.lines.join("\n");
+    assert.match(report, new RegExp(`ROM 115200 \\| Requested ${unit.baudrate}, configured ${unit.baudrate} .*link OK`));
+    assert.match(report, /RAM data 3 \d+, MEM_END \d+, OHAI \d+, Stub interface \d+, Baud ACK \d+, Host baud \d+/);
+    if (fault === "lost") assert.match(report, /Requested 921600, configured 115200 .*Baud ACK: timeout before packet/);
+    if (fault === "fallback") {
+      assert.match(report, /1x invalid packet head \(0x0\) after 3\/8 replies/);
+      assert.match(report, /Stub security after reopen: invalid packet head \(0x0\)/);
+      assert.match(report, /Requested 460800, configured none .*Host baud: NetworkError/);
+    }
+    assert.ok(!report.includes(board.id));
+  }
+});
+
+test("Web Serial stops on startup, malformed ACK, reset, identity or security failures", async () => {
+  for (const [fault, stage, reason, rates] of [
+    ["romBlocked", "ROM security", /secure boot/],
+    ["data", "RAM data 3", /Invalid head/],
+    ["end", "MEM_END", /Invalid head/],
+    ["greeting", "OHAI", /Invalid head/],
+    ["reject", "Baud ACK", /Invalid baud change response/],
+    ["malformed", "Baud ACK", /Invalid baud change response/],
+    ["reset", "Stub security after reopen", /security information/, [115200, 921600]],
+    ["protected", "Stub security after reopen", /secure boot/, [115200, 921600]],
+    ["changed", "Flash ID", /identity changed/, [115200, 921600]],
+    ["swap", "P4 identity", /identity changed/, [115200, 921600, 115200]],
+  ]) {
+    const port = serialPort(fault);
+    const trace = new SerialTrace();
+    const unit = makeDevice(port, trace);
+    await assert.rejects(unit.identify(), reason);
+    await unit.close();
+    assert.deepEqual(port.opens, rates ?? [115200]);
+    assert.equal(unit.step, stage);
+    assert.ok(trace.lines.at(-3).includes(`${stage}:`));
+    assert.doesNotMatch(trace.lines.join("\n"), /secure boot|flags|02:00:|Unsupported rate/);
   }
 });
 
@@ -549,8 +572,8 @@ test("a rejected port never proceeds to board checks or retries denied access", 
         throw new DOMException("Can't open", denied ? "SecurityError" : "NotSupportedError");
       },
     });
-    await assert.rejects(unit.identify(), denied ? /Can't open/ : /921600, 460800, 230400 or 115200 baud/);
-    assert.deepEqual(opens, denied ? [921600] : [921600, 460800, 230400, 115200]);
+    await assert.rejects(unit.identify(), /Can't open/);
+    assert.deepEqual(opens, [115200]);
   }
 });
 
