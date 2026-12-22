@@ -45,6 +45,16 @@ async function prepareRom(loader, previous) {
   return { id, revision };
 }
 
+function flashIdError(id) {
+  // RDID requests 24 bits, but esptool-js returns the whole SPI_W0 register.
+  if (!Number.isInteger(id) || id < 0 || id > 0xffffff) return "malformed 24-bit ID";
+  if (id === 0) return "all zeros";
+  if (id === 0xffffff) return "all ones";
+  if (id === 0xffff3f) return "no flash response";
+  if ((id & 0xff) === 0 || (id & 0xff) === 0xff) return "invalid manufacturer";
+  return null;
+}
+
 export class P4Loader extends ESPLoader {
   // changeBaud() can reset into ROM and call connect(..., false) before
   // reloading the stub. Recheck the board and restore P4 flash power first.
@@ -53,7 +63,7 @@ export class P4Loader extends ESPLoader {
     this.board = await prepareRom(this, this.board);
   }
 
-  async checkFlash(id) {
+  async probeFlash(id) {
     requireCheck(this.IS_STUB === true, "P4 RAM stub is not running after the serial speed change.");
     requireCheck(this.FLASH_WRITE_SIZE === WRITE_BLOCK,
       "Expected a 16 KiB flash write block size. Use the upper USB TO UART port.");
@@ -66,17 +76,34 @@ export class P4Loader extends ESPLoader {
     }
     requireCheck(current === id,
       "Device identity changed after loading the RAM stub. Reconnect the original handheld.");
-    // Use esptool-js's detectFlashSize mapping but distinguish a silent bus
-    // from an unknown density without displaying a device identifier.
-    let flash;
     try {
-      flash = await this.readFlashId();
+      return await this.readFlashId();
     } catch (cause) {
       throw new Error(`SPI flash probe failed at ${speed} baud. Reconnect USB.`, { cause });
     }
-    const response = flash === 0 ? "all zeros" : flash === 0xffffff ? "all ones" : "invalid";
-    requireCheck(Number.isInteger(flash) && flash > 0 && flash < 0xffffff && flash !== 0xffff3f,
-      `No valid SPI flash response (${response}) at ${speed} baud. See USB help.`);
+  }
+
+  async checkFlash(id, { recover = false } = {}) {
+    const speed = this.transport.baudrate;
+    let flash = await this.probeFlash(id);
+    if (recover && flashIdError(flash)) {
+      // The stub already greeted us. Don't replay ROM SYNC or P4 power-up.
+      // Use default SPI pins and esptool 5.6's volatile NOR reset for warm re-entry.
+      try {
+        await this.transport.drainInput();
+        await this.flashSpiAttach(0);
+        await this.runSpiflashCommand(0x66, new Uint8Array(), 0);
+        await this.runSpiflashCommand(0x99, new Uint8Array(), 0);
+        await new Promise(resolve => setTimeout(resolve, 1));
+      } catch (cause) {
+        throw new Error(`Couldn’t reinitialize SPI flash at ${speed} baud. See USB help.`, { cause });
+      }
+      flash = await this.probeFlash(id);
+    }
+    const error = flashIdError(flash);
+    requireCheck(!error, `SPI probe failed (${error}) at ${speed} baud. See USB help.`);
+    // Adesto encodes density in a different byte; its IDs cannot use this map.
+    requireCheck((flash & 0xff) !== 0x1f, "Unsupported flash type. Cannot confirm 32 MB.");
     const density = flash >>> 16;
     const capacity = this.DETECTED_FLASH_SIZES[density];
     requireCheck(capacity, `Unknown flash capacity code 0x${density.toString(16)} at ${speed} baud. Expected 32 MB.`);
@@ -88,7 +115,7 @@ export class P4Loader extends ESPLoader {
     await this.runStub();
     requireCheck(this.IS_STUB === true, "P4 RAM stub did not start. Reconnect USB.");
     await this.changeBaud();
-    await this.checkFlash(this.board.id);
+    await this.checkFlash(this.board.id, { recover: true });
     // esptool-js does not send esptool's SPI_SET_PARAMS. The LittleFS region
     // crosses the 16 MiB boundary. Configure the stub in RAM.
     const params = new DataView(new ArrayBuffer(24));

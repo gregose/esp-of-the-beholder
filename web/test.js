@@ -309,10 +309,7 @@ test("post-stub checks distinguish each blocker without revealing board identity
     [r => r.changeBaud = () => { r.chip.readMac = () => "02:00:00:00:00:02"; }, /identity changed/],
     [r => r.changeBaud = () => { r.chip.readMac = () => { throw Error("02:00:00:00:00:02"); }; }, /recheck device identity/],
     [r => r.readFlashId = () => { throw Error("1940c8"); }, /SPI flash probe failed/],
-    [r => r.readFlashId = () => 0, /all zeros.*921600 baud/],
-    [r => r.readFlashId = () => 0xffffff, /all ones.*921600 baud/],
-    [r => r.readFlashId = () => 0xffff3f, /No valid SPI flash response/],
-    [r => r.readFlashId = () => 0x011940c8, /No valid SPI flash response/],
+    [r => r.readFlashId = () => 0x19401f, /Unsupported flash type/],
     [r => r.readFlashId = () => 0x7f40c8, /capacity code 0x7f/],
     [r => r.readFlashId = () => 0x1840c8, /Detected 16MB/],
     [r => r.readFlashId = () => 0x1a40c8, /Detected 64MB/],
@@ -333,6 +330,47 @@ test("post-stub checks distinguish each blocker without revealing board identity
   loader.readFlashId = () => 0x3940c8;
   await loader.checkFlash(id);
   await assert.rejects(loader.checkFlash("other"), /identity changed/);
+  loader.readFlashId = () => 0xffff3f;
+  await assert.rejects(loader.checkFlash(id), /no flash response/);
+});
+
+test("only an invalid preflight ID can trigger one SPI reattach, NOR reset and fresh same-board probe", async () => {
+  for (const [second, reason] of [
+    [0x1940c8, null], [0, /all zeros/], [0xffffff, /all ones/], [0xffff3f, /no flash response/],
+    [0x011940c8, /malformed 24-bit ID/], [0xff1940c8 | 0, /malformed 24-bit ID/],
+    [0x194000, /invalid manufacturer/], [0x1940ff, /invalid manufacturer/],
+    [0x1840c8, /Detected 16MB/], [0x7f40c8, /Unknown flash capacity/],
+    ["changed", /Device identity changed/], ["attach failed", /reinitialize SPI/],
+  ]) {
+    const loader = rom();
+    const events = [];
+    loader.transport.drainInput = () => events.push("drain");
+    loader.chip.readMac = () => {
+      events.push("identity");
+      return second === "changed" && events.includes(0x99) ? "02:00:00:00:00:02" : "02:00:00:00:00:01";
+    };
+    loader.checkCommand = (_, op, data) => {
+      if (op === 0x0b) return events.push("setup");
+      assert.equal(op, 0x0d);
+      assert.deepEqual(data, new Uint8Array(4));
+      events.push("attach");
+      if (second === "attach failed") throw new Error("SPI attach failed");
+    };
+    delete loader.readFlashId;
+    loader.runSpiflashCommand = (op, data, bits) => {
+      events.push(op);
+      assert.equal(data.length, 0);
+      assert.equal(bits, op === 0x9f ? 24 : 0);
+      return events.includes(0x99) ? second : 0xffff3f;
+    };
+    if (reason) await assert.rejects(loader.identify(), reason);
+    else await loader.identify();
+    const expected = ["identity", "identity", 0x9f, "drain", "attach"];
+    if (second !== "attach failed") expected.push(0x66, 0x99, "identity");
+    if (second !== "attach failed" && second !== "changed") expected.push(0x9f);
+    if (!reason) expected.push("setup");
+    assert.deepEqual(events, expected);
+  }
 });
 
 test("the pinned baud fallback rechecks ROM identity and powers flash before reloading the stub", async () => {
