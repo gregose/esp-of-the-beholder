@@ -79,14 +79,14 @@
 | [Touch controls](docs/touch-controls.md) | Every gesture, the swipe pad and the compass automap |
 | [On-screen keyboard](docs/touch-keyboard.md) | How the native keyboard works and where it appears |
 | [Boot splash and game selector](docs/boot-ux.md) | Continue-or-title behavior, quitting and save tracking |
-| [Build and hardware guide](docs/build.md) | Building, the browser installer, flashing, screenshots and device testing |
+| [Development guide](docs/build.md) | Start here for builds, tests, flashing and installer development |
 | [ScummVM source](docs/scummvm.md) | The vendored engine and its [downstream changes](docs/scummvm-downstream.md) |
-| [Decision log](docs/decisions.md) and [serial protocol](docs/serial-protocol.md) | Design history and the host/device protocol |
+| [Architecture](docs/decisions.md) and [serial protocol](docs/serial-protocol.md) | Design boundaries and the host/device protocol |
 
 The roadmap lives in [issue #22](https://github.com/gregose/esp-of-the-beholder/issues/22).
 
 ## ⚖️ Credits and licenses
 
-Powered by [ScummVM](https://www.scummvm.org/) (GPLv3-or-later), vendored at `v2026.4.0`. The installer uses Espressif's esptool-js and the Jacquard 24 and Jersey 25 fonts (SIL OFL 1.1). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for every component.
+Project code is licensed under the [GNU GPL v3 or later](LICENSE). Powered by [ScummVM](https://www.scummvm.org/) (GPLv3-or-later), vendored at `v2026.4.0`. The installer uses Espressif's esptool-js and the Jacquard 24 and Jersey 25 fonts (SIL OFL 1.1). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for component licenses.
 
 *Eye of the Beholder* and *Advanced Dungeons & Dragons* are trademarks of their respective owners. This is an unofficial fan project. No game data is included; bring your own copies of the DOS games.

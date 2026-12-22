@@ -290,7 +290,7 @@ class MemorizeMenuTests(unittest.TestCase):
         return list(counts)[1:]
 
     def tap_a_b_b(self):
-        # Greg's report: tap spell A (row 1), then B (row 3) twice. Between
+        # Tap spell A (row 1), then B (row 3) twice. Between
         # taps the pointer rests where the finger lifted, as on the device.
         return [tap(1), idle(row(1)), tap(3), idle(row(3)), tap(3), idle(row(3))]
 
