@@ -31,21 +31,38 @@
     <path fill="#fff4a8" d="M15 28v-5h3v-4h2v4h1v5Z"/>
     <path fill="#ffde8b" d="M6 11h2v3H6Zm21-5h2v2h-2Z"/>
   </symbol>
-  <symbol id="ruby" viewBox="0 0 22 22" shape-rendering="crispEdges">
-    <path fill="#817b71" d="M8 0h6v2h3v1h2v2h1v3h2v6h-2v3h-1v2h-2v1h-3v2H8v-2H5v-1H3v-2H2v-3H0V8h2V5h1V3h2V2h3Z"/>
-    <path fill="#100d18" d="M8 0h6v2h3v1h2v2h1v3h2v5h-2v3h-2v2h-2v1h-3v2H8v-2H5v-1H3v-2H2v-3H0V8h2V5h1V3h2V2h3Z"/>
-    <path fill="#874321" d="M8 2h6v2h4v4h2v6h-2v3h-2v1h-2v2H8v-2H6v-1H4v-3H2V8h2V4h4Z"/>
-    <path fill="#dea045" d="M8 2h6v2h3v1h1v3h-2v1H4V8H3V5h1V4h4ZM2 9h2v4H2Zm16 0h2v3h-2ZM4 14h2v2h2v2H6v-1H4Zm12 0h2v2h-2v2h-2v-2h2Zm-7 4h4v1H9Z"/>
-    <path fill="#ffe79b" d="M8 2h5v1H8ZM4 4h3v1H5v2H3V5h1Zm11 0h2v1h-2ZM2 9h2v2H2Zm16 0h1v2h-1ZM4 14h1v2H4Zm12 1h1v1h-1Zm-6 3h2v1h-2Z"/>
-    <path fill="#3f1c1e" d="M8 3h6v2h2v1h1v2h2v1h-1v4h1v1h-2v2h-1v1h-2v2h-1v-1H9v1H8v-2H6v-1H5v-2H3v-1h1V9H3V8h2V6h1V5h2Z"/>
-    <path fill="#5f082c" d="M8 4h6v2h2v2h2v6h-2v2h-2v2H8v-2H6v-2H4V8h2V6h2Z"/>
-    <path fill="#ad0c38" d="M8 4h6v2h2v3h2v2h-2v3h-2v2h-2v1H8v-2H6v-2H4V8h2V6h2Z"/>
-    <path fill="#f22b42" d="M8 4h6v2h-2v2h2v2h-2v3H8v-2H5V8h1V6h2Zm8 4h2v3h-2Zm0 4h1v2h-2v2h-2v1H9v-1h2v-2h3v-1h2Z"/>
-    <path fill="#ff795f" d="M8 4h5v1h-2v1H9v2H7v2H5V8h1V6h2Zm4 4h2v1h-2Zm2 5h2v1h-1v1h-2v-1h1Z"/>
-    <path fill="#8a0b34" d="M4 11h3v2h2v2H6v-1H5v-1H4Zm11-5h1v2h-2V7h1Zm-3 5h3v2h-2v1h-2v-1h1Z"/>
-    <path fill="#fff2bb" d="M8 5h2v2H8ZM6 8h1v1H6Zm8 5h1v1h-1Z"/>
-    <path fill="#efa843" d="M5 5h2v2H5Zm10 0h2v2h-2ZM5 15h2v2H5Zm10 0h2v2h-2Z"/>
-    <path fill="#fff0ac" d="M5 5h1v1H5Zm10 0h1v1h-1ZM5 15h1v1H5Zm10 0h1v1h-1Z"/>
+  <symbol id="ruby" viewBox="0 0 25 25" shape-rendering="crispEdges">
+    <defs>
+      <path id="slope" d="M12 0h1v13H0v-1h1V11h1V10h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V2h1V1h1Z"/>
+      <g id="socket-half">
+        <use href="#slope"/>
+        <use href="#slope" transform="translate(25) scale(-1 1)"/>
+      </g>
+      <path id="facet" d="M12 2h1v11H2v-1h1V11h1V10h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1Z"/>
+    </defs>
+    <use href="#socket-half" fill="#777176" transform="translate(0 26) scale(1 -1)"/>
+    <use href="#socket-half" fill="#0b0812" transform="translate(0 25) scale(1 -1)"/>
+    <use href="#socket-half" fill="#0b0812"/>
+    <use href="#facet" fill="#730329" transform="rotate(180 12.5 12.5)"/>
+    <use href="#facet" fill="#b20932" transform="rotate(270 12.5 12.5)"/>
+    <use href="#facet" fill="#ce0536" transform="rotate(90 12.5 12.5)"/>
+    <use href="#facet" fill="#ff626a"/>
+    <path fill="#ffabb0" d="M12 2h1v5h-1v1h-2v1H8V8h1V6h1V5h1V4h1ZM2 12h2v-1h2v-1h2v3H2Z"/>
+    <path fill="#ff4050" d="M13 3h1v2h1v2h1v2h-3Zm3 7h3v1h2v1h2v1h-7Z"/>
+    <path fill="#680425" d="M3 13h7v3H8v-1H6v-1H4v-1Z"/>
+    <path fill="#f61a40" d="M10 16h3v7h-1v-2h-1v-2h-1Zm3 5h1v-2h2v-2h2v-2h2v-2h2v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1Z"/>
+    <path fill="#fb1038" d="M12 7h1v1h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1h1v-1h1v-1h1V9h1V8h1Z"/>
+    <path fill="#d10839" d="M17 12h1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v-3h2v-1h2v-1h1Z"/>
+    <path fill="#fff0df" d="M11 7h2v1h-1v1h-1v2H9V9h1V8h1Z"/>
+    <g id="claw">
+      <path fill="#210e1b" d="M5 4h3v2h1v2H8v1H6V8H4V5h1Z"/>
+      <path fill="#a05220" d="M5 5h2v1h1v2H6V7H5Z"/>
+      <path fill="#efaa45" d="M5 5h2v1h1v1H6v-1H5Z"/>
+      <path fill="#fff1ac" d="M5 5h1v1h1v1H6V6H5Z"/>
+    </g>
+    <use href="#claw" transform="rotate(90 12.5 12.5)"/>
+    <use href="#claw" transform="rotate(180 12.5 12.5)"/>
+    <use href="#claw" transform="rotate(270 12.5 12.5)"/>
   </symbol>
   <symbol id="corner" viewBox="0 0 32 32" shape-rendering="crispEdges">
     <g id="rail">

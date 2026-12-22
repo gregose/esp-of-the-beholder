@@ -60,11 +60,12 @@ small { display: block; line-height: 1.28 }
     0 0 0 3px #5c5449, 0 22px 45px #000b;
 }
 /* Center on each flex row, but measure the inset from the stone frame. */
-.ruby { position: absolute; width: 44px; --inset: 19px; pointer-events: none }
+.ruby { position: absolute; width: 50px; --inset: 16px; pointer-events: none }
 .ruby:first-child { left: var(--inset) }
 .ruby:last-child { right: var(--inset) }
-nav .ruby { transform: translateY(-2px) }
+nav .ruby { transform: translateY(-4px) }
 .ruby svg { width: 100%; aspect-ratio: 1 }
+.ruby .glint { left: 46%; top: 46% }
 #treasure { position: relative }
 #treasure .glint { top: 54% }
 .glint {
@@ -334,7 +335,7 @@ code, #files small { font: inherit; color: #addcc4 }
 @media (max-width: 850px) {
   #gate { padding: 14px 10px }
   .panel { --courses: 13; width: min(100%, 574px); display: flex; flex-direction: column; gap: 0; padding: 9px 13px 8px }
-  .ruby { width: 22px; --inset: 11px }
+  .ruby { width: 25px; --inset: 10px }
   .ruby .glint { font-size: 1px }
   .trim svg { width: 32px }
   .brand { font-size: clamp(29px, 9.3vw, 56px); line-height: 1.32; gap: .11em; margin: 4px auto 8px }
@@ -370,7 +371,7 @@ code, #files small { font: inherit; color: #addcc4 }
 }
 @media (max-width: 370px) {
   .panel { padding-inline: 10px }
-  .ruby { width: 18px; --inset: 10px }
+  .ruby { width: 19px; --inset: 10px }
   .leaf { padding-inline: 7px }
   .board svg { width: 39px }
   .stage { min-height: 16rem; margin-inline: -6px; padding-inline: 6px }
