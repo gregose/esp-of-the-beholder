@@ -2,6 +2,7 @@
 import { loadBuild, requireCheck } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
 import { FAST_BAUD, makeDevice, prepare } from "./device.js";
+import { SerialTrace } from "./serial_trace.js";
 import { lightTorches, openTreasure } from "./torches.js";
 
 const byId = id => document.getElementById(id);
@@ -15,6 +16,11 @@ const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
 const SELECT = 0, CONNECT = 1, CHECK = 2, WRITE = 3, VERIFY = 4;
 const supported = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
+const debug = new URLSearchParams(location.search).get("debug") === "1";
+const copyTrace = byId("copy-trace");
+const showTrace = byId("show-trace");
+const output = byId("trace");
+let trace;
 let build, device, prepared, retry;
 let mode;
 let room = SELECT;
@@ -52,11 +58,43 @@ function linkSpeed() {
   return `${device.baudrate} baud${device.baudrate === FAST_BAUD ? "" : " (fallback)"}`;
 }
 
+function expandTrace(open) {
+  output.hidden = !open;
+  showTrace.setAttribute("aria-expanded", String(open));
+  showTrace.textContent = open ? "Hide USB trace" : "Show USB trace";
+}
+
+function renderTrace() {
+  output.textContent = trace.lines.join("\n");
+  copyTrace.hidden = showTrace.hidden = !output.textContent;
+  const message = output.textContent ? "USB trace stays in this tab." : "Collecting USB trace…";
+  if (byId("trace-status").textContent !== message) byId("trace-status").textContent = message;
+}
+
+byId("diagnostics").hidden = !debug;
+showTrace.onclick = () => expandTrace(output.hidden);
+copyTrace.onclick = async () => {
+  const text = output.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (output.textContent === text) byId("trace-status").textContent = "Trace copied.";
+  } catch {
+    expandTrace(true);
+    output.focus();
+    window.getSelection().selectAllChildren(output);
+    byId("trace-status").textContent = "Press Ctrl+C or ⌘C to copy the selected trace.";
+  }
+};
+
 function progress(done, total) {
   clearTimeout(waiting);
   if (!done) transferStarted = performance.now();
   const elapsed = performance.now() - transferStarted;
   const rate = done && elapsed > 0 ? `${(done * 1000 / elapsed / 1024).toFixed(1)} KiB/s avg` : "Measuring…";
+  if (trace) {
+    trace.transfer(done, total, elapsed, rate);
+    renderTrace();
+  }
   byId("meter").hidden = false;
   byId("progress").max = total;
   byId("progress").value = done;
@@ -146,11 +184,17 @@ async function connect() {
   erase.checked = false;
   stage(CONNECT);
   status("Select the ESP32-P4 serial port.");
+  if (debug) {
+    trace = new SerialTrace();
+    expandTrace(false);
+    renderTrace();
+  }
   const port = await navigator.serial.requestPort();
-  device = makeDevice(port);
+  device = makeDevice(port, trace);
   stage(CHECK);
   status("Identifying the board and flash…");
   prepared = await prepare(device, build, mode, progress, retry, status);
+  trace?.lines.push(`${mode === "app" ? "Update (partition checked)" : "First-time install"}: preflight passed at ${device.baudrate} baud`);
   const { revision } = prepared;
   const identity = `ESP32-P4 v${Math.floor(revision / 100)}.${revision % 100} · 32 MB · ${linkSpeed()}`;
   status(mode === "app" ? `${identity}. Update assumes a compatible installation.` : identity);
@@ -160,18 +204,27 @@ async function write() {
   status("Rechecking the board before writing…");
   await prepared.flash(erase.checked, receipt => {
     retry = receipt;
+    if (trace) {
+      trace.startWrite();
+      renderTrace();
+    }
     stage(WRITE);
     status("Writing firmware…");
   }, () => {
     stage(VERIFY);
     status(`Verifying the checksum on the board at ${linkSpeed()}… Keep USB connected.`);
   });
+  if (trace) {
+    trace.lines.push("Verification: checksum matched");
+    renderTrace();
+  }
   retry = null;
   status("Restarting…");
   let boot;
   try {
     boot = await device.restart(build.manifest.revision);
   } catch (error) {
+    trace?.failure("Startup unconfirmed", error);
     status(`Write verified. Startup unconfirmed: ${error.message} Check the screen.`, true);
     return;
   }
@@ -189,6 +242,11 @@ async function run(operation) {
   try {
     result = await operation();
   } catch (error) {
+    if (trace && operation === goBack) trace.failure("USB close", error);
+    else if (trace && (!trace.lines.length || trace.identified || device?.step === "USB close")) {
+      trace.failure(device?.step ?? "Port selection", error);
+      if (room === WRITE) trace.lines.push("Verification: not started");
+    }
     if (operation === goBack) {
       status(`Could not close USB: ${error.message}`, true);
     } else if (room === CONNECT && error.name === "NotFoundError") {
@@ -206,13 +264,16 @@ async function run(operation) {
       try {
         await close();
       } catch (error) {
+        trace?.failure("USB close", error);
         status(`${byId("status").textContent} Could not close USB: ${error.message}`, true);
       }
     }
     busy = false;
+    if (trace) renderTrace();
     if (build) controls();
     else selectFirmware();
     if (operation === goBack && !device && !retry) (build ? modes.elements[0] : access).focus({ preventScroll: true });
+    else if (trace && operation === connect) copyTrace.focus({ preventScroll: true });
     else if (prepared) (mode === "install" ? erase : action).focus({ preventScroll: true });
   }
   if (operation === write && result === "ready" && !device) stopReward = openTreasure(byId("reward"));

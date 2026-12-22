@@ -9,6 +9,7 @@ import { ESPLoader, getStubJsonByChipName } from "esptool-js";
 import { APP, DATA, END, loadBuild, sha, validateManifest, validatePayload } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
 import { bootStatus, makeDevice, P4Loader, prepare } from "./device.js";
+import { SerialTrace } from "./serial_trace.js";
 
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
 const build = await loadBuild(get);
@@ -414,9 +415,9 @@ test("only an invalid preflight ID can trigger one SPI reattach, NOR reset and f
 
 test("Web Serial restarts a noisy preflight at a lower speed but never retries a security block", async () => {
   for (const [rates, noise, persistent] of [
-    [[921600]], [[921600, 460800]], [[921600, 460800, 115200]],
-    [[921600, 460800], true], [[921600, 460800, 115200], true],
-    [[921600, 460800, 115200], true, true],
+    [[921600]], [[921600, 460800]], [[921600, 460800, 230400]],
+    [[921600, 460800], true], [[921600, 460800, 230400], true],
+    [[921600, 460800, 230400, 115200], true], [[921600, 460800, 230400, 115200], true, true],
   ]) {
     const opens = [], commands = [], phases = [];
     const port = {
@@ -447,7 +448,8 @@ test("Web Serial restarts a noisy preflight at a lower speed but never retries a
       },
       async close() { this.readable = this.writable = null; },
     };
-    const unit = makeDevice(port);
+    const trace = new SerialTrace();
+    const unit = makeDevice(port, trace);
     await assert.rejects(unit.identify(message => phases.push(message)), persistent ? /Serial link failed/ : /secure boot/);
     assert.equal(unit.checkpoint, `ROM security (${rates.join(" → ")} baud)`);
     assert.equal(unit.baudrate, rates.at(-1));
@@ -455,6 +457,68 @@ test("Web Serial restarts a noisy preflight at a lower speed but never retries a
     assert.deepEqual(opens, rates);
     assert.deepEqual(commands.filter(([, op]) => op !== 8), (noise ? rates : rates.slice(-1)).map(rate => [rate, 0x14]));
     assert.equal(phases.filter(message => message.includes("fallback")).length, rates.length - 1);
+    const report = trace.lines.join("\n");
+    assert.equal(report.match(/Requested /g).length, rates.length);
+    if (noise) assert.match(report, /ROM security: invalid packet head \(0x0\)/);
+    if (!persistent) assert.match(report, /ROM security: security check blocked/);
+    if (!noise && rates.length > 1) assert.match(report, /resets 1, SYNC 5; 5x timeout before packet after 0\/8 replies/);
+    if (!noise && rates.length === 3) assert.match(report, /Requested 460800, configured none .*Port open: NetworkError/);
+    assert.doesNotMatch(report, /secure boot|flags|0x1a86|0x55d3|Unsupported rate/);
+  }
+});
+
+test("the pinned transport records partial SYNC replies and a clean 230400 recovery without writing", async () => {
+  const opens = [];
+  const port = {
+    getInfo: () => ({}),
+    setSignals: noop,
+    async open({ baudRate }) {
+      opens.push(baudRate);
+      let input;
+      this.readable = new ReadableStream({ start(controller) { input = controller; } });
+      this.writable = new WritableStream({ write(frame) {
+        const op = frame[2];
+        const reply = (word = 0, data = []) => {
+          const packet = Uint8Array.of(192, 1, op, data.length + 2, 0, 0, 0, 0, 0, ...data, 0, 0, 192);
+          new DataView(packet.buffer).setUint32(5, word, true);
+          input.enqueue(packet);
+        };
+        if (op === 8) {
+          for (let i = 0; i < (baudRate === 921600 ? 3 : 8); i++) reply(1);
+          if (baudRate === 921600) input.enqueue(Uint8Array.of(0));
+        } else if (op === 0x14) {
+          const info = new Uint8Array(20);
+          info[12] = 18;
+          reply(0, info);
+        } else if (op === 10) {
+          const address = new DataView(frame.buffer, frame.byteOffset).getUint32(9, true);
+          reply(({ 0x5012d04c: 0x32, 0x5012d044: 0x0101, 0x5012d048: 0x0200,
+            0x5012d034: 65536, 0x501153fc: 3, 0x5008d058: 0x1940c8 })[address] ?? 0);
+        } else if (op === 5 && baudRate === 460800) input.enqueue(Uint8Array.of(0));
+        else if (op === 6) {
+          reply();
+          input.enqueue(Uint8Array.of(192, 79, 72, 65, 73, 192));
+        } else if ([5, 7, 9, 11].includes(op)) reply();
+        else assert.fail(`unexpected command ${op}`);
+      } });
+    },
+    async close() { this.readable = this.writable = null; },
+  };
+  const trace = new SerialTrace();
+  const unit = makeDevice(port, trace);
+  try {
+    const board = await unit.identify();
+    assert.equal(board.revision, 302);
+    assert.deepEqual(opens, [921600, 460800, 230400]);
+    assert.equal(unit.baudrate, 230400);
+    const report = trace.lines.join("\n");
+    assert.match(report, /5x invalid packet head \(0x0\) after 3\/8 replies/);
+    assert.match(report, /RAM stub: invalid packet head \(0x0\)/);
+    assert.match(report, /Requested 230400, configured 230400 .*link OK/);
+    assert.match(report, /P4 identity \d+, Flash power \d+, RAM stub \d+, Flash ID \d+, Flash setup \d+/);
+    assert.ok(!report.includes(board.id));
+  } finally {
+    await unit.close();
   }
 });
 
@@ -485,9 +549,31 @@ test("a rejected port never proceeds to board checks or retries denied access", 
         throw new DOMException("Can't open", denied ? "SecurityError" : "NotSupportedError");
       },
     });
-    await assert.rejects(unit.identify(), denied ? /Can't open/ : /921600, 460800 or 115200 baud/);
-    assert.deepEqual(opens, denied ? [921600] : [921600, 460800, 115200]);
+    await assert.rejects(unit.identify(), denied ? /Can't open/ : /921600, 460800, 230400 or 115200 baud/);
+    assert.deepEqual(opens, denied ? [921600] : [921600, 460800, 230400, 115200]);
   }
+});
+
+test("trace retains reset and browser error categories but never browser or ROM payload text", async () => {
+  const trace = new SerialTrace();
+  const detail = "02:aa:bb:cc:dd:ee /tmp/private.zip";
+  const unit = makeDevice({
+    getInfo: () => ({}),
+    async open() {
+      this.readable = new ReadableStream();
+      this.writable = new WritableStream();
+    },
+    async setSignals() { throw new DOMException(detail, "SecurityError"); },
+    async close() { this.readable = this.writable = null; },
+  }, trace);
+  await assert.rejects(unit.identify(), { name: "SecurityError" });
+  await unit.close();
+  trace.failure("RAM stub", new Error(`Failed to start stub. Unexpected response ${detail}`));
+  trace.failure("USB close", new Error(detail));
+  const report = trace.lines.join("\n");
+  assert.match(report, /Reset: SecurityError\n  resets 1, SYNC 0/);
+  assert.match(report, /RAM stub: unexpected stub greeting/);
+  assert.doesNotMatch(report, /460800|02:aa|private|Unexpected response/);
 });
 
 test("Update uses only the stub checksum for the table and distinguishes missing evidence from a mismatch", async () => {

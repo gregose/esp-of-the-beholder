@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ESPError, ESPLoader, SECURITY_INFO_FLAG_MAP, Transport } from "esptool-js";
 import { flashDigest, requireCheck, TABLE, TABLE_MD5, TABLE_SIZE, validatePayload, WRITE_BLOCK } from "./firmware.js";
+import { linkFailure } from "./serial_trace.js";
 
 export const FAST_BAUD = 921600;
 const ROM_BAUD = 115200;
 
-// Only transport.read() diagnostics from the pinned loader, never a device status.
-function linkFailure(error) {
-  for (let cause = error; cause; cause = cause.cause) {
-    if (!(cause instanceof ESPError)) continue;
-    return /^Invalid head of packet \(0x[\da-f]{1,2}\): Possible serial noise or corruption\.$/.test(cause.message) ||
-      /^Invalid SLIP escape \(0xdb, 0x[\da-f]{1,2}\)$/.test(cause.message) ||
-      cause.message === "Serial data stream stopped: Possible serial noise or corruption." ||
-      cause.message === "No serial data received.";
+class InstallerTransport extends Transport {
+  // readLoop also calls trace() with browser error text when tracing is off.
+  trace(message) {
+    if (this.diagnostics && /^(?:un)?recoverable serial port error:/i.test(message)) this.diagnostics.rxErrors++;
   }
-  return false;
 }
 
 function checkSecurity(info, secureDownloadMode, lastKey) {
@@ -46,7 +42,7 @@ async function prepareRom(loader, expectedId) {
     !loader.IS_STUB && !loader.syncStubDetected,
     "Wrong chip or not in ROM mode. Select the ESP32-P4 USB-to-UART port, never the C6.");
   checkSecurity(await loader.getSecurityInfo(), loader.secureDownloadMode, chip.EFUSE_MAX_KEY);
-  loader.step = "P4 identity";
+  loader.stage("P4 identity");
   const revision = await chip.getChipRevision(loader);
   requireCheck(Number.isInteger(revision) && revision >= 300 && revision <= 399,
     "This build needs ESP32-P4 revision 3.0 through 3.99.");
@@ -57,7 +53,7 @@ async function prepareRom(loader, expectedId) {
     "Unable to identify this device.");
   requireCheck(!expectedId || id === expectedId, "Device identity changed. Reconnect the original handheld.");
   loader.boardId = id;
-  loader.step = "Flash power";
+  loader.stage("Flash power");
   await chip.postConnect(loader);
   return { id, revision };
 }
@@ -74,10 +70,38 @@ export class P4Loader extends ESPLoader {
   // A lost acknowledgment must not cause an automatic replay of a flash block.
   WRITE_BLOCK_ATTEMPTS = 1;
 
+  stage(name) {
+    this.step = name;
+    this.transport.diagnostics?.stage(name);
+  }
+
+  async _connectAttempt(mode, reset) {
+    const trace = this.transport.diagnostics;
+    if (reset && trace) trace.resets++;
+    this.stage("Reset");
+    const result = await super._connectAttempt(mode, reset);
+    // openAndSync discards these ROM observations when it runs out of resets.
+    if (trace && /^Wrong boot mode detected/.test(result)) trace.boot = "wrong boot mode";
+    if (trace && /^Download mode successfully detected/.test(result)) trace.boot = "download mode seen";
+    return result;
+  }
+
   async sync() {
-    const response = await super.sync();
-    this.step = "ROM security";
-    return response;
+    this.stage("ROM sync");
+    const trace = this.transport.diagnostics;
+    if (trace) {
+      trace.syncs++;
+      trace.replies = 0;
+    }
+    try {
+      const response = await super.sync();
+      this.stage("ROM security");
+      return response;
+    } catch (error) {
+      // _connectAttempt consumes the specific cause before retrying SYNC.
+      trace?.missedSync(error);
+      throw error;
+    }
   }
 
   // Don't let esptool-js retry a failed P4 security query as a 12-byte S2
@@ -96,6 +120,7 @@ export class P4Loader extends ESPLoader {
   // esptool-js readReg() otherwise discards the stub's status bytes.
   async readPacket(op, timeout) {
     const packet = await super.readPacket(op, timeout);
+    if (op === 0x08 && this.transport.diagnostics) this.transport.diagnostics.replies++;
     if (this.IS_STUB && op === this.ESP_READ_REG) {
       const status = packet[1];
       requireCheck(status.length === 2 && status[0] === 0, "Invalid RAM stub register response.");
@@ -164,20 +189,19 @@ export class P4Loader extends ESPLoader {
   }
 
   async identify(attempts, expectedId) {
-    this.step = "ROM sync";
+    this.stage("Port open");
     await this.connect("default_reset", attempts);
     const board = await prepareRom(this, expectedId);
-    this.step = "RAM stub";
+    this.stage("RAM stub");
     await this.runStub();
-    this.step = "Flash ID";
+    this.stage("Flash ID");
     await this.checkFlash(board.id, { recover: true });
     // esptool-js does not send esptool's SPI_SET_PARAMS. The LittleFS region
     // crosses the 16 MiB boundary. Configure the stub in RAM.
     const params = new DataView(new ArrayBuffer(24));
     [0, 32 * 1024 * 1024, 65536, 4096, 256, 0xffff].forEach((value, i) => params.setUint32(i * 4, value, true));
-    this.step = "Flash setup";
+    this.stage("Flash setup");
     await this.checkCommand("configure 32 MB SPI flash", 0x0b, new Uint8Array(params.buffer));
-    this.step = "Firmware check";
     return board;
   }
 
@@ -229,36 +253,46 @@ async function restart(transport, revision) {
   }
 }
 
-export function makeDevice(port) {
+export function makeDevice(port, trace) {
   const rates = [];
   let transport, loader;
   return {
     get baudrate() { return transport.baudrate; },
-    get checkpoint() { return `${loader.step} (${rates.join(" → ")} baud)`; },
+    get step() { return loader?.step ?? "Port open"; },
+    get checkpoint() { return `${this.step} (${rates.join(" → ")} baud)`; },
     async identify(phase, expectedId) {
       // Reset into ROM on the same port with a fresh parser and security cache.
       // No partition check, write or verification is inside this retry loop.
-      for (const baudrate of [FAST_BAUD, 460800, ROM_BAUD]) {
+      for (const baudrate of [FAST_BAUD, 460800, 230400, ROM_BAUD]) {
         rates.push(baudrate);
         phase?.(`Connecting at ${baudrate} baud${baudrate === FAST_BAUD ? "" : " (fallback)"}…`);
-        transport = new Transport(port);
+        transport = new InstallerTransport(port);
+        transport.diagnostics = trace;
         loader = new P4Loader({
           transport, baudrate, romBaudrate: baudrate, serialOptions: { bufferSize: 65536 },
           terminal: { clean() {}, write() {}, writeLine() {} },
         });
+        trace?.begin(baudrate);
+        let board;
         try {
-          return await loader.identify(baudrate === ROM_BAUD ? 7 : 1, expectedId);
+          board = await loader.identify(baudrate === ROM_BAUD ? 7 : 1, expectedId);
         } catch (cause) {
-          const opening = loader.step === "ROM sync" && (cause instanceof ESPError ||
+          trace?.finish(transport.baudrate, cause);
+          const opening = ["Port open", "Reset", "ROM sync"].includes(loader.step) && (cause instanceof ESPError ||
             cause.name === "NetworkError" || cause.name === "NotSupportedError");
           if (!opening && !linkFailure(cause)) throw cause;
           if (baudrate === ROM_BAUD) {
             if (!opening) throw new Error("Serial link failed. See USB help.", { cause });
-            throw new Error("Couldn’t connect at 921600, 460800 or 115200 baud. See USB help.", { cause });
+            throw new Error("Couldn’t connect at 921600, 460800, 230400 or 115200 baud. See USB help.", { cause });
           }
           expectedId ??= loader.boardId;
+          loader.step = "USB close";
           if (port.readable || port.writable) await transport.disconnect();
+          continue;
         }
+        trace?.finish(transport.baudrate);
+        loader.step = "Firmware check";
+        return board;
       }
     },
     digest: (address, length) => loader.digest(address, length),

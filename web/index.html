@@ -108,6 +108,12 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
             <button id="copy" class="link" hidden>Copy desktop link</button>
             <span role="status" id="copied"></span>
           </div>
+          <div id="diagnostics" hidden>
+            <small id="trace-status" role="status">USB diagnostics on. Connect to collect a trace.</small>
+            <button id="show-trace" class="link" aria-expanded="false" aria-controls="trace" hidden>Show USB trace</button>
+            <button id="copy-trace" class="link" hidden>Copy trace</button>
+            <pre id="trace" tabindex="0" hidden></pre>
+          </div>
           <ol class="map" aria-label="Installation progress">
             <li title="Select firmware"><svg aria-hidden="true"><use href="panel.svg#chest"/></svg><span>Select firmware</span></li>
             <li title="Connect"><svg aria-hidden="true"><use href="panel.svg#key"/></svg><span>Connect</span></li>

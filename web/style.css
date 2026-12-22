@@ -233,6 +233,17 @@ progress { width: 100%; accent-color: #68da9f }
 #speed { color: #b3ffd2 }
 #estimate { margin-top: 6px; color: #e1d7b9 }
 .link { align-self: center; background: none; text-decoration: underline }
+#diagnostics { margin-block: 8px; color: #b3ffd2 }
+#diagnostics button { min-height: 44px; padding-inline: 12px }
+#trace {
+  margin: 0;
+  padding: 12px;
+  font: .9375rem/1.45 monospace;
+  text-align: left;
+  white-space: pre-wrap;
+  user-select: all;
+  background: #100f16;
+}
 .map { width: 92%; margin: 16px auto 0; list-style: none; isolation: isolate }
 .map li { position: relative; flex: 1 }
 .map li + li::before {
