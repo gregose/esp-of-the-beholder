@@ -1,0 +1,101 @@
+<!doctype html>
+<!--
+README hero banner (#90). Uses the installer artwork in web/ and the
+SCREENSHOT PARTY capture docs/images/dungeon.png. Regenerate
+docs/images/readme-banner.png as described in docs/build.md ("README
+artwork").
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Jacquard; src: url(../web/jacquard-24-latin-400-normal.woff2) format("woff2") }
+@font-face { font-family: Jersey; src: url(../web/jersey-25-latin-400-normal.woff2) format("woff2") }
+:root {
+  --stone: url(../web/stone.png) center / 384px 256px;
+  --recess: 0 -3px #17141c, 0 3px #989184, 3px 0 #847e77, -3px 0 #21202c,
+    0 0 0 5px #121119, inset 0 4px 5px #0a070bcb;
+}
+* { box-sizing: border-box }
+html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden }
+body {
+  display: grid; place-items: center;
+  font: 25px/1.2 Jersey, sans-serif; color: #fce7c4; text-shadow: 2px 2px #080812;
+  background: radial-gradient(ellipse at center, #16212633, #070911df), var(--stone), #10101a;
+  image-rendering: pixelated;
+}
+svg { display: block; height: auto }
+.panel {
+  position: relative; width: 1236px; height: 600px;
+  display: grid; grid-template-columns: 440px minmax(0,1fr); grid-template-rows: auto 1fr; gap: 16px 22px;
+  padding: 4px 26px 24px;
+  background: linear-gradient(#15122222, #07081933), var(--stone);
+  background-size: auto, 384px 192px;
+  border: 4px solid #10101a;
+  box-shadow: inset 4px 4px #999485, inset -5px -5px #282335, inset 0 0 0 9px #191822,
+    0 0 0 3px #5c5449, 0 22px 45px #000b;
+}
+header { grid-column: 1 / -1; position: relative; height: 112px; display: flex; align-items: center; justify-content: center }
+.ruby { position: absolute; top: 26px; width: 52px; filter: drop-shadow(2px 3px #09070d) }
+.ruby:first-child { left: 6px } .ruby:last-child { right: 6px }
+.ruby svg { width: 100%; aspect-ratio: 1 }
+.brand {
+  display: flex; align-items: center; gap: .15em; padding: 0 60px;
+  font: 84px/1.17 Jacquard, serif; white-space: nowrap; color: #ffe483;
+  text-shadow: 0 2px #efa83f, 2px 4px #9e481d, 3px 6px #2c1111, -2px -2px #120e13, 5px 7px 2px #000;
+  background: linear-gradient(90deg, transparent, #100e1b99 15%, #0c0b14bb 50%, #100e1b99 85%, transparent);
+}
+.brand span { font-size: .61em; color: #f5c964 }
+.esp { width: 1.53em; aspect-ratio: 43 / 20; margin-top: .05em; filter: drop-shadow(2px 4px 2px #0d060d) }
+.torch { position: relative; width: 46px; aspect-ratio: 36 / 60; margin: 0 14px; filter: drop-shadow(0 -9px 14px #fd751f) }
+.torch svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.torch .flame { height: 45% }
+.frame { position: relative; border: 6px ridge #af824b; box-shadow: var(--recess), inset 0 0 22px 5px #06050fc9 }
+.trim { position: absolute; inset: -7px; pointer-events: none; z-index: 1; filter: drop-shadow(2px 2px #09070d) }
+.trim svg { position: absolute; top: 0; left: 0; width: 44px; aspect-ratio: 1 }
+.trim svg:nth-child(even) { left: auto; right: 0; transform: scaleX(-1) }
+.trim svg:nth-child(3) { top: auto; bottom: 0; transform: scaleY(-1) }
+.trim svg:last-child { top: auto; bottom: 0; transform: rotate(180deg) }
+.art { background: #161721 center 30% / cover url(../web/dungeon.png) }
+.leaf {
+  min-width: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 16px 24px 22px; text-align: center;
+  background: linear-gradient(100deg, #25293822, #140d1a44), url(../web/iron.png);
+  border: 5px ridge #786955; box-shadow: var(--recess), inset 0 0 35px #070613;
+}
+h1 {
+  margin: 0; display: flex; align-items: center; gap: 16px;
+  font: 46px/1 Jacquard, serif; color: #ffda7b; text-shadow: 0 3px #a05629, 3px 5px #0a0510; white-space: nowrap;
+}
+h1 svg { width: 70px; aspect-ratio: 52 / 12 }
+h1 svg:last-child { transform: scaleX(-1) }
+.screen { width: 520px; height: 330px; background: #000 center / 565px 318px url(images/dungeon.png); image-rendering: auto }
+.screen.frame { border-width: 6px; flex: none }
+p { margin: 0; font-size: 25px; color: #ffedba }
+p b { color: #92ffe0; font-weight: normal }
+</style>
+</head>
+<body>
+<div class="panel">
+  <header>
+    <div class="ruby"><svg><use href="../web/panel.svg#ruby"/></svg></div>
+    <div class="brand">
+      <div class="torch"><svg><use href="../web/panel.svg#torch"/></svg><svg class="flame"><use href="../web/panel.svg#flame"/></svg></div>
+      <svg class="esp"><use href="../web/panel.svg#esp"/></svg>
+      <span>of the</span> Beholder
+      <div class="torch"><svg><use href="../web/panel.svg#torch"/></svg><svg class="flame"><use href="../web/panel.svg#flame"/></svg></div>
+    </div>
+    <div class="ruby"><svg><use href="../web/panel.svg#ruby"/></svg></div>
+  </header>
+  <div class="frame art">
+    <div class="trim"><svg><use href="../web/panel.svg#corner"/></svg><svg><use href="../web/panel.svg#corner"/></svg><svg><use href="../web/panel.svg#corner"/></svg><svg><use href="../web/panel.svg#corner"/></svg></div>
+  </div>
+  <div class="leaf">
+    <h1><svg><use href="../web/panel.svg#wing"/></svg>Into the Sewers of Waterdeep<svg><use href="../web/panel.svg#wing"/></svg></h1>
+    <div class="frame screen"></div>
+    <p>Eye of the Beholder I &amp; II, <b>touch-first</b>, on a 5-inch ESP32-P4</p>
+  </div>
+</div>
+</body>
+</html>
