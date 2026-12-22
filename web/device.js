@@ -5,6 +5,18 @@ import { flashDigest, requireCheck, TABLE, TABLE_MD5, TABLE_SIZE, validatePayloa
 export const FAST_BAUD = 921600;
 const ROM_BAUD = 115200;
 
+// Only transport.read() diagnostics from the pinned loader, never a device status.
+function linkFailure(error) {
+  for (let cause = error; cause; cause = cause.cause) {
+    if (!(cause instanceof ESPError)) continue;
+    return /^Invalid head of packet \(0x[\da-f]{1,2}\): Possible serial noise or corruption\.$/.test(cause.message) ||
+      /^Invalid SLIP escape \(0xdb, 0x[\da-f]{1,2}\)$/.test(cause.message) ||
+      cause.message === "Serial data stream stopped: Possible serial noise or corruption." ||
+      cause.message === "No serial data received.";
+  }
+  return false;
+}
+
 function checkSecurity(info, secureDownloadMode, lastKey) {
   requireCheck(info?.chipId === 18, "P4 security response has no matching chip type. Reconnect USB.");
   const { flags, flashCryptCnt, keyPurposes, apiVersion } = info;
@@ -28,12 +40,13 @@ function checkSecurity(info, secureDownloadMode, lastKey) {
   requireCheck(!reasons.length, `P4 security check blocked: ${reasons.join(", ")}. See USB help.`);
 }
 
-async function prepareRom(loader) {
+async function prepareRom(loader, expectedId) {
   const chip = loader.chip;
   requireCheck(chip?.CHIP_NAME === "ESP32-P4" && chip.IMAGE_CHIP_ID === 18 &&
     !loader.IS_STUB && !loader.syncStubDetected,
     "Wrong chip or not in ROM mode. Select the ESP32-P4 USB-to-UART port, never the C6.");
   checkSecurity(await loader.getSecurityInfo(), loader.secureDownloadMode, chip.EFUSE_MAX_KEY);
+  loader.step = "P4 identity";
   const revision = await chip.getChipRevision(loader);
   requireCheck(Number.isInteger(revision) && revision >= 300 && revision <= 399,
     "This build needs ESP32-P4 revision 3.0 through 3.99.");
@@ -42,6 +55,9 @@ async function prepareRom(loader) {
   const id = await chip.readMac(loader);
   requireCheck(/^([a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(id) && !/^(00:){5}00$|^(ff:){5}ff$/i.test(id),
     "Unable to identify this device.");
+  requireCheck(!expectedId || id === expectedId, "Device identity changed. Reconnect the original handheld.");
+  loader.boardId = id;
+  loader.step = "Flash power";
   await chip.postConnect(loader);
   return { id, revision };
 }
@@ -55,11 +71,26 @@ function flashIdError(id) {
 }
 
 export class P4Loader extends ESPLoader {
-  // Once SYNC succeeds, never treat a subsequent device check as a speed failure.
+  // A lost acknowledgment must not cause an automatic replay of a flash block.
+  WRITE_BLOCK_ATTEMPTS = 1;
+
   async sync() {
     const response = await super.sync();
-    this.synced = true;
+    this.step = "ROM security";
     return response;
+  }
+
+  // Don't let esptool-js retry a failed P4 security query as a 12-byte S2
+  // response or reconnect to probe a legacy magic register at the same rate.
+  async checkCommand(name, op, ...args) {
+    if (op !== this.ESP_GET_SECURITY_INFO) return super.checkCommand(name, op, ...args);
+    if (this.securityFailure) throw this.securityFailure;
+    try {
+      return await super.checkCommand(name, op, ...args);
+    } catch (cause) {
+      this.securityFailure = new Error("Could not read P4 security information.", { cause });
+      throw this.securityFailure;
+    }
   }
 
   // esptool-js readReg() otherwise discards the stub's status bytes.
@@ -132,20 +163,26 @@ export class P4Loader extends ESPLoader {
     }
   }
 
-  async identify(attempts) {
+  async identify(attempts, expectedId) {
+    this.step = "ROM sync";
     await this.connect("default_reset", attempts);
-    const board = await prepareRom(this);
+    const board = await prepareRom(this, expectedId);
+    this.step = "RAM stub";
     await this.runStub();
+    this.step = "Flash ID";
     await this.checkFlash(board.id, { recover: true });
     // esptool-js does not send esptool's SPI_SET_PARAMS. The LittleFS region
     // crosses the 16 MiB boundary. Configure the stub in RAM.
     const params = new DataView(new ArrayBuffer(24));
     [0, 32 * 1024 * 1024, 65536, 4096, 256, 0xffff].forEach((value, i) => params.setUint32(i * 4, value, true));
+    this.step = "Flash setup";
     await this.checkCommand("configure 32 MB SPI flash", 0x0b, new Uint8Array(params.buffer));
+    this.step = "Firmware check";
     return board;
   }
 
   async digest(address, length) {
+    this.step = address === TABLE ? "Partition table" : "Verification";
     requireCheck(this.IS_STUB === true, "P4 RAM stub unavailable for verification.");
     const label = address === TABLE ? "partition table checksum" : "on-board checksum";
     let result;
@@ -193,34 +230,42 @@ async function restart(transport, revision) {
 }
 
 export function makeDevice(port) {
-  const transport = new Transport(port);
-  let loader;
+  const rates = [];
+  let transport, loader;
   return {
     get baudrate() { return transport.baudrate; },
-    async identify(phase) {
-      // P4 ROM detects the speed from SYNC. Keep that port open through the
-      // stub and verification: changing baud in Web Serial can reset the P4.
+    get checkpoint() { return `${loader.step} (${rates.join(" → ")} baud)`; },
+    async identify(phase, expectedId) {
+      // Reset into ROM on the same port with a fresh parser and security cache.
+      // No partition check, write or verification is inside this retry loop.
       for (const baudrate of [FAST_BAUD, 460800, ROM_BAUD]) {
+        rates.push(baudrate);
         phase?.(`Connecting at ${baudrate} baud${baudrate === FAST_BAUD ? "" : " (fallback)"}…`);
+        transport = new Transport(port);
         loader = new P4Loader({
           transport, baudrate, romBaudrate: baudrate, serialOptions: { bufferSize: 65536 },
           terminal: { clean() {}, write() {}, writeLine() {} },
         });
         try {
-          return await loader.identify(baudrate === ROM_BAUD ? 7 : 1);
+          return await loader.identify(baudrate === ROM_BAUD ? 7 : 1, expectedId);
         } catch (cause) {
-          if (loader.synced || !(cause instanceof ESPError ||
-            cause.name === "NetworkError" || cause.name === "NotSupportedError")) throw cause;
+          const opening = loader.step === "ROM sync" && (cause instanceof ESPError ||
+            cause.name === "NetworkError" || cause.name === "NotSupportedError");
+          if (!opening && !linkFailure(cause)) throw cause;
           if (baudrate === ROM_BAUD) {
+            if (!opening) throw new Error("Serial link failed. See USB help.", { cause });
             throw new Error("Couldn’t connect at 921600, 460800 or 115200 baud. See USB help.", { cause });
           }
+          expectedId ??= loader.boardId;
           if (port.readable || port.writable) await transport.disconnect();
         }
       }
     },
     digest: (address, length) => loader.digest(address, length),
     async write(id, address, data, progress, begin) {
+      loader.step = "Final board check";
       await loader.checkFlash(id);
+      loader.step = "Write";
       begin();
       await loader.writeFlash({
         fileArray: [{ address, data }], flashSize: "keep", flashFreq: "keep", flashMode: "keep",
@@ -237,7 +282,7 @@ export function makeDevice(port) {
 // A session owns exactly one board, mode and pinned payload. Connecting never writes.
 export async function prepare(device, build, mode, progress, retry, phase) {
   const { manifest, folder, get } = build;
-  const { id, revision } = await device.identify(phase);
+  const { id, revision } = await device.identify(phase, retry?.id);
   requireCheck(mode === "app" || (mode === "install" && !retry), "Invalid install mode.");
   const file = manifest.files[mode];
   requireCheck(!retry || (id === retry.id && retry.hash === file.sha256),

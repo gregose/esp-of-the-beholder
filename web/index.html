@@ -154,7 +154,8 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
       <p>If the P4 security check blocks flashing, stop and report the message. Don’t change security settings or switch install modes.</p>
       <p>If the SPI probe fails, stop and report the full message, including any RDID values and baud rate. Don’t share a serial log or switch install modes.</p>
       <p><strong>Update</strong> requires a compatible installation. It checks the partition table and replaces only the app. It leaves saves, settings and game data in place without checking their compatibility or identifying the old firmware.</p>
-      <p>Keep USB connected. The counter tracks compressed bytes sent, then the handheld checks the written firmware. A slower connection is marked “fallback”. After a check without a write, power-cycle the board to play.</p>
+      <p>Keep USB connected. If the connection is noisy, the installer may repeat board checks at a slower speed marked “fallback” before offering a write. If it stops, report the step and baud rates shown. After a check without a write, power-cycle the board to play.</p>
+      <p>The counter tracks compressed bytes sent, then the handheld checks the written firmware. A failed transfer or verification never switches speeds or retries automatically.</p>
       <p><strong>Interrupted update?</strong> Keep this tab open. Reconnect the same board to retry the app only. Never use First-time install for recovery: it erases onboard saves.</p>
       <p>Browser verification is still being tested on hardware. If it fails, don’t assume the write failed or reinstall. Report the error and selected build. The checksum verifies the transfer, not the source. Use a trusted build.</p>
       <p><a href="#gate">Back to installer</a></p>

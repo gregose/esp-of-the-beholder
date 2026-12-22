@@ -191,7 +191,8 @@ async function run(operation) {
     } else {
       const advice = retry ? " Keep this tab open and reconnect the same board to retry."
         : room >= WRITE ? " The board may not boot. See USB help." : " Nothing written.";
-      status(`${room >= WRITE ? "Write not verified. " : ""}${error.message}${advice}`, true);
+      const checkpoint = device ? `${device.checkpoint}: ` : "";
+      status(`${room >= WRITE ? "Write not verified. " : ""}${checkpoint}${error.message}${advice}`, true);
     }
     prepared = null;
   } finally {

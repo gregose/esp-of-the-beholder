@@ -412,24 +412,32 @@ test("only an invalid preflight ID can trigger one SPI reattach, NOR reset and f
   }
 });
 
-test("Web Serial tries slower rates only before ROM sync and stops on a protected P4", async () => {
-  for (const rates of [[921600], [921600, 460800], [921600, 460800, 115200]]) {
+test("Web Serial restarts a noisy preflight at a lower speed but never retries a security block", async () => {
+  for (const [rates, noise, persistent] of [
+    [[921600]], [[921600, 460800]], [[921600, 460800, 115200]],
+    [[921600, 460800], true], [[921600, 460800, 115200], true],
+    [[921600, 460800, 115200], true, true],
+  ]) {
     const opens = [], commands = [], phases = [];
     const port = {
       getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x55d3 }),
       setSignals: noop,
       async open({ baudRate }) {
         opens.push(baudRate);
-        if (baudRate === 460800 && rates.length === 3) throw new DOMException("Unsupported rate", "NetworkError");
+        if (!noise && baudRate === 460800 && rates.length === 3) throw new DOMException("Unsupported rate", "NetworkError");
         let input;
         this.readable = new ReadableStream({ start(controller) { input = controller; } });
         this.writable = new WritableStream({ write(frame) {
           const op = frame[2];
           commands.push([baudRate, op]);
-          if (baudRate !== rates.at(-1)) return;
+          if (!noise && baudRate !== rates.at(-1)) return;
           if (op === 8) {
             for (let i = 0; i < 8; i++) input.enqueue(Uint8Array.of(192, 1, op, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 192));
           } else if (op === 0x14) {
+            if (persistent || baudRate !== rates.at(-1)) {
+              input.enqueue(Uint8Array.of(0, 192, 1, op, 0, 192));
+              return;
+            }
             const info = new Uint8Array(24);
             info[0] = 1;
             info[12] = 18;
@@ -440,13 +448,31 @@ test("Web Serial tries slower rates only before ROM sync and stops on a protecte
       async close() { this.readable = this.writable = null; },
     };
     const unit = makeDevice(port);
-    await assert.rejects(unit.identify(message => phases.push(message)), /secure boot/);
+    await assert.rejects(unit.identify(message => phases.push(message)), persistent ? /Serial link failed/ : /secure boot/);
+    assert.equal(unit.checkpoint, `ROM security (${rates.join(" → ")} baud)`);
     assert.equal(unit.baudrate, rates.at(-1));
     await unit.close();
     assert.deepEqual(opens, rates);
-    assert.deepEqual(commands.filter(([, op]) => op !== 8), [[rates.at(-1), 0x14]]);
+    assert.deepEqual(commands.filter(([, op]) => op !== 8), (noise ? rates : rates.slice(-1)).map(rate => [rate, 0x14]));
     assert.equal(phases.filter(message => message.includes("fallback")).length, rates.length - 1);
   }
+});
+
+test("a changed board blocks the new attempt before the stub", async () => {
+  const loader = rom();
+  await assert.rejects(loader.identify(1, "02:00:00:00:00:02"), /identity changed/);
+  assert.equal(loader.IS_STUB, false);
+});
+
+test("a lost write acknowledgment never replays a flash block", async () => {
+  const loader = rom();
+  let sent = 0;
+  delete loader.checkCommand;
+  loader.transport.flushInput = noop;
+  loader.transport.write = () => sent++;
+  loader.transport.read = () => { throw new Error("Lost acknowledgment"); };
+  await assert.rejects(loader.flashDeflBlock(Uint8Array.of(1), 0, 100), /Lost acknowledgment/);
+  assert.equal(sent, 1);
 });
 
 test("a rejected port never proceeds to board checks or retries denied access", async () => {
