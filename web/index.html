@@ -162,15 +162,17 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
         <dt>No USB connection</dt>
         <dd>Use desktop Chrome or Edge and a data cable in the upper USB-C port (USB TO UART). Close other tabs or apps using the port, then select the ESP32-P4.</dd>
         <dt>“Fallback” speed</dt>
-        <dd>Keep USB connected. The transfer will take longer at this speed.</dd>
+        <dd>Keep USB connected. The transfer will take longer.</dd>
         <dt>“Nothing written”</dt>
-        <dd>If a check fails, stop and report the message. Don’t switch modes or change security settings.</dd>
+        <dd>Your firmware and saves are unchanged. Don’t switch modes or change security settings to bypass a failed check.</dd>
         <dt>Update interrupted</dt>
         <dd>Keep this tab open. Choose “Reconnect for app-only retry” and select the same handheld. First-time install erases your saves.</dd>
         <dt>“Write not verified”</dt>
-        <dd>The write may have finished. Report the error and <a href="#downloads">selected build</a> before retrying.</dd>
+        <dd>If the handheld didn’t reply, the installer can’t tell whether the write succeeded.</dd>
+        <dt>“On-board checksum differs”</dt>
+        <dd>The data written to the handheld doesn’t match the selected firmware.</dd>
         <dt>“Startup unconfirmed”</dt>
-        <dd>The write was verified. Check the handheld for “Choose Your Quest” instead of reinstalling.</dd>
+        <dd>The write was verified. If the handheld shows “Choose Your Quest”, you’re done.</dd>
       </dl>
       <p><a href="#gate">Back to installer</a></p>
     </section>
