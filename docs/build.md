@@ -1155,7 +1155,9 @@ not expose this native EOB preference.
 Gameplay, party and save-menu screenshots must come from this save. Greg's
 own saves hold personal character names; never capture, publish or commit
 screenshots of them. The save is a manual EOB save on the Waveshare's
-LittleFS, created and reload-checked on 2026-11-29:
+LittleFS, created and reload-checked on 2026-11-29. The EOB saves were later
+gone, so it was recreated by serial-injected touch into slot 3 on 2026-12-22
+for the README (#90); the Load menu listed it under the Autosave row:
 
 - Game target `eob` (Eye of the Beholder, DOS/English), manual slot 3, file
   `/scummvm-data/saves/eob.003`, label `SCREENSHOT PARTY`.
@@ -1184,6 +1186,55 @@ overwrote LittleFS or on the Sunton (which never had it), recreate it:
 3. Update the slot number here.
 
 Never copy names from Greg's saves, and never commit save files.
+
+**EOB2 screenshot save.** Game target `eob2` (Eye of the Beholder II,
+DOS/English), manual slot 60, file `/scummvm-data/saves/eob2.060`, label
+`SCREENSHOT PARTY`. It holds the same four role names (FIGHTER, CLERIC, MAGE,
+THIEF) at the forest start, and was created on 2026-12-22 with Greg's approval
+by serial-injected touch (#90). Slot 60 keeps it well away from Greg's EOB2
+saves in the low slots. To find it without showing his save names, open the
+Save or Load list and tap ▼ ten times before taking any capture. The page then
+starts at slot 60.
+
+Saving it pointed EOB2's tap-to-continue at this party. Hold the EOB2 tile to
+reach the title and **Load Game In Progress**, and tell Greg if his own EOB2
+game needs reloading. Play also overwrites the shared autosave slot
+(`eob2.999`) every 2 minutes. To keep Greg's EOB2 autosave, set **Game auto
+save** to **Off** before entering EOB2 gameplay. The preference is
+application-wide and written immediately, so you can set it from EOB1. Turn it
+back **On** from inside Camp, then reset from Camp, where saving is not
+allowed. The slot 60 save was made this way, and no EOB2 autosave was written.
+
+### README artwork (#90)
+
+The README uses unmodified, CRC-validated Waveshare captures in `docs/images/`
+that show the project's own features. They include the selector, splash,
+touch keyboards in both games, swipe pad, automap buttons, Preferences rows and
+the Autosave row in the Load menu. Each comes from the screenshot saves above
+or the boot screens. One EOB2 scene, `docs/images/eob2-forest.png`, shows the
+EOB2 screenshot party at the forest start with the touch arrows. The README
+also has a 1280×640 hero banner, `docs/images/readme-banner.png`. Its EOB1
+gameplay capture, `docs/images/dungeon.png`, is a banner input and is not
+shown on its own. The banner source is
+`docs/readme-banner.html`; it uses only the installer artwork and fonts in
+`web/` plus `docs/images/dungeon.png`. To regenerate it after changing either,
+serve the repository root on loopback and render with desktop Chrome on the
+host (no device or SBX needed):
+
+```sh
+python3 -m http.server 8767 --bind 127.0.0.1   # in another terminal
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+  --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
+  --window-size=1280,640 --virtual-time-budget=3000 \
+  --screenshot="$PWD/docs/images/readme-banner.png" \
+  http://127.0.0.1:8767/docs/readme-banner.html
+```
+
+Stop the server afterwards. Opening the HTML directly from disk may not load
+the fonts or SVG symbols. The 2026-12-22 render was byte-identical across two
+runs with Chrome on macOS; other Chrome versions may antialias differently.
+Check the result by eye: the frame should show the whole game screen and the
+caption should fit above the bottom border.
 
 ### Opt-in performance profile (#40)
 
