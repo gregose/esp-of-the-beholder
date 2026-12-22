@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { loadBuild, requireCheck } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
-import { makeDevice, prepare } from "./device.js";
+import { FAST_BAUD, makeDevice, prepare } from "./device.js";
 import { lightTorches } from "./torches.js";
 
 const byId = id => document.getElementById(id);
@@ -48,7 +48,7 @@ function status(message, error = false) {
 }
 
 function linkSpeed() {
-  return `${device.baudrate} baud${device.baudrate === 115200 ? " (fallback)" : ""}`;
+  return `${device.baudrate} baud${device.baudrate === FAST_BAUD ? "" : " (fallback)"}`;
 }
 
 function progress(done, total) {

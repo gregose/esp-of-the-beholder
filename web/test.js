@@ -8,7 +8,7 @@ import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 import { ESPLoader, getStubJsonByChipName } from "esptool-js";
 import { APP, DATA, END, loadBuild, sha, validateManifest, validatePayload } from "./firmware.js";
 import { loadInstallerZip } from "./installer_zip.js";
-import { bootStatus, P4Loader, prepare } from "./device.js";
+import { bootStatus, makeDevice, P4Loader, prepare } from "./device.js";
 
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
 const build = await loadBuild(get);
@@ -233,7 +233,7 @@ function rom() {
       usesUsbOtg: () => false, usesUsbJtagSerial: () => false, readMac: () => "02:00:00:00:00:01",
     },
     openAndSync: noop, identifyChip() { return this.chip; },
-    changeBaud: noop, readFlashId: () => 0x1940c8,
+    readFlashId: () => 0x1940c8,
     checkCommand(name, command, bytes) {
       assert.equal(command, 0x0b);
       assert.equal(new DataView(bytes.buffer).getUint32(4, true), 32 * 1024 * 1024);
@@ -302,11 +302,13 @@ test("ROM identity and security fail closed before any flash operations", async 
 
 test("post-stub checks distinguish each blocker without revealing board identity", async () => {
   for (const [mutate, reason] of [
-    [r => r.runStub = noop, /stub did not start/],
-    [r => r.changeBaud = () => { r.IS_STUB = false; }, /stub is not running/],
+    [r => r.runStub = noop, /stub is not running/],
     [r => r.FLASH_WRITE_SIZE = 0x800, /block size/],
-    [r => r.changeBaud = () => { r.chip.readMac = () => "02:00:00:00:00:02"; }, /identity changed/],
-    [r => r.changeBaud = () => { r.chip.readMac = () => { throw Error("02:00:00:00:00:02"); }; }, /recheck device identity/],
+    [r => r.chip.readMac = () => r.IS_STUB ? "02:00:00:00:00:02" : "02:00:00:00:00:01", /identity changed/],
+    [r => r.chip.readMac = () => {
+      if (r.IS_STUB) throw Error("02:00:00:00:00:02");
+      return "02:00:00:00:00:01";
+    }, /recheck device identity/],
     [r => r.readFlashId = () => { throw Error("raw transport detail"); }, /SPI flash probe failed/],
     [r => r.readFlashId = () => 0x19401f, /Unsupported flash type/],
     [r => r.readFlashId = () => 0x7f40c8, /capacity code 0x7f/],
@@ -410,36 +412,55 @@ test("only an invalid preflight ID can trigger one SPI reattach, NOR reset and f
   }
 });
 
-test("the pinned baud fallback rechecks ROM identity and powers flash before reloading the stub", async () => {
-  for (const reconnect of ["same", "changed", "protected"]) {
-    const loader = rom();
-    const events = [];
-    delete loader.changeBaud;
-    delete loader.runStub;
-    Object.assign(loader.transport, {
-      getVid: () => 0x1a86, getPid: () => 0x55d4, changeBaudrate: () => true,
-      drainInput: noop, disconnect: noop, flushInput: noop, read: () => new TextEncoder().encode("OHAI"),
+test("Web Serial tries slower rates only before ROM sync and stops on a protected P4", async () => {
+  for (const rates of [[921600], [921600, 460800], [921600, 460800, 115200]]) {
+    const opens = [], commands = [], phases = [];
+    const port = {
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x55d3 }),
+      setSignals: noop,
+      async open({ baudRate }) {
+        opens.push(baudRate);
+        if (baudRate === 460800 && rates.length === 3) throw new DOMException("Unsupported rate", "NetworkError");
+        let input;
+        this.readable = new ReadableStream({ start(controller) { input = controller; } });
+        this.writable = new WritableStream({ write(frame) {
+          const op = frame[2];
+          commands.push([baudRate, op]);
+          if (baudRate !== rates.at(-1)) return;
+          if (op === 8) {
+            for (let i = 0; i < 8; i++) input.enqueue(Uint8Array.of(192, 1, op, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 192));
+          } else if (op === 0x14) {
+            const info = new Uint8Array(24);
+            info[0] = 1;
+            info[12] = 18;
+            input.enqueue(Uint8Array.of(192, 1, op, info.length, 0, 0, 0, 0, 0, ...info, 192));
+          }
+        } });
+      },
+      async close() { this.readable = this.writable = null; },
+    };
+    const unit = makeDevice(port);
+    await assert.rejects(unit.identify(message => phases.push(message)), /secure boot/);
+    assert.equal(unit.baudrate, rates.at(-1));
+    await unit.close();
+    assert.deepEqual(opens, rates);
+    assert.deepEqual(commands.filter(([, op]) => op !== 8), [[rates.at(-1), 0x14]]);
+    assert.equal(phases.filter(message => message.includes("fallback")).length, rates.length - 1);
+  }
+});
+
+test("a rejected port never proceeds to board checks or retries denied access", async () => {
+  for (const denied of [true, false]) {
+    const opens = [];
+    const unit = makeDevice({
+      getInfo: () => ({}),
+      async open({ baudRate }) {
+        opens.push(baudRate);
+        throw new DOMException("Can't open", denied ? "SecurityError" : "NotSupportedError");
+      },
     });
-    loader.command = op => assert.equal(op, 0x0f);
-    loader.readReg = () => { throw new Error("serial port reset"); };
-    loader.identifyChip = () => {
-      events.push("detect");
-      if (loader.board && reconnect === "protected") loader.infoResponse.flags = 1;
-      if (loader.board && reconnect === "changed") loader.chip.readMac = () => "02:00:00:00:00:02";
-      return loader.chip;
-    };
-    loader.chip.postConnect = () => events.push("power");
-    loader.checkCommand = (_, op) => {
-      if (op === 0x06) events.push("stub");
-      if (op === 0x0b) events.push("setup");
-    };
-    if (reconnect === "same") {
-      await loader.identify();
-      assert.deepEqual(events, ["detect", "power", "stub", "detect", "power", "stub", "setup"]);
-    } else {
-      await assert.rejects(loader.identify(), reconnect === "changed" ? /Device changed/ : /secure boot/);
-      assert.deepEqual(events, ["detect", "power", "stub", "detect"]);
-    }
+    await assert.rejects(unit.identify(), denied ? /Can't open/ : /921600, 460800 or 115200 baud/);
+    assert.deepEqual(opens, denied ? [921600] : [921600, 460800, 115200]);
   }
 });
 
