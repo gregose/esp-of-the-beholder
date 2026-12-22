@@ -270,14 +270,23 @@ code, #files small { font: inherit; color: #addcc4 }
 }
 @media (min-width: 851px) and (max-height: 830px) {
   #gate { padding-block: 18px }
-  .brand { font-size: clamp(55px, min(5.7vw, 9svh), 84px) }
+  .brand { margin-top: 7px; font-size: clamp(52px, min(5.7vw, 8svh), 66px); line-height: 1.1 }
+  .torch { width: 38px }
   .leaf { padding-block: 12px 14px }
-  h1 { font-size: clamp(54px, min(5.2vw, 8svh), 74px) }
+  h1 { font-size: clamp(50px, 7svh, 58px) }
   .board { margin-block: 10px 6px }
+  .stage { min-height: 14.75rem; gap: 8px }
+  #treasure svg { width: 84px }
+  #treasure:has(~ #status.error) svg { width: 56px }
+  #modes label { min-height: 92px; padding-block: 4px; gap: 2px }
+  #modes svg { width: 18px; height: 18px }
+  #action { min-height: 56px; padding-block: 5px }
   .map { margin-top: 10px }
+  .map svg { width: 42px; height: 40px; padding: 3px }
+  nav span { min-height: 40px }
 }
 @media (min-width: 1160px) and (max-height: 830px) {
-  .stage { min-height: 15.5rem }
+  .stage { min-height: 13.5rem }
 }
 @media (max-width: 850px) {
   #gate { padding: 14px 10px }
