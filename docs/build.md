@@ -1187,17 +1187,34 @@ overwrote LittleFS or on the Sunton (which never had it), recreate it:
 
 Never copy names from Greg's saves, and never commit save files.
 
-There is no EOB2 screenshot save. Saving an EOB2 game would repoint EOB2's
-selector continuation at it, away from Greg's EOB2 save, so EOB2 screenshots
-stop at the title and character generation (a New Party with the same four
-role names, not saved). Never tap the EOB2 tile: it continues Greg's game.
-Hold it for the title instead.
+**EOB2 screenshot save.** Game target `eob2` (Eye of the Beholder II,
+DOS/English), manual slot 60, file `/scummvm-data/saves/eob2.060`, label
+`SCREENSHOT PARTY`. It holds the same four role names (FIGHTER, CLERIC, MAGE,
+THIEF) at the forest start, and was created on 2026-12-22 with Greg's approval
+by serial-injected touch (#90). Slot 60 keeps it well away from Greg's EOB2
+saves in the low slots. To find it without showing his save names, open the
+Save or Load list and tap ▼ ten times before taking any capture. The page then
+starts at slot 60.
+
+Saving it pointed EOB2's tap-to-continue at this party. Hold the EOB2 tile to
+reach the title and **Load Game In Progress**, and tell Greg if his own EOB2
+game needs reloading. Play also overwrites the shared autosave slot
+(`eob2.999`) every 2 minutes. To keep Greg's EOB2 autosave, set **Game auto
+save** to **Off** before entering EOB2 gameplay. The preference is
+application-wide and written immediately, so you can set it from EOB1. Turn it
+back **On** from inside Camp, then reset from Camp, where saving is not
+allowed. The slot 60 save was made this way, and no EOB2 autosave was written.
 
 ### README artwork (#90)
 
 The README uses unmodified, CRC-validated Waveshare captures in `docs/images/`
-(from the screenshot save above, the selector, splash and EOB2 title) and a
-1280×640 hero banner, `docs/images/readme-banner.png`. The banner source is
+that show the project's own features. They include the selector, splash,
+touch keyboards in both games, swipe pad, automap buttons, Preferences rows and
+the Autosave row in the Load menu. Each comes from the screenshot saves above
+or the boot screens. Ordinary gameplay appears only inside the banner. The
+README also has a 1280×640 hero banner, `docs/images/readme-banner.png`.
+Its one gameplay capture, `docs/images/dungeon.png`, is a banner input and is
+not shown on its own. The banner source is
 `docs/readme-banner.html`; it uses only the installer artwork and fonts in
 `web/` plus `docs/images/dungeon.png`. To regenerate it after changing either,
 serve the repository root on loopback and render with desktop Chrome on the

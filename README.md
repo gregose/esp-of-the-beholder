@@ -18,7 +18,7 @@
 
 <p align="center">
   <img src="docs/images/selector.png" width="49%" alt="Choose Your Quest boot screen with Eye of the Beholder and Eye of the Beholder II tiles">
-  <img src="docs/images/dungeon.png" width="49%" alt="A party of four facing an iron door in the Waterdeep sewers, with on-screen movement arrows">
+  <img src="docs/images/splash.png" width="49%" alt="ESP of the Beholder boot splash loading Eye of the Beholder II">
 </p>
 
 ## ✨ Features
@@ -33,11 +33,21 @@
 - **Tap the compass for the map.** It opens a full-screen automap with **Up**, **Down** and **Back** buttons for browsing the floors you've explored.
 - **Clean screen.** The mouse pointer stays hidden; only a held item follows your finger.
 
+| ![Native on-screen keyboard naming a fighter in Eye of the Beholder](docs/images/keyboard.png) | ![The same keyboard naming a save in Eye of the Beholder II](docs/images/eob2-keyboard.png) |
+|:---:|:---:|
+| On-screen keyboard in Eye of the Beholder | …and in Eye of the Beholder II |
+| ![Swipe pad replacing the movement arrows](docs/images/swipe-pad.png) | ![Full-screen automap with Up, Down and Back buttons](docs/images/automap.png) |
+| Optional swipe pad | Compass automap with touch buttons |
+
 ### Pick up where you left off
 
 - **Choose Your Quest.** Every boot opens a game selector. **Tap** a game to continue your last save, or **hold** it to start from the title screen.
 - **Game auto save.** Your progress is saved every two minutes and appears as **Autosave** at the top of the Load menu. Turn it on or off in **Camp → Preferences**.
 - **Quit to title.** **Camp → Game Options → Quit Game** returns to the game's title screen without restarting the handheld.
+
+| ![Preferences menu with Volume, Game auto save and Movement settings](docs/images/preferences.png) | ![Load menu with the Autosave row first and page buttons](docs/images/load-autosave.png) |
+|:---:|:---:|
+| Handheld settings in Camp → Preferences | Autosave row and ▲/▼ page buttons |
 
 ### Easy to install
 
@@ -49,19 +59,6 @@
 
 - Sharp 1280×720 landscape presentation on the five-inch panel.
 - Game sound through the board's speaker header, with **Volume** in **Camp → Preferences**.
-
-## 🖼️ Gallery
-
-| | |
-|:---:|:---:|
-| ![ESP of the Beholder splash screen loading Eye of the Beholder II](docs/images/splash.png) | ![Eye of the Beholder II title screen](docs/images/eob2-title.png) |
-| Torchlit boot splash | Eye of the Beholder II: The Legend of Darkmoon |
-| ![Party of four on the Eye of the Beholder character generation screen](docs/images/party.png) | ![Native on-screen keyboard naming a fighter](docs/images/keyboard.png) |
-| Character creation by touch | Native on-screen keyboard |
-| ![Swipe pad replacing the movement arrows in the dungeon](docs/images/swipe-pad.png) | ![Full-screen automap with Up, Down and Back buttons](docs/images/automap.png) |
-| Optional swipe pad | Compass automap |
-| ![Preferences menu showing volume, game auto save and movement settings](docs/images/preferences.png) | ![Load menu with the Autosave row first and page buttons](docs/images/load-autosave.png) |
-| Handheld preferences | Autosave and page buttons in the Load menu |
 
 ## 🗺️ Quick start
 
