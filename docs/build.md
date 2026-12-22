@@ -1211,10 +1211,11 @@ The README uses unmodified, CRC-validated Waveshare captures in `docs/images/`
 that show the project's own features. They include the selector, splash,
 touch keyboards in both games, swipe pad, automap buttons, Preferences rows and
 the Autosave row in the Load menu. Each comes from the screenshot saves above
-or the boot screens. Ordinary gameplay appears only inside the banner. The
-README also has a 1280×640 hero banner, `docs/images/readme-banner.png`.
-Its one gameplay capture, `docs/images/dungeon.png`, is a banner input and is
-not shown on its own. The banner source is
+or the boot screens. One EOB2 scene, `docs/images/eob2-forest.png`, shows the
+EOB2 screenshot party at the forest start with the touch arrows. The README
+also has a 1280×640 hero banner, `docs/images/readme-banner.png`. Its EOB1
+gameplay capture, `docs/images/dungeon.png`, is a banner input and is not
+shown on its own. The banner source is
 `docs/readme-banner.html`; it uses only the installer artwork and fonts in
 `web/` plus `docs/images/dungeon.png`. To regenerate it after changing either,
 serve the repository root on loopback and render with desktop Chrome on the

@@ -21,6 +21,11 @@
   <img src="docs/images/splash.png" width="49%" alt="ESP of the Beholder boot splash loading Eye of the Beholder II">
 </p>
 
+<p align="center">
+  <img src="docs/images/eob2-forest.png" width="70%" alt="A party of four in the forest outside Darkmoon in Eye of the Beholder II, with on-screen movement arrows and the battery indicator">
+  <br><sub>Into the forest of Darkmoon in Eye of the Beholder II: hold an arrow to keep walking</sub>
+</p>
+
 ## ✨ Features
 
 ### Built for touch
