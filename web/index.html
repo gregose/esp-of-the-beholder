@@ -55,7 +55,7 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
             <svg role="img" aria-label="Landscape touchscreen"><use href="panel.svg#screen"/></svg>
             <div>
               <div id="board-name">Waveshare ESP32-P4-WIFI6-Touch-LCD-5</div>
-              <small>Upper USB-C, farthest from power LED</small>
+              <small id="version" hidden>Installs <a id="release" target="_blank" rel="noopener"></a> · <a href="#downloads">Build details</a></small>
             </div>
           </div>
           <div class="stage" role="group" aria-label="Installer controls">
@@ -156,9 +156,9 @@ Form: A1 carved panel; stack the gate above both equal commands on narrow screen
         <p id="zip-help">If you have an installer ZIP from a trusted <strong>Build firmware</strong> run, click <strong>Choose firmware ZIP</strong> and select it without extracting it.</p>
       </div>
       <div id="files" hidden>
-        <p><a href="install.txt">Build &amp; install instructions</a> · <a id="manifest">Manifest</a></p>
-        <p><a id="app" download>App only · keeps saves</a><small id="app-hash"></small></p>
-        <p><a id="install" download>Full image · erases onboard saves and settings</a><small id="install-hash"></small></p>
+        <p><a href="install.txt">Release readme</a> · <a id="manifest">Manifest</a> · <a href="https://github.com/gregose/esp-of-the-beholder/releases">Releases</a></p>
+        <p>App only · keeps saves<br><a id="app" download></a><small id="app-hash"></small></p>
+        <p>Full image · erases onboard saves and settings<br><a id="install" download></a><small id="install-hash"></small></p>
       </div>
       <p><a id="source" href="https://github.com/gregose/esp-of-the-beholder">Source &amp; licenses on GitHub</a></p>
     </section>

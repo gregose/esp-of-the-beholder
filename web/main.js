@@ -14,6 +14,7 @@ const picker = byId("picker");
 const repository = byId("source").href;
 const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
+const PORT_HINT = "Use the upper USB-C port, farthest from the power LED.";
 const SELECT = 0, CONNECT = 1, CHECK = 2, WRITE = 3, VERIFY = 4;
 const supported = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
 const debug = new URLSearchParams(location.search).get("debug") === "1";
@@ -148,7 +149,7 @@ function resetChoices() {
 function chooseMode() {
   resetChoices();
   stage(CONNECT);
-  status("Choose First-time install or Update.");
+  status(PORT_HINT);
 }
 
 async function close() {
@@ -172,6 +173,7 @@ async function goBack() {
     resetChoices();
     build = null;
     byId("offered").textContent = "";
+    byId("version").hidden = true;
     byId("source").href = repository;
     stage(SELECT);
     status("");
@@ -289,7 +291,7 @@ back.onclick = () => {
 modes.onchange = event => {
   if (modes.disabled) return;
   mode = event.target.value;
-  status(mode === "app" ? "Save first. Update needs a compatible installation." : "");
+  status(mode === "app" ? "Save first. Update needs a compatible installation." : PORT_HINT);
   updateAction();
 };
 window.addEventListener("beforeunload", event => {
@@ -312,9 +314,12 @@ byId("copy").onclick = async () => {
 };
 
 function offer() {
-  const { manifest, folder } = build;
-  byId("offered").textContent = `Selected firmware: ${manifest.profile} · ${manifest.revision.slice(0, 12)}`;
+  const { manifest, folder, release } = build;
+  byId("offered").textContent = `Current firmware: ${release}`;
   byId("source").href = `${repository}/tree/${manifest.revision}`;
+  byId("release").textContent = release;
+  byId("release").href = `${repository}/releases/tag/${release}`;
+  byId("version").hidden = false;
   if (supported) {
     chooseMode();
     controls();
@@ -324,6 +329,7 @@ function offer() {
   for (const key of ["app", "install"]) {
     const file = manifest.files[key];
     byId(key).href = folder + file.path;
+    byId(key).textContent = file.path;
     byId(`${key}-hash`).textContent = `${file.size.toLocaleString()} bytes · SHA-256 ${file.sha256}`;
   }
   byId("files").hidden = false;

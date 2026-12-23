@@ -3,17 +3,14 @@ name: Build firmware
 on:
   pull_request:
   push:
-    branches: [main, 'ci/*']
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: >-
-      github.event_name == 'pull_request' ||
-      (!github.event.deleted && (github.ref == 'refs/heads/main' ||
-      (github.repository == 'gregose/esp-of-the-beholder' && github.event.repository.private)))
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     container:
@@ -28,7 +25,7 @@ jobs:
       PROJECT_SOURCE_REV: ${{ github.sha }}
       PROJECT_VENDOR_DIRTY_PATHS_JSON: "[]"
     outputs:
-      site: ${{ steps.delivery.outputs.site }}
+      manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -44,7 +41,10 @@ jobs:
           git -c safe.directory="$GITHUB_WORKSPACE" diff --cached --quiet HEAD
           mkdir /tmp/firmware-build
           git -c safe.directory="$GITHUB_WORKSPACE" checkout-index --all --prefix=/tmp/firmware-build/
+          day="$(TZ=UTC git -c safe.directory="$GITHUB_WORKSPACE" log -1 --format=%cd --date=format-local:%Y%m%d)"
+          echo "PROJECT_RELEASE_TAG=fw-$day-${PROJECT_SOURCE_REV:0:12}" >> "$GITHUB_ENV"
       - name: Test and build both Waveshare payloads
+        id: package
         working-directory: /tmp/firmware-build
         run: |
           set -eo pipefail
@@ -56,36 +56,137 @@ jobs:
           diff -qr "$GITHUB_WORKSPACE/third_party/scummvm" third_party/scummvm
           python -m tools.package_installer
           echo "Manifest SHA-256 for $PROJECT_SOURCE_REV:" >> "$GITHUB_STEP_SUMMARY"
-          sha256sum "dist/installer/firmware/$PROJECT_SOURCE_REV/manifest.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Select distribution using live visibility and anonymous source checks
-        id: delivery
-        if: github.event_name == 'push' && github.repository == 'gregose/esp-of-the-beholder'
-        env:
-          REPO_TOKEN: ${{ github.token }}
-          PUBLIC_FIRMWARE: ${{ vars.PUBLISH_PUBLIC_FIRMWARE }}
-        run: python3 -m tools.installer_delivery
-      - name: Upload private Waveshare installer
-        if: github.event_name == 'push' && github.event.repository.private && steps.delivery.outputs.private == 'true'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: esp-of-the-beholder-${{ github.sha }}-${{ github.run_attempt }}
-          path: /tmp/firmware-build/dist/installer
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload only the selected Pages tree
-        if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected &&
-          (steps.delivery.outputs.site == 'guide' ||
-          (steps.delivery.outputs.site == 'installer' && github.event.repository.private == false &&
-          vars.PUBLISH_PUBLIC_FIRMWARE == 'true'))
+          sha256sum "dist/installer/firmware/$PROJECT_SOURCE_REV/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY" |
+            sed -E 's/^([0-9a-f]{64}) .*/manifest_sha256=\1/' >> "$GITHUB_OUTPUT"
+      - name: Upload the Pages tree
+        if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5.0.1
         with:
           name: github-pages-${{ github.run_attempt }}
-          path: /tmp/firmware-build/dist/${{ steps.delivery.outputs.site }}
+          path: /tmp/firmware-build/dist/installer
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: firmware-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
+    steps:
+      # No checkout or execution of project/artifact code with write permissions.
+      # Stops a superseded or re-run older build from releasing over a newer one.
+      - name: Require this commit to still be main
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: /tmp/pages
+      - name: Verify the Pages tree and stage release assets
+        id: stage
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, tarfile
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(f"Release refused: {message}")
+
+          revision, expected = os.environ["GITHUB_SHA"], os.environ["MANIFEST_SHA256"]
+          require(re.fullmatch(r"[0-9a-f]{40}", revision), "unexpected revision")
+          require(re.fullmatch(r"[0-9a-f]{64}", expected), "missing build manifest hash")
+          site, out = Path("/tmp/site"), Path("/tmp/release")
+          site.mkdir()
+          out.mkdir()
+          with tarfile.open("/tmp/pages/artifact.tar") as tar:
+              tar.extractall(site, filter="data")
+          latest = json.loads((site / "latest.json").read_bytes())
+          tag = latest.get("release")
+          require(latest == {"channel": "installer", "revision": revision, "sha256": expected, "release": tag},
+                  "latest.json does not match this build")
+          # The installer shows this tag, so release exactly what it names.
+          match = re.fullmatch(r"fw-(\d{8})-([0-9a-f]{12})", tag if isinstance(tag, str) else "")
+          require(match and match[2] == revision[:12], "unexpected release tag")
+          day = datetime.strptime(match[1], "%Y%m%d").replace(tzinfo=timezone.utc)
+          require(day <= datetime.now(timezone.utc), "release tag date is in the future")
+          folder = site / "firmware" / revision
+          assets = {"manifest.json": (folder / "manifest.json").read_bytes()}
+          require(hashlib.sha256(assets["manifest.json"]).hexdigest() == expected, "manifest hash mismatch")
+          manifest = json.loads(assets["manifest.json"])
+          require(manifest.get("revision") == revision and manifest.get("release") == tag,
+                  "manifest revision or release mismatch")
+          files = manifest.get("files")
+          require(isinstance(files, dict) and set(files) == {"app", "install"}, "unexpected manifest files")
+          for key, entry in files.items():
+              require(entry.get("path") == f"esp-of-the-beholder-{tag}-{key}.bin", f"unexpected {key} path")
+              data = (folder / entry["path"]).read_bytes()
+              require(len(data) == entry.get("size") and hashlib.sha256(data).hexdigest() == entry.get("sha256"),
+                      f"{entry['path']} does not match the manifest")
+              assets[entry["path"]] = data
+          for name in ("firmware-notices.txt", "GPL.txt", "install.txt"):
+              assets[name] = (site / name).read_bytes()
+          sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(assets.items()))
+          assets["SHA256SUMS"] = sums.encode()
+          for name, data in assets.items():
+              (out / name).write_bytes(data)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"tag={tag}", file=output)
+          print(f"Staged {tag}:\n{sums}")
+          PY
+      - uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: |
+            /tmp/release/esp-of-the-beholder-${{ steps.stage.outputs.tag }}-app.bin
+            /tmp/release/esp-of-the-beholder-${{ steps.stage.outputs.tag }}-install.bin
+            /tmp/release/manifest.json
+      - name: Publish the release (draft, upload, then publish)
+        working-directory: /tmp/release
+        env:
+          TAG: ${{ steps.stage.outputs.tag }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          existing="$(gh api --paginate "repos/$repo/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"")"
+          while read -r id draft; do
+            [[ -n "$id" ]] || continue
+            if [[ "$draft" == true ]]; then
+              gh api -X DELETE "repos/$repo/releases/$id"
+            else
+              # A published release is immutable; only accept an identical manifest.
+              published="$(gh release download "$TAG" -R "$repo" -p manifest.json -O - | sha256sum | cut -d' ' -f1)"
+              test "$published" = "$MANIFEST_SHA256" || { echo "::error::$TAG exists with a different manifest"; exit 1; }
+              echo "$TAG is already published with this manifest" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done <<< "$existing"
+          if target="$(gh api "repos/$repo/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null)"; then
+            test "$target" = "$GITHUB_SHA" || { echo "::error::tag $TAG points elsewhere"; exit 1; }
+          fi
+          cat > /tmp/notes.md <<EOF
+          Firmware for the **Waveshare ESP32-P4-WIFI6-Touch-LCD-5** only, built from [\`$GITHUB_SHA\`](https://github.com/$repo/tree/$GITHUB_SHA).
+
+          Install with the [web installer](https://www.nullmethod.com/esp-of-the-beholder/). \`esp-of-the-beholder-$TAG-app.bin\` is the app-only update and keeps saves. \`esp-of-the-beholder-$TAG-install.bin\` is the full image and erases onboard saves and settings. See \`install.txt\`.
+
+          Manifest SHA-256: \`$MANIFEST_SHA256\`. Check downloads with \`sha256sum -c SHA256SUMS\` and their provenance with \`gh attestation verify esp-of-the-beholder-$TAG-app.bin -R $repo\`.
+          EOF
+          gh release create "$TAG" -R "$repo" --draft --target "$GITHUB_SHA" --title "Firmware $TAG" \
+            --notes-file /tmp/notes.md "esp-of-the-beholder-$TAG-app.bin" "esp-of-the-beholder-$TAG-install.bin" manifest.json SHA256SUMS firmware-notices.txt GPL.txt install.txt
+          gh release edit "$TAG" -R "$repo" --draft=false --latest
+          echo "Published [$TAG](https://github.com/$repo/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && needs.build.outputs.site != ''
+    needs: [build, release]
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -100,25 +201,10 @@ jobs:
       url: ${{ steps.pages.outputs.page_url }}
     steps:
       # No checkout or execution of project/artifact code with deployment permissions.
-      - name: Recheck head and publication policy after environment approval
+      - name: Require this commit to still be main
         env:
-          REPO_TOKEN: ${{ github.token }}
-          SITE: ${{ needs.build.outputs.site }}
-          PUBLIC_FIRMWARE: ${{ vars.PUBLISH_PUBLIC_FIRMWARE }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/gregose/esp-of-the-beholder"
-          curl -fsS -H "Authorization: Bearer $REPO_TOKEN" "$api/branches/main" |
-            jq -e --arg sha "$GITHUB_SHA" '.protected == true and .commit.sha == $sha' > /dev/null
-          if [[ "$SITE" == installer ]]; then
-            test "$PUBLIC_FIRMWARE" = true
-            curl -fsS "$api" | jq -e '.private == false and .visibility == "public"' > /dev/null
-            curl -fsS "$api/commits/$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.sha == $sha' > /dev/null
-            curl -fsS -H "Authorization: Bearer $REPO_TOKEN" "$api/pages" |
-              jq -e '.https_enforced == true and .build_type == "workflow"' > /dev/null
-          else
-            test "$SITE" = guide
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: actions/deploy-pages@v5.0.1
         id: pages
         with:

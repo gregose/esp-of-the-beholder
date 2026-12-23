@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 import { ESPLoader, getStubJsonByChipName } from "esptool-js";
@@ -14,8 +14,8 @@ import { SerialTrace } from "./serial_trace.js";
 const get = async path => new Uint8Array(await readFile(`../installer/${path}`));
 const build = await loadBuild(get);
 const { manifest, folder } = build;
-const app = await get(folder + "app.bin");
-const full = await get(folder + "install.bin");
+const app = await get(folder + manifest.files.app.path);
+const full = await get(folder + manifest.files.install.path);
 const archive = await readFile("installer.zip");
 const local = bytes => loadInstallerZip(new File([bytes], "installer.zip"));
 
@@ -41,23 +41,29 @@ function device() {
 
 const noop = () => {};
 
-test("static site carries no build and the staged installer pins one revision", async () => {
-  assert.equal(await loadBuild(path => readFile(`../guide/${path}`)), null);
-  assert.deepEqual((await readdir("../guide")).sort(),
-    ["dungeon.png", "eye.svg", "index.html", "installer.js", "iron.png", "jacquard-24-latin-400-normal.woff2",
-      "jersey-25-latin-400-normal.woff2", "latest.json", "licenses.txt", "panel.svg", "stone.png",
-      "style.css"]);
+test("the staged installer pins one revision", async () => {
+  assert.equal(await loadBuild(async () => new TextEncoder().encode('{"channel":"guide"}')), null);
   assert.equal(manifest.revision, process.env.PROJECT_SOURCE_REV);
   assert.equal(new TextDecoder().decode(app.subarray(48, 80)).split("\0")[0], `installer1-${manifest.revision.slice(0, 16)}`);
   assert.equal(folder, `firmware/${manifest.revision}/`);
   await validatePayload(manifest, "app", app);
   await validatePayload(manifest, "install", full);
   await assert.rejects(loadBuild(path => path === "latest.json" ? get(path) : app), /Manifest changed/);
+  assert.equal(build.release, process.env.PROJECT_RELEASE_TAG);
+  assert.match(build.release, new RegExp(`^fw-\\d{8}-${manifest.revision.slice(0, 12)}$`));
+  assert.equal(manifest.release, build.release);
+  assert.equal(manifest.files.app.path, `esp-of-the-beholder-${build.release}-app.bin`);
+  assert.equal(manifest.files.install.path, `esp-of-the-beholder-${build.release}-install.bin`);
+  const pointer = JSON.parse(new TextDecoder().decode(await get("latest.json")));
+  for (const release of [undefined, "fw-20261223-000000000000", `v1-${manifest.revision.slice(0, 12)}`]) {
+    const altered = new TextEncoder().encode(JSON.stringify({ ...pointer, release }));
+    await assert.rejects(loadBuild(path => path === "latest.json" ? altered : get(path)), /Invalid build pointer/);
+  }
   assert.ok((await getStubJsonByChipName("ESP32-P4", 302)).decodedText.length);
 });
 
-test("both sites include the panel artwork, local fonts and their licenses", async () => {
-  for (const site of ["guide", "installer"]) {
+test("the site includes the panel artwork, local fonts and their licenses", async () => {
+  for (const site of ["installer"]) {
     const read = file => readFile(`../${site}/${file}`, "utf8");
     const css = await read("style.css");
     const html = await read("index.html");
@@ -79,8 +85,9 @@ test("both sites include the panel artwork, local fonts and their licenses", asy
 test("one staged artifact pins both verified images before USB and keeps the update app-only", async () => {
   const selection = await local(archive);
   assert.deepEqual(selection.manifest, manifest);
-  assert.deepEqual(selection.get("app.bin"), app);
-  assert.deepEqual(selection.get("install.bin"), full);
+  assert.deepEqual(selection.get(manifest.files.app.path), app);
+  assert.deepEqual(selection.get(manifest.files.install.path), full);
+  assert.equal(selection.release, build.release);
   assert.equal(selection.get("installer.js"), undefined);
   const unit = device();
   for (const offset of [0x2000, 0x9000, APP, DATA, END - 1]) unit.flash[offset] ^= 1;
@@ -101,7 +108,7 @@ test("reject truncated, oversized, ambiguous, unsafe or mixed ZIPs before connec
   await assert.rejects(loadInstallerZip({ size: 40_000_001 }), /40 MB/);
   for (const [from, to] of [
     ["style.css", "panel.svg"], ["index.html", "../bad.txt"],
-    [folder + "app.bin", `firmware/${"0".repeat(40)}/app.bin`],
+    [folder + manifest.files.app.path, `firmware/${"0".repeat(40)}/${manifest.files.app.path}`],
   ]) {
     const copy = Buffer.from(archive);
     copy.write(to, copy.indexOf(from));
@@ -109,7 +116,7 @@ test("reject truncated, oversized, ambiguous, unsafe or mixed ZIPs before connec
     await assert.rejects(local(copy), /ZIP/);
   }
   const damaged = Buffer.from(archive);
-  const path = folder + "install.bin";
+  const path = folder + manifest.files.install.path;
   // Make the CRC fields agree with each other but not the image.
   damaged[damaged.indexOf(path) - 30 + 14] ^= 1;
   damaged[damaged.lastIndexOf(path) - 46 + 16] ^= 1;
@@ -126,7 +133,7 @@ test("hosted Update downloads only the app and rechecks the local image before c
   const requested = [];
   const hosted = { ...build, get: path => { requested.push(path); return app; } };
   const session = await prepare(unit, hosted, "app", noop);
-  assert.deepEqual(requested, [folder + "app.bin"]);
+  assert.deepEqual(requested, [folder + manifest.files.app.path]);
   assert.equal(typeof session.flash, "function");
   for (const version of ["torchgate1-" + manifest.revision.slice(0, 16), "unknown-abcdef0123456789"]) {
     const payload = app.slice();
@@ -149,7 +156,8 @@ test("reject tampered metadata, paths, erase bounds and changed signed-off layou
   for (const mutate of [
     m => m.board = "sunton", m => m.target = "esp32c6", m => m.profile = "performance",
     m => m.files.app.size = DATA - APP + 1, m => m.files.app.size = 0, m => m.files.app.offset = 0,
-    m => m.files.install.offset = APP, m => m.files.install.size++, m => m.files.app.path = "../app.bin",
+    m => m.files.install.offset = APP, m => m.files.install.size++, m => m.files.app.path = "../app.bin", m => m.files.app.path = "app.bin",
+    m => m.release = "fw-20261223-000000000000", m => m.files.install.path = m.files.app.path,
     m => m.compatibility.saveFormat++, m => m.compatibility.engine = "a".repeat(64),
     m => m.compatibility.boot = "a".repeat(64), m => m.compatibility.layout = "a".repeat(64),
   ]) {
