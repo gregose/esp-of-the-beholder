@@ -176,14 +176,14 @@ The [installer and field guide](https://www.nullmethod.com/esp-of-the-beholder/)
 
 The [firmware workflow](../.github/workflows/firmware.yml) builds from exported tracked inputs, runs host tests, verifies the dependency lock and unmodified vendor source, and packages both payloads. Pull requests build and test without uploading anything. Every push to `main` publishes a release and deploys the installer with its firmware to Pages. The release and deploy jobs first require `main` to still point at the run's commit, so a superseded or re-run older build fails instead of replacing newer firmware. To test a staged `dist/installer` locally, serve **only that directory** with `python3 -m http.server 8000 --bind 127.0.0.1`.
 
-Workflow `uses:` lines pin each action to a full commit SHA with its release tag as a trailing comment (`@<sha> # vX.Y.Z`). [`actions.lock`](../.github/workflows/actions.lock) also locks every action, including transitive ones, and records the tag each SHA came from, and Actions refuses to start a run (`startup_failure`) if the workflow uses an action that isn't locked. Never edit the lockfile by hand. After adding, removing or bumping a `uses:` line, regenerate it from the worktree root with the [`gh actions-lock`](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies) extension (`gh extension install github/gh-actions-lock`), then check it and review the diff of changed commits:
+Workflow `uses:` lines name version tags. [`actions.lock`](../.github/workflows/actions.lock) locks each action, including transitive ones, to a commit, and Actions refuses to start a run (`startup_failure`) if the workflow uses an action that isn't locked. Never edit the lockfile by hand. After adding, removing or bumping a `uses:` line, regenerate it from the worktree root with the [`gh actions-lock`](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies) extension (`gh extension install github/gh-actions-lock`), then check it and review the diff of changed commits:
 
 ```sh
-gh actions-lock --no-narrow
+gh actions-lock
 gh actions-lock --verify
 ```
 
-`--no-narrow` keeps the SHA-pinned `uses:` lines as written; without it the tool rewrites them to tags. To bump an action, resolve the new release tag to its commit (dereference annotated tags), update the SHA and comment, then regenerate. Use `gh actions-lock --relock` only after checking the upstream history of a tag that moved.
+Use `gh actions-lock --relock` only after checking the upstream history of a tag that moved.
 
 Never upload private ZIPs, payloads, logs or captures to Pages. Review [source and license obligations](scummvm.md#navigating-and-changing-source) before changing what is distributed.
 
