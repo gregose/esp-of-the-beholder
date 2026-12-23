@@ -315,7 +315,7 @@ byId("copy").onclick = async () => {
 
 function offer() {
   const { manifest, folder, release } = build;
-  byId("offered").textContent = `Current firmware: ${release} · ${manifest.revision.slice(0, 12)}`;
+  byId("offered").textContent = `Current firmware: ${release}`;
   byId("source").href = `${repository}/tree/${manifest.revision}`;
   byId("release").textContent = release;
   byId("release").href = `${repository}/releases/tag/${release}`;
