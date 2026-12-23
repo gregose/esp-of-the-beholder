@@ -31,10 +31,10 @@ jobs:
       site: ${{ steps.delivery.outputs.site }}
       manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
           package-manager-cache: false
@@ -71,7 +71,7 @@ jobs:
         run: python3 -m tools.installer_delivery
       - name: Upload private Waveshare installer
         if: github.event_name == 'push' && github.event.repository.private && steps.delivery.outputs.private == 'true'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: esp-of-the-beholder-${{ github.sha }}-${{ github.run_attempt }}
           path: /tmp/firmware-build/dist/installer
@@ -83,7 +83,7 @@ jobs:
           (steps.delivery.outputs.site == 'guide' ||
           (steps.delivery.outputs.site == 'installer' && github.event.repository.private == false &&
           vars.PUBLISH_PUBLIC_FIRMWARE == 'true'))
-        uses: actions/upload-pages-artifact@v5.0.1
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           name: github-pages-${{ github.run_attempt }}
           path: /tmp/firmware-build/dist/${{ steps.delivery.outputs.site }}
@@ -118,7 +118,7 @@ jobs:
           test "$PUBLIC_FIRMWARE" = true
           curl -fsS "$api" | jq -e '.private == false and .visibility == "public"' > /dev/null
           curl -fsS "$api/commits/$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.sha == $sha' > /dev/null
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: github-pages-${{ github.run_attempt }}
           path: /tmp/pages
@@ -175,7 +175,7 @@ jobs:
               print(f"tag={tag}", file=output)
           print(f"Staged {tag}:\n{sums}")
           PY
-      - uses: actions/attest-build-provenance@v4.2.2
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             /tmp/release/esp-of-the-beholder-${{ steps.stage.outputs.tag }}-app.bin
@@ -257,7 +257,7 @@ jobs:
           else
             test "$SITE" = guide
           fi
-      - uses: actions/deploy-pages@v5.0.1
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: pages
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
