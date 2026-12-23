@@ -92,7 +92,9 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
   add another card writer, fall back to internal flash when the card is
   missing, full or read-only, or move settings (`scummvm.ini`, `kyra.dat`,
   preferences) to the card. Keep save files in stock ScummVM format and naming
-  so they stay portable to other handhelds and desktop ScummVM.
+  so they stay portable to other handhelds and desktop ScummVM. EOB's
+  original-save import stays off and EOB II finds EOB I saves through the
+  backend's `configureSaveSharing`, not engine edits.
 - Treat microSD `games/` as read-only user data: never write, format, or copy game files into source, firmware, CI, or published artifacts. Never put game data in the repository or contribute to ScummVM/upstream projects.
 
 ## Display

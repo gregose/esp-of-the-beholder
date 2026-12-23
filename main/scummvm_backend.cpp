@@ -126,6 +126,24 @@ protected:
 	}
 };
 
+// #83: both games share the save folder on the card.
+// - EOB's import of original DOS saves (its "Quick Start Party" prompt) never
+//   runs. The setting is transient because the launch target itself is never
+//   saved, which is why the prompt used to return on every start.
+// - Starting EOB II, the stock party transfer lists only registered EOB I
+//   targets. Register an unsaved "eob" target (EOB I's own temporary target
+//   name) so it offers eob.fin and the EOB I saves in that folder.
+static void configureSaveSharing(const char *game) {
+	ConfMan.setBool("importOrigSaves", false, Common::ConfigManager::kTransientDomain);
+	if (strcmp(game, "eob2") != 0 || ConfMan.hasGameDomain("eob"))
+		return;
+	ConfMan.addGameDomain("eob");
+	ConfMan.set("engineid", "kyra", "eob");
+	ConfMan.set("gameid", "eob", "eob");
+	// Like ScummVM's command-line targets: never written to scummvm.ini.
+	ConfMan.set("id_came_from_command_line", "1", "eob");
+}
+
 static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
 extern "C" OSystem *OSystem_esp32_create(void);
 
@@ -204,6 +222,7 @@ public:
 
 	void engineInit() override {
 		memory_checkpoint("engine-start");
+		configureSaveSharing(activeGame);
 #if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 		lastSaveRecordingArmed = false;
 		posixesp_watch_saves(SAVE_STORAGE_DIR, gameplaySaveCommitted);

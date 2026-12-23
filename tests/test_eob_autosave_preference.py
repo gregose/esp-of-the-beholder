@@ -26,6 +26,8 @@ FEATURE_STUB = r"""
 static int effects;
 static bool lastSaveRecordingArmed;
 #define SAVE_STORAGE_DIR "/sdcard/beholder/saves"
+static const char activeGame[] = "eob";
+static void configureSaveSharing(const char *) {}
 namespace Common { struct ConfigManager { enum { kTransientDomain }; }; }
 struct Config {
     void registerDefault(const char *key, int) {

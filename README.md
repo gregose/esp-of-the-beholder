@@ -49,6 +49,7 @@
 - **Choose Your Quest.** Every boot opens a game selector. **Tap** a game to continue your last save, or **hold** it to start from the title screen.
 - **Game auto save.** Your progress is saved every two minutes and appears as **Autosave** at the top of the Load menu. Turn it on or off in **Camp → Preferences**.
 - **Your saves live on the card.** Saves are kept on the microSD card in `beholder/saves/`, so they survive firmware installs and move with the card to another handheld. They are ordinary ScummVM saves: copy them to or from desktop ScummVM to keep playing on a computer. See [Where saves live](docs/boot-ux.md#where-saves-live).
+- **Bring your party to EOB II.** Both games share the save folder, so a new EOB II game can transfer your party from an EOB I save or its final save. No import prompts interrupt either game.
 - **Quit to title.** **Camp → Game Options → Quit Game** returns to the game's title screen without restarting the handheld.
 
 | ![Preferences menu with Volume, Game auto save and Movement settings](docs/images/preferences.png) | ![Load menu with the Autosave row first and page buttons](docs/images/load-autosave.png) |
