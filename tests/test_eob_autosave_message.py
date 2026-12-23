@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Exercise the production autosave scheduler and EOB notification wrapper (#68).
+"""Exercise the production autosave scheduler and EOB notification wrapper (#68, #83).
 
 The save writer and player message renderer are stubs; the extracted production
 methods decide whether to save and notify, preserving error propagation.
@@ -18,6 +18,7 @@ from test_eob_memorize_menu import extract  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SCUMMVM = ROOT / "third_party/scummvm"
+FAILED = 1000
 
 STUB = r"""
 #include <cstring>
@@ -75,6 +76,7 @@ public:
 };
 %(scheduler)s
 %(save)s
+static const int FAILED = 1000;
 extern "C" int run_save(int enabled, int autosave, int success, int allowed, int repeats, int interval,
                        int *writes, int *errors, int *result, int *busy) {
     ConfMan.message = enabled;
@@ -93,9 +95,13 @@ extern "C" int run_save(int enabled, int autosave, int success, int allowed, int
     *writes = vm.writes;
     *errors = systemStub.errors;
     *busy = vm._autoSaving;
-    for (const auto &message : vm.messages)
-        if (message != "Game autosaved") return -1;
-    return vm.messages.size();
+    int shown = 0;
+    for (const auto &message : vm.messages) {
+        if (message == "Game autosaved") shown += 1;
+        else if (message == "Autosave failed: check SD card") shown += FAILED;
+        else return -1;
+    }
+    return shown;
 }
 """
 
@@ -134,8 +140,10 @@ class AutosaveMessageTests(unittest.TestCase):
     def test_successful_repeated_autosaves_each_notify(self):
         self.assertEqual(self.run_save(repeats=3), (3, 3, 0, 0))
 
-    def test_failed_autosave_keeps_error_notification_without_success_message(self):
-        self.assertEqual(self.run_save(success=False), (0, 1, 1, 0))
+    def test_failed_autosave_says_so_in_the_message_window(self):
+        # #83: saves live on the card; a missing or full card must be visible.
+        self.assertEqual(self.run_save(success=False), (FAILED, 1, 1, 0))
+        self.assertEqual(self.run_save(success=False, enabled=False), (0, 1, 1, 0))
 
     def test_manual_saves_do_not_notify_and_keep_result(self):
         self.assertEqual(self.run_save(autosave=False), (0, 1, 0, 0))
