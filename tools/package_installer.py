@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Stage a fresh static guide and a separate, verified Waveshare installer."""
+"""Stage the verified Waveshare installer site and its firmware."""
 
 import hashlib
 import json
@@ -182,20 +182,17 @@ def main():
                  "joltwallet__littlefs/src/littlefs/LICENSE.md", "waveshare__esp_lcd_hx8394/license.txt"):
         notices.append(name.encode() + b"\n" + (components / name).read_bytes())
     binary_files["firmware-notices.txt"] = b"\n\n".join(notices)
-    for name, files, pointer in [
-        ("guide", assets, {"channel": "guide"}),
-        ("installer", {**assets, **binary_files}, {"channel": "installer", "revision": revision,
-                                                  "sha256": sha(binary_files[f"{folder}/manifest.json"]),
-                                                  "release": release}),
-    ]:
-        directory = dist / name
-        directory.mkdir()
-        for filename, contents in {**files, "latest.json": encode(pointer)}.items():
-            path = directory / filename
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(contents)
-        check_site(directory, set(files) | {"latest.json"})
-    # Mirror Actions' archive root for the picker test, outside both upload trees.
+    files = {**assets, **binary_files}
+    pointer = {"channel": "installer", "revision": revision,
+               "sha256": sha(binary_files[f"{folder}/manifest.json"]), "release": release}
+    directory = dist / "installer"
+    directory.mkdir()
+    for filename, contents in {**files, "latest.json": encode(pointer)}.items():
+        path = directory / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents)
+    check_site(directory, set(files) | {"latest.json"})
+    # Mirror an archive of the site for the ZIP picker test, outside the upload tree.
     shutil.make_archive(str(work / "installer"), "zip", dist / "installer")
     subprocess.run(["node", "--test", "checks.js"], cwd=work, check=True)
 

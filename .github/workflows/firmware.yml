@@ -3,17 +3,14 @@ name: Build firmware
 on:
   pull_request:
   push:
-    branches: [main, 'ci/*']
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: >-
-      github.event_name == 'pull_request' ||
-      (!github.event.deleted && (github.ref == 'refs/heads/main' ||
-      (github.repository == 'gregose/esp-of-the-beholder' && github.event.repository.private)))
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     container:
@@ -28,7 +25,6 @@ jobs:
       PROJECT_SOURCE_REV: ${{ github.sha }}
       PROJECT_VENDOR_DIRTY_PATHS_JSON: "[]"
     outputs:
-      site: ${{ steps.delivery.outputs.site }}
       manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,37 +58,16 @@ jobs:
           echo "Manifest SHA-256 for $PROJECT_SOURCE_REV:" >> "$GITHUB_STEP_SUMMARY"
           sha256sum "dist/installer/firmware/$PROJECT_SOURCE_REV/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY" |
             sed -E 's/^([0-9a-f]{64}) .*/manifest_sha256=\1/' >> "$GITHUB_OUTPUT"
-      - name: Select distribution using live visibility and anonymous source checks
-        id: delivery
-        if: github.event_name == 'push' && github.repository == 'gregose/esp-of-the-beholder'
-        env:
-          REPO_TOKEN: ${{ github.token }}
-          PUBLIC_FIRMWARE: ${{ vars.PUBLISH_PUBLIC_FIRMWARE }}
-        run: python3 -m tools.installer_delivery
-      - name: Upload private Waveshare installer
-        if: github.event_name == 'push' && github.event.repository.private && steps.delivery.outputs.private == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: esp-of-the-beholder-${{ github.sha }}-${{ github.run_attempt }}
-          path: /tmp/firmware-build/dist/installer
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload only the selected Pages tree
-        if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected &&
-          (steps.delivery.outputs.site == 'guide' ||
-          (steps.delivery.outputs.site == 'installer' && github.event.repository.private == false &&
-          vars.PUBLISH_PUBLIC_FIRMWARE == 'true'))
+      - name: Upload the Pages tree
+        if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           name: github-pages-${{ github.run_attempt }}
-          path: /tmp/firmware-build/dist/${{ steps.delivery.outputs.site }}
+          path: /tmp/firmware-build/dist/installer
 
   release:
     needs: build
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected &&
-      needs.build.outputs.site == 'installer'
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -107,17 +82,9 @@ jobs:
       MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
     steps:
       # No checkout or execution of project/artifact code with write permissions.
-      - name: Recheck head and publication policy
-        env:
-          PUBLIC_FIRMWARE: ${{ vars.PUBLISH_PUBLIC_FIRMWARE }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/gregose/esp-of-the-beholder"
-          curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$api/branches/main" |
-            jq -e --arg sha "$GITHUB_SHA" '.protected == true and .commit.sha == $sha' > /dev/null
-          test "$PUBLIC_FIRMWARE" = true
-          curl -fsS "$api" | jq -e '.private == false and .visibility == "public"' > /dev/null
-          curl -fsS "$api/commits/$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.sha == $sha' > /dev/null
+      # Stops a superseded or re-run older build from releasing over a newer one.
+      - name: Require this commit to still be main
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: github-pages-${{ github.run_attempt }}
@@ -219,11 +186,7 @@ jobs:
 
   deploy:
     needs: [build, release]
-    if: >-
-      !cancelled() && needs.build.result == 'success' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected &&
-      ((needs.build.outputs.site == 'guide' && needs.release.result == 'skipped') ||
-      (needs.build.outputs.site == 'installer' && needs.release.result == 'success'))
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -238,25 +201,10 @@ jobs:
       url: ${{ steps.pages.outputs.page_url }}
     steps:
       # No checkout or execution of project/artifact code with deployment permissions.
-      - name: Recheck head and publication policy after environment approval
+      - name: Require this commit to still be main
         env:
-          REPO_TOKEN: ${{ github.token }}
-          SITE: ${{ needs.build.outputs.site }}
-          PUBLIC_FIRMWARE: ${{ vars.PUBLISH_PUBLIC_FIRMWARE }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/gregose/esp-of-the-beholder"
-          curl -fsS -H "Authorization: Bearer $REPO_TOKEN" "$api/branches/main" |
-            jq -e --arg sha "$GITHUB_SHA" '.protected == true and .commit.sha == $sha' > /dev/null
-          if [[ "$SITE" == installer ]]; then
-            test "$PUBLIC_FIRMWARE" = true
-            curl -fsS "$api" | jq -e '.private == false and .visibility == "public"' > /dev/null
-            curl -fsS "$api/commits/$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.sha == $sha' > /dev/null
-            curl -fsS -H "Authorization: Bearer $REPO_TOKEN" "$api/pages" |
-              jq -e '.https_enforced == true and .build_type == "workflow"' > /dev/null
-          else
-            test "$SITE" = guide
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: pages
         with:

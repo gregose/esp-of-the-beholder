@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { buildLittlefsImage } from "@wasm-os/mklfs";
 import wasmBytes from "@wasm-os/mklfs/assets/mklfs.wasm";
 import { ESPLoader, getStubJsonByChipName } from "esptool-js";
@@ -41,12 +41,8 @@ function device() {
 
 const noop = () => {};
 
-test("static site carries no build and the staged installer pins one revision", async () => {
-  assert.equal(await loadBuild(path => readFile(`../guide/${path}`)), null);
-  assert.deepEqual((await readdir("../guide")).sort(),
-    ["dungeon.png", "eye.svg", "index.html", "installer.js", "iron.png", "jacquard-24-latin-400-normal.woff2",
-      "jersey-25-latin-400-normal.woff2", "latest.json", "licenses.txt", "panel.svg", "stone.png",
-      "style.css"]);
+test("the staged installer pins one revision", async () => {
+  assert.equal(await loadBuild(async () => new TextEncoder().encode('{"channel":"guide"}')), null);
   assert.equal(manifest.revision, process.env.PROJECT_SOURCE_REV);
   assert.equal(new TextDecoder().decode(app.subarray(48, 80)).split("\0")[0], `installer1-${manifest.revision.slice(0, 16)}`);
   assert.equal(folder, `firmware/${manifest.revision}/`);
@@ -66,8 +62,8 @@ test("static site carries no build and the staged installer pins one revision", 
   assert.ok((await getStubJsonByChipName("ESP32-P4", 302)).decodedText.length);
 });
 
-test("both sites include the panel artwork, local fonts and their licenses", async () => {
-  for (const site of ["guide", "installer"]) {
+test("the site includes the panel artwork, local fonts and their licenses", async () => {
+  for (const site of ["installer"]) {
     const read = file => readFile(`../${site}/${file}`, "utf8");
     const css = await read("style.css");
     const html = await read("index.html");
