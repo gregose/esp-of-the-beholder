@@ -178,6 +178,17 @@ The [firmware workflow](../.github/workflows/firmware.yml) builds from exported 
 
 Never upload private ZIPs, payloads, logs or captures to Pages. Review [source and license obligations](scummvm.md#navigating-and-changing-source) before changing what is distributed.
 
+### Firmware releases
+
+Each installer deploy also publishes a [GitHub Release](https://github.com/gregose/esp-of-the-beholder/releases) tagged `fw-YYYYMMDD-<rev12>`. The tag uses the UTC date of the commit's timestamp in the push event. The release is a normal release marked as latest. It contains the exact bytes Pages serves (`app.bin`, `install.bin`, `manifest.json`), plus `firmware-notices.txt`, `GPL.txt`, `install.txt` and `SHA256SUMS`. Its job has write permissions, so it never checks out or runs repository code. It does the following in order:
+
+1. Repeats the deploy job's publication checks.
+2. Unpacks the Pages artifact and requires that `latest.json`, the manifest hash and every manifest entry match the build.
+3. Attests build provenance for both binaries and the manifest.
+4. Creates a draft, uploads the assets and then publishes it, as release immutability requires.
+
+Deploy runs only after the release succeeds, so Pages never offers firmware without a matching release. A guide-only deploy has no release. A rerun accepts an existing published release only if its manifest is identical, and it deletes leftover drafts. A rebuild that differs in any byte fails rather than diverging from an immutable release. Verify a download with `sha256sum -c SHA256SUMS` and `gh attestation verify app.bin -R gregose/esp-of-the-beholder`. Release immutability and tag rulesets are repository settings managed by the maintainer. Pull request runs don't run the release job.
+
 ### Installer development
 
 The [installer architecture](decisions.md#browser-installer) lists the modules and safety invariants. `tests/test_installer.py` (part of the host suite) covers delivery selection and site contents. `web/test.js` holds the browser-logic tests. `tools.package_installer` installs the locked npm dependencies, bundles `installer.js` and `checks.js`, stages both sites and runs `node --test checks.js` against them, so run the packaging reproduction below after changing `web/`. These tests use simulated serial links; they do not verify physical Web Serial behavior.

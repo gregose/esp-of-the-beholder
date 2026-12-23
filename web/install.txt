@@ -30,6 +30,11 @@ Do not use “First-time install” to recover saves. For an interrupted
 update, keep the tab open, click “Reconnect for app-only retry” and
 select the same handheld.
 
+Releases: https://github.com/gregose/esp-of-the-beholder/releases has each
+published build, tagged fw-YYYYMMDD-<revision>. Check downloads with
+“sha256sum -c SHA256SUMS” and provenance with
+“gh attestation verify app.bin -R gregose/esp-of-the-beholder”.
+
 Corresponding source: follow “Source & licenses on GitHub” under “Builds”
 or append the full revision in latest.json to:
 https://github.com/gregose/esp-of-the-beholder/tree/
