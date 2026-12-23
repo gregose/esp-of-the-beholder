@@ -183,7 +183,7 @@ class SimpleMenuTests(unittest.TestCase):
     PARKED = [(LUP,) + row(2)] + [idle(row(2))] * 5
 
     def test_stock_parked_pointer_highlights_untouched_row(self):
-        # Touch mode off is stock behavior and reproduces Greg's report.
+        # Touch mode off preserves stock behavior.
         highlight, results = self.run_menu(self.PARKED, touch=False)
         self.assertEqual(highlight[-1], 2)
         self.assertEqual(results, [None] * len(self.PARKED))

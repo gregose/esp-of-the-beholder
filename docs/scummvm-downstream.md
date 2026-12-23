@@ -22,8 +22,8 @@ remain in `third_party/scummvm`.
   Neither depends on the other. The existing vendored interval setter,
   `game_autosave` key, save hooks and `resume-*` format remain unchanged;
   this separation makes no further vendor edits. See the separate
-  [periodic-saving](build.md#periodic-game-auto-save-68) and
-  [continuation](build.md#selector-last-save-continuation-71) guides.
+  [periodic-saving](boot-ux.md#periodic-game-auto-save) and
+  [continuation](boot-ux.md#selector-continuation) guides.
 
 - `third_party/scummvm/base/commandLine.cpp`: on ESP, apply the selected
   `--game` filter to matches in the scanned directory itself as well as child
@@ -117,7 +117,6 @@ Native EOB touch keyboard (#9); see `docs/touch-keyboard.md`.
   `third_party/scummvm/test/common/touch_keyboard.h`: defer a committed
   touch key only for the KEYDOWN at the front of the event list, not for any
   queued KEYDOWN, so touch and serial/physical characters keep arrival order.
-  Found on the Sunton: touch `GREG` + serial `OR` produced `GORREYGP`.
 
 Each group is a separate `scummvm:` commit.
 
@@ -294,9 +293,8 @@ off the automap is unchanged.
   resolution, used by the host tests.
 
 Optional swipe pad in place of the EOB movement arrows (#33, 2026-11-28); see
-"Swipe pad movement option" in `docs/touch-controls.md` and D-020 in
-`docs/decisions.md`. Touch mode only, low-res EOB (not SegaCD); default and
-touch mode off are unchanged. Replaces an unmerged 3D-view swipe attempt.
+[Swipe pad movement option](touch-controls.md#swipe-pad-movement-option).
+Touch mode only, low-res EOB (not SegaCD); default and touch mode off are unchanged.
 
 - `third_party/scummvm/engines/kyra/kyra_v1.h`, `engine/kyra_v1.cpp`: a
   virtual `interceptPointerEvent` hook (default: no) called by `updateInput`

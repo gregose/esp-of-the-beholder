@@ -1,145 +1,58 @@
-# Decision log
+# Architecture and design decisions
 
-Record decisions that change implementation scope or constraints here. Recommendations below are proposals unless marked accepted by Greg. Do not contact upstream projects; record possible upstream-worthy work here for Greg to decide and handle.
+The firmware runs the DOS editions of Eye of the Beholder I and II through the vendored ScummVM Kyra engine. The Waveshare ESP32-P4-WIFI6-Touch-LCD-5 is the player-facing platform. Sunton ESP32-8048S050 remains supported in code and is still the default build selector. The [development guide](build.md) explains how to work on either board.
 
-## 2026-11-17 — Initial project decisions
+| Boundary | Ownership and rationale |
+|---|---|
+| Board support | `main/board.h` owns hardware startup and screenshots; `main/board_display.h` owns logical geometry and presentation. Board-specific pins, buses, display, touch, SD and audio drivers stay in their CMake source group. Game, native UI, filesystem policy and protocol code must not branch by board. |
+| Video | `scummvm_backend` reports a `scanout_source_t` and source-space damage. `display_present` and `scanout_fill` compose the game, cursor and generic overlay; the board owns placement, buffers and push. Keep EOB's native UI in game pixels, not in the generic overlay. |
+| Input | `device_input`, `touch_gesture` and `panel_map` handle physical contacts and coordinate transforms. Kyra owns hand/portrait semantics, modals, movement and the native keyboard because only the engine knows its active hit regions. Non-touch input retains stock behavior. |
+| Storage | DOS game files are read-only under SD `games/`; LittleFS `/scummvm-data` holds `kyra.dat`, preferences and saves. Never package user game data. Boot scans supported games and disables absent options. |
+| Audio | Common PCM handling feeds board-owned output. Waveshare uses ES8311; do not copy Sunton's MAX98357 assumptions or board-specific timings. |
+| Engine source | Build the pinned source out of tree without patches or upstream fetches. Keep downstream edits small and recorded, and preserve subtree ancestry so pin updates are auditable. See [ScummVM workflow](scummvm.md). |
 
-### D-001 — Use SBX for development
+## Display and validation
 
-- **Status:** SBX is accepted by Greg; the Sunton build image is verified and pinned.
-- **Decision:** SBX means the `sbx` CLI connected to its own local `sandboxd` daemon, not the host Docker CLI/runtime, Colima, Docker Desktop, or `docker compose`. All builds and tooling run inside SBX; USB flashing/debugging and Git operations stay on the host. Do not mount credentials or enable GitHub/MCP forwarding. If SBX fails, stop and report rather than substituting a runtime; ask Greg before widening network policy.
-- **Decision:** Pin `docker.io/espressif/idf:v6.1.1` at `sha256:4cdef32c405221e80ef70e7b00f2ae38231f9c269aec2fb96dc56de7acbe3a9d`, use the bundled compiler, and source the actual image's `$IDF_PATH/export.sh` inside SBX. Verification reported ESP-IDF v6.1.1, Xtensa GCC `15.2.0`, and IDF support for ESP32-S3 and P4. A clean minimal ESP32-S3 build and the project foundation build succeeded. The historical `v5.5.5` tag/digest is not the product pin. Git commit/push stays on the host.
-- **Evidence:** Official [ESP-IDF v6.1.1 release](https://github.com/espressif/esp-idf/releases/tag/v6.1.1), [ScummVM v2026.4.0 release](https://github.com/scummvm/scummvm/releases/tag/v2026.4.0), target source directories in the IDF v6.1.1 tag, and Docker Hub tag metadata. Public downloads succeeded without changing network policy.
+The Waveshare draws in 1280×720 logical landscape, rotating into a 720×1280 portrait panel with pure-C `panel_rotate`; touch applies the inverse. Sunton draws at 800×480 with VSYNC restart off. Do not copy its bounce-buffer or cache assumptions to the Waveshare. Its shutdown handler blanks the backlight and requests panel Display Off before software restart; hardware reset and power loss can bypass that handler.
 
-### D-002 — Flashing and serial access
+The [Waveshare vendor BSP and schematic](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-5/tree/8f7f3fc60c31701c4382f3adf60da64c1ed06dd1) (BSP 1.0.4) are the reference for panel timings, power and pinout. The component lock pins the HX8394 panel driver. Physical upright orientation and matching touch were checked on the primary board; that check does not establish smooth full-frame fades or long-session stability.
 
-- **Status:** Host-only flash and serial tooling verified on the dedicated development board. RFC2217 remains unapproved.
-- **Decision:** Greg authorized flashing, erasing and changing the on-board flash layout of this dedicated Sunton development device without repeated approval; its existing flash contents need not be preserved. Confirm the board's identity before writing if it is ambiguous. Other devices still require appropriate approval before destructive writes. This authorization does not cover formatting or deleting an SD card or game files.
-- **Constraint:** Do not expose the serial device over RFC2217 unless Greg explicitly approves it and the network binding is narrow.
+Track damage independently for each destination buffer, including the inactive one. Invalidate both on geometry/source changes or uncertain swaps. Compare palette contents, not pointers, and report in-place cursor changes. Validate multi-frame pixel equivalence and work counts with `test_scanout_fill.py`; validate rotation and inverse mapping with `test_panel_rotate.py`. Those checks and framebuffer screenshots do not prove physical timing or sustained panel stability.
 
-### D-003 — Product ScummVM source baseline
+## Browser installer
 
-- **Status:** Pinned for the product baseline; the official release/tag was verified on 2026-11-17.
-- **Finding:** Official ScummVM `v2026.4.0` was the latest release on 2026-11-17. T-Deck, Espressif `esp32p4-ev`, and tab5adv's matched source all report `2.9.0git`; their historical build results are integration evidence only.
-- **Decision:** Start from official ScummVM `v2026.4.0`, peeled commit `7d2709da5136866589f7602f5f5a7b17de03420e` (official latest release endpoint and remote tag verified 2026-11-17). Use existing ports as backend references, not automatic version baselines. Diagnose concrete compile/runtime issues and fix integration first. Only use an older version for an evidenced blocker, change one dependency at a time, and record the reason and route back. Do not repeat an exhaustive historical-diff survey or old-port build suite as a prerequisite.
+The installer in `web/` is a static Web Serial page bundled by `tools/package_installer.py`, which pins `esptool-js` and its other dependencies with `web/package-lock.json`. It targets only the Waveshare board. See the [development guide](build.md#browser-installer) for delivery, debugging and tests.
 
-### D-004 — Movement-pad handedness
+| Module | Responsibility |
+|---|---|
+| `main.js` | Page flow, mode choice (First-time install or Update), erase consent, progress, `?debug=1` trace panel |
+| `device.js` | P4 loader: ROM/stub handshake, security and identity checks, baud switch and fallback, flash probe, write, digest, restart |
+| `firmware.js` | Manifest and payload validation: image checksum, layout SHA-256 and MD5, revision pinning |
+| `installer_zip.js` | Validates and loads a downloaded build ZIP in the browser before any USB connection |
+| `serial_trace.js` | Sanitized per-attempt trace and allowlisted failure reasons |
+| `torches.js` | Decorative animation |
+| `test.js` | Node test suite, bundled and run against the staged sites during packaging |
 
-- **Status:** Resolved by #7 (D-018); playtest pending.
-- **Question:** Should the movement pad default to the left thumb?
-- **Decision:** There is no separate movement pad. The game's own arrows, on the left of the screen, get enlarged invisible touch areas and hold-to-repeat, so they fall under the left thumb. Revisit handedness only if playtests justify it.
+Safety invariants. Change them only with matching tests in `web/test.js`:
 
-### D-005 — Public firmware binaries
+- **Fail closed.** Any unexpected reply, chip or revision mismatch, security flag (secure download, secure boot), changed device identity, flash capacity other than 32 MB, invalid flash ID or payload check stops the session before writing.
+- **Connecting never writes.** Identification, security checks and the flash probe repeat on the RAM stub after any baud change and again immediately before the write.
+- **Update is app-only.** It runs only when the on-device partition-table checksum exactly matches the build's table. It never falls back to a layout write. **First-time install** writes the full image and requires explicit erase consent because it replaces saves.
+- **Verify on the device.** After writing, the stub's flash MD5 over exactly the written range must match the local payload. This checks transfer integrity, not provenance, and there is no bulk readback.
+- **No automatic write retry or replay.** The installer never resends a write by itself, on the same connection or after a reconnect. One prepared session allows one write. After a failed or unverified Update, the only retry is a new write started by the user: reconnect the same board, keep the same cached app, and the installer reruns every identity, security, flash, payload and partition-table check before writing. First-time install has no retry path.
 
-- **Status:** Open; decide before any public binary release.
-- **Question:** Will Greg publish firmware binaries?
-- **Recommendation:** Do not publish binaries until the corresponding GPLv3-or-later source and build instructions can be made available with them. No game data may be bundled; `kyra.dat` is engine data and may be included.
+**Link speed.** Some boards failed during the RAM stub stage when the ROM link ran directly at high speed, so the ROM handshake and stub upload always run at 115200. The installer then asks the stub to switch to 921600, requires its acknowledgment, reopens Web Serial at the new rate and repeats the stub security and identity checks, because the reopen can reset the board. Only a recognised link failure during this preflight steps down through 460800, 230400 and 115200. Write and verification failures never change speed.
 
-### D-006 — Enclosure scope
+## Runtime policy
 
-- **Status:** Open; recommendation.
-- **Question:** Is a case/enclosure in scope?
-- **Recommendation:** Treat enclosure design as a separate project so it does not delay a playable build.
+Treat any Waveshare start as a possible abrupt power loss; USB transitions with a battery fitted and the POWER button can interrupt gameplay. [Boot and saving](boot-ux.md) describes the two independent controls. Keep the saved preference key `game_autosave` and per-game `resume-*` files compatible.
 
-### D-007 — Battery selection
+### Battery and audio
 
-- **Status:** Deferred.
-- **Question:** Which battery is Greg planning?
-- **Recommendation:** Defer the choice until the final target is selected and its power measurements are confirmed. Only add a battery indicator if the chosen board exposes a reliable measurement.
+The Waveshare battery estimator (`CONFIG_BEHOLDER_BATTERY_STATUS`) samples the existing GPIO20 voltage divider. Show a coarse voltage level, not charge percentage, a charging state or a battery-presence claim. USB can raise the reading; unknown or unstable input shows `?` during play. Upward transitions are deliberately slower than downward transitions. The board draws the estimate only when the right letterbox margin fits it, without scaling or covering game art; full-panel overlays hide it. Confirm battery and USB states separately and do not adjust the calibration offset without a meter comparison. Charger status/fault detection is not implemented.
 
-### D-008 — Game editions and languages
+The Waveshare audio task downmixes stereo to mono through `audio_pcm` and uses an ES8311/NS4150B sink for the `SPK` header. Touch and codec share one I2C bus. Keep the I2S ISR safe during flash writes so gameplay saves do not interrupt it. The player setting `device_volume` is application-wide and presented only where supported; upper levels can clip on loud input. For audio changes run `test_audio_pcm.py` and listen during gameplay and saving; logs alone do not measure loudness or speaker clipping. Sunton still uses the null mixer.
 
-- **Status:** Open; needed before detector/playtest coverage is fixed.
-- **Question:** Which DOS versions of EOB1/2 does Greg own (GOG, floppy, or CD), and in which languages?
-- **Recommendation:** Use Greg's own target editions for SD detection and representative playtests; use a desktop-created save for the first dungeon only if it matches the selected ScummVM source version.
+### Idle and animation pacing
 
-### D-009 — Zoom layout, overrides, and keyboard hook
-
-- **Status:** Deferred design candidates, not requirements.
-- **Recommendation:** Start with the full-screen integer-scaled layout. Evaluate a dungeon zoom layout, an engine hint versus a heuristic, optional SD layout overrides, and `GUI_EoB::getTextInput` for automatic keyboard invocation. Keep a user-selectable full-screen fallback.
-
-### D-010 — Maintained Sunton and optional P4
-
-- **Status:** Superseded by D-016: Sunton is the sole current focus.
-- **Decision:** Keep the Sunton ESP32-8048S050 maintained and tested from the first increments; it may be the final hardware. The P4 5-inch and 7-inch are optional additions, not required purchase gates.
-- **Recommendation:** Preserve Sunton drivers/build coverage if P4 is added. Before optional P4 work, confirm SKU, chip revision, pin/timing assumptions, audio enable, buttons, and battery sensing. Any target change or waived product requirement needs Greg's approval.
-
-### D-011 — EOB3 priority and upstream work
-
-- **Status:** Deprioritized; tracked in [issue #20](https://github.com/gregose/esp-of-the-beholder/issues/20).
-- **Recommendation:** Keep EOB3/AESOP last and separate from Kyra. Record any upstream-worthy changes here; Greg decides whether to pursue them. The agent must not file upstream issues/PRs or post to upstream forums/trackers.
-
-### D-012 — Authorization to begin implementation
-
-- **Status:** Authorized by Greg after this documentation revision.
-- **Direction:** Greg instructed: “update the plan and docs with this guidance and then begin.”
-- **Decision:** The initial planning revision authorized implementation without another plan-approval wait. The planning PR remained documentation-only; implementation proceeded separately.
-
-### D-013 — Initial firmware and serial tooling baseline
-
-- **Status:** Historical baseline; the later ScummVM integration is described below.
-- **Decision:** Build a small ESP32-S3 startup firmware with a maintainable IDF project boundary. The first build pinned ScummVM but deferred its integration. Use a compact merged raw image and a sidecar manifest containing source commit/tree identity, IDF/compiler identity, flash offsets, image size, and SHA-256. Prepare host USB tools separately from SBX and require explicit confirmation before writing the merged bootloader/partition/app image.
-- **Protocol:** Version 1 uses `EB` framing, a bounded payload, sequence numbers and ACK/error opcodes, CRC32, 800×480 RGB565 screenshot chunks, and touch/key/text commands. Screenshot conversion and protocol tests run in SBX. The device endpoint was implemented subsequently; current verification is in [build.md](build.md).
-- **Evidence and limits:** The initial build produced a 235,536-byte merged image; the application binary was 0x29810 bytes. The device reported 16 MB flash, accepted the merged image and booted; its module marking remains unverified. Default IDF partition layout is not a product decision. That initial build did not test runtime heap, screenshot, touch, or input behavior.
-
-### D-014 — Board identification and touch reset
-
-- **Status:** The PCB is marked `ESP32-8048S050`; R17 is unpopulated. `TF1 V1.2` is visible by the card slot but its meaning, the module suffix, and the precise board revision are unconfirmed. Runtime checks confirmed the GT911, flash and PSRAM.
-- **Finding:** The [ESP3D S050C board reference](https://esp3d.io/esp3d-tft/version_1x/hardware/esp32-s3/sunton-50-8048/) says that its GT911 interrupt is disconnected by default and connects to GPIO18 when R17 is bridged. This reference is for the S050C variant and is not proof of every detail on Greg's board; host access to the page succeeded, but its variant-specific wiring must not be generalized. The device check left GPIO18 untouched, reset the controller, and probed both GT911 addresses. Poll touch and confirm actual reset/address behavior before any future audio enablement.
-- **SD protection:** Greg reports game files under `games/`. The SD smoke check uses an explicitly write-protected FatFS disk adapter: its write callback always returns `RES_WRPRT`, and no format or game-file copy is performed.
-
-### D-015 — ScummVM integration and patch format
-
-- **Status:** Historical integration decision; its source-management workflow was superseded by D-017. Pinned-source build, EOB1 target selection, engine-data loading, intro visibility, and serial character-name entry were verified on earlier images; see `docs/build.md` for image-specific limits.
-- **Historical source workflow:** Carry target changes as small unified patches under `patches/scummvm/`, applied only to a clean checkout after `git apply --check`; reject dirty, mismatched, or differently patched source instead of accepting string-replaced variants. The patches were replayed as separate downstream commits in the #26 migration. Keep engine behavior changes narrow; build only Kyra's EOB subengine, disable full detection and the unused MT-32 emulator, and use the null mixer.
-- **Data and runtime boundary:** Run recursive Kyra EOB1 detection only under ESP_PLATFORM and only from `/sdcard/games`. SD access and ScummVM filesystem nodes refuse writes; LittleFS receives only ScummVM's `kyra.dat`. Never stage or bundle user game data.
-- **Evidence and limits:** Clean pinned source accepted the patch series and the firmware linked. PSRAM-first allocation and a static read buffer eliminated the observed engine-data allocation failure in bounded device logs. Greg saw the intro or title and character generation and briefly reported a steady panel on an earlier candidate; CRC-checked captures show the intro on a later candidate and automated character creation and dungeon entry on the latest. A frame-sync timeout recovered on the latest logged boot. Greg later confirmed saving, hard power-cycling and loading on the last flashed image; the power-cycle boot was not captured in a log. Sustained physical stability remains unverified. See merged [PR #5](https://github.com/gregose/esp-of-the-beholder/pull/5) and [`docs/build.md`](build.md) for exact hashes, memory observations and validation limits.
-
-## 2026-11-18 — Current hardware focus and issue roadmap
-
-### D-016 — Sunton focus and issue roadmap
-
-- **Decision:** Greg confirmed the 5-inch display is a good size and a speaker is attached. The Sunton ESP32-8048S050 is the sole focus until more boards are ordered, with a full, robust port including audio; do not silently waive requirements based on assumed S3 limits.
-- **Update (2026-11-28):** Greg parked Sunton audio after the retry failed its listening checks; #8 is not fixed. See [Sunton audio findings](build.md#sunton-audio-findings-8).
-- **Deferred:** Preserve Waveshare P4 5-inch, 7-inch and EOB3 work, but deprioritize them. Confirm hardware and wiring before enabling a future target or driving its audio pins.
-- **Workflow:** The [tracking issue](https://github.com/gregose/esp-of-the-beholder/issues/22) and linked issues hold priorities and acceptance criteria. The [developer guide](build.md) records the issue workflow, hardware evidence and verification limits.
-
-## 2026-11-23 — ScummVM subtree
-
-### D-017 — Vendor ScummVM with preserved subtree ancestry
-
-- **Status:** The pristine source import and three-patch tree-equivalence checkpoint are complete on the #26 work branch. Build/provenance integration is verified in the pinned SBX, a synthetic fresh-clone subtree update has been rehearsed, and the pre-#27 subtree app booted EOB1 and responded to injected gameplay input. The combined firmware has not been checked on the device; physical-panel stability, sustained play and a fresh clone of the eventual merged history remain unverified. This supersedes D-015's patch-authoring workflow, not its pin, data boundary, or historical evidence.
-- **Decision:** Import the full pinned source using `git subtree --squash`; replay the existing changes as individually explained `scummvm:` commits. Later downstream edits are direct, minimal vendor-source changes, not exported patches. Prefer the backend in `main/` when feasible and keep imports/updates separate from functional changes.
-- **Requirements:** Preserve subtree ancestry with **Create a merge commit** on import/update PRs; retain the pristine upstream tree ID in the lock, auditable downstream change notices, actual source provenance including dirty edits, and out-of-source builds. Keep upstream licenses and do not bundle game data. The [ScummVM procedure](scummvm.md) distinguishes verified migration steps from pending validation.
-- **Evidence:** Import commit `1a107d16eed8f289e22d3bd180085401a574025c` has pristine tree `15648d3f185ec67c551fde20ad4223ab47bd2bd7`. The three downstream commits produce tree `76556d15c3bdea5526f2b56773d9a3dae236ae45`, independently reproduced from the pristine source by applying the three plain patches in order. At `01a00e2`, the out-of-source subtree build produced image `f1444cea23472dba11f6d7326d0a96b03503695db48d352ec42edd541ffaa906` with a clean ScummVM manifest; a fresh project clone matched the vendor hash, and a vendor edit was recompiled and recorded as dirty. See [`docs/build.md`](build.md).
-
-## 2026-11-24 — Touch controls
-
-### D-018 — EOB touch mapping in the engine, gestures in the backend
-
-- **Status:** Implemented for #7 on top of merged main. Host tests, the SBX build and bounded serial-injected EOB1 device checks pass. Desktop, physical touch and playtest checks remain open; see [touch controls](touch-controls.md#implementation-status-v1-2026-11-24).
-- **Decision:**
-  - The backend stays game-agnostic. A tap is a left press and release at the finger, sent on contact with no wait. The first finger is authoritative and extra contacts are ignored. There is no two-finger right click and no long-press-to-right-click conversion: the pinned EOB1/EOB2 audit found that every right-click action has a touch-mode tap or long-press equivalent, so Greg removed the chord fallback (2026-11-24).
-  - Touch mode follows `kFeatureTouchscreen`, overridable with `eob_touch_controls`. The EOB engine owns the game rules: tap a hand to use, long-press to pick up, long-press a face or name strip to swap, hold an arrow to repeat, enlarged arrow areas, and no pointer when nothing is held.
-  - With touch mode off, the engine behaves as stock ScummVM.
-- **Long-press:** polled inside the hand, face and name-strip handler (`updateInput()` every 5 ms, at most `eob_touch_longpress_ms`) rather than through a main-loop state machine. This blocks only during a deliberate press on those targets and keeps the change local. Queued events stay in place. The decision is the pure helper `EoBTouch::classifyPress`, which is unit-tested.
-- **Arrow repeat:** runs from the main loop without blocking. It stops on release, on leaving the area, under a modal button list, or when a step leaves the party on the same block. It never queues moves ahead of drawing.
-- **Hardware-agnostic:** engine touch logic is in 320×200 game pixels. The backend derives scale, letterbox and border clamping from panel and game sizes (`main/panel_map.c`), so a different panel, such as the Waveshare ESP32-P4, needs no change to the game rules.
-
-## 2026-11-28 — Waveshare ESP32-P4 port
-
-### D-019 — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 as an explicit second board
-
-- **Status:** Initial port (#18) implemented. Both boards build in the pinned SBX; on the device the P4 boots, mounts the game card read-only and runs EOB1 through character generation into dungeon movement. Greg accepted panel orientation/stability and touch mapping on 2026-11-28, and a serial-driven save/load to a new LittleFS test slot restored the saved view. Greg's short physical play test was accepted ("so far colors and quickness are much better than the sunton board"). Whole-panel flashes during flash writes were traced to the non-IRAM DPI/GDMA frame ISR and fixed with `CONFIG_LCD_DSI_ISR_CACHE_SAFE` + `CONFIG_DW_GDMA_ISR_IRAM_SAFE` in the P4 defaults only (no flash auto-suspend); Greg observed a steady picture with no flash when saving on the installed build. Greg subsequently confirmed all bring-up testing complete without providing further individual observations or timings. The recorded serial checks did not cover combat or save persistence across a power cycle, and debug-profile full-frame fades took roughly 110 ms; see [build.md](build.md#waveshare-esp32-p4-wifi6-touch-lcd-5-18).
-- **Decision:** Add `BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5` (`esp32p4`) with its own defaults, partitions, component lock and artifacts behind the existing `board.h`/`board_display.h` contracts; Sunton stays the default and unchanged. The board presents a 1280×720 logical landscape surface and rotates damaged rectangles into the portrait 720×1280 DSI panel in pure C (`panel_rotate`), with the inverse mapping for GT911 touch. Shared code gains only board-reported bounds (protocol input/screenshot limits) and compiler-derived ScummVM host flags, not pin or board conditionals.
-- **Not adopted yet:** PPA rotation, cache/PSRAM tuning and Sunton bounce-buffer/restart settings, until measured correctness and benefit justify them. ES8311 audio follows a stable playable baseline.
-
-## 2026-11-28 — Dungeon swipe navigation
-
-### D-020 — Optional engine-side swipe pad in place of the arrows
-
-- **Status:** Implemented for #33. Host tests and SBX builds pass. Greg's Waveshare tryout of the first candidate (`bb131b4a`, 2026-11-29): "swipe pad works good, just not sure its better than the buttons"; he chose to keep it as a non-default option, so Arrows stays the default for an unset preference and a saved Swipe pad choice is honoured. The later queued-input fixes in `db10053d946` were flashed and booted on the Waveshare, and Greg reported "swipe pad feels good"; he did not individually report the rapid-swipe and prompt checks. See [touch controls](touch-controls.md#implementation-status-v1-2026-11-24) ("Swipe pad movement option").
-- **Decision:** Movement is a Preferences choice, **Arrows** (default, stock) or **Swipe pad**, persisted as `eob_touch_move_pad`. In Swipe pad mode one natively drawn pad replaces the six arrows and their hit areas in the same thumb area; strokes on it are classified in the engine and call the stock forward, back, turn-left or turn-right arrow callback once. The 3D view keeps stock touch-down taps in both modes. There is no mode control on the dungeon screen.
-- **Mechanism:** `KyraEngine_v1::updateInput` offers each event to a new `interceptPointerEvent` hook before queueing it. EOB consumes a left press that starts on the live pad and everything up to its release, so no other control sees the stroke and no polling loop can lose a fast flick's press/release pair. The release decides the command (≥ `eob_touch_swipe_distance` 20 game px on a ≥ 1.5:1 dominant axis, within `eob_touch_swipe_max_ms` 1000); everything else does nothing. One command may wait; `runLoop` dispatches it before `checkInput()`, after flashing the pad for `eob_touch_pad_flash_ms` (250). A release polled away by another loop is detected from the button state or the next press and drops the stroke. No backlog: an input-poll hook invalidates open strokes and waiting commands whenever `_isSaveAllowed` is clear, even if the nested poll is empty. The pad also drains accumulated events as nested input immediately after a movement callback, which covers callbacks that did not poll while busy; non-pad input remains queued. Thus nested strokes are swallowed and dropped rather than replayed after a move or a "more" prompt. The pad is composed from the running game's own arrow panel (face colour, bevel, stock glyphs), measured when the play field loads; unrecognised art keeps the arrows.
-- **Superseded first attempt:** classifying swipes that start on the 3D view (held view presses until release). It worked but made view taps act on release, could lose a fast flick's release to another poll loop, and put movement far from the thumb. Greg reviewed a mockup and chose the Preferences pad instead.
-- **Rejected:** backend classification (needs game layout and modal state); a toggle on the dungeon screen (accidental switching, no space); swipe strafe and repeat (out of scope in #33).
+Idle polling yields only when the game would otherwise busy-poll: keep input and presentation responsive and keep diagnostics off the per-frame path. Exercise `test_idle_yield.py` and `test_eob_anim_pacing.py` for pacing changes; validate physical timing rather than inferring it from host tests.

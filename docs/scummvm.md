@@ -3,11 +3,9 @@
 The checkout vendors ScummVM `v2026.4.0` at
 `7d2709da5136866589f7602f5f5a7b17de03420e` in
 `third_party/scummvm`. The lock also records pristine upstream tree
-`15648d3f185ec67c551fde20ad4223ab47bd2bd7`. The #26 source checkpoint
-imports that tree as a squashed subtree and replays the three former patches as
-separate `scummvm:` commits. An independently patched pristine copy produced
-the same post-patch tree, `76556d15c3bdea5526f2b56773d9a3dae236ae45`.
-Source equivalence alone does not establish a firmware build or hardware acceptance.
+`15648d3f185ec67c551fde20ad4223ab47bd2bd7`. The source is a squashed subtree,
+with downstream changes recorded separately. Source equivalence alone does
+not establish a firmware build or hardware acceptance.
 Use [the build guide](build.md) for the developer loop.
 
 ## Navigating and changing source
@@ -61,11 +59,11 @@ upstream tag, verify its peeled commit and tree against the proposed lock, and
 use that verified commit for the `--squash` import or update. Keep the generated
 squash commits, merge parents and `git-subtree-*` trailers. Use **Create a
 merge commit** for these PRs, not squash/rebase merging or a rebase across the
-subtree operation; Greg reviews and merges. Update conflicts require deliberate
+subtree operation; the maintainer reviews and merges. Update conflicts require deliberate
 resolution and a fresh audit against the new pristine tree.
 
-Git operations run on the host. This Mac has Homebrew Git 2.56.1 at
-`/opt/homebrew/bin/git`; its subtree help was verified with:
+Git operations run on the host. For Homebrew Git on Apple Silicon, verify
+subtree availability with:
 
 ```sh
 env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git subtree -h
@@ -76,7 +74,7 @@ an inherited `GIT_EXEC_PATH` selects Homebrew's helpers, and the temporary
 `PATH` ensures subtree's nested Git calls use Homebrew Git too. This does not
 change Copilot's bundled Git, app settings, global `PATH`, shell profiles,
 system Git, or global Git configuration. No temporary subtree script is needed.
-On another macOS host, locate an existing Homebrew with `command -v brew`,
+If Homebrew is installed elsewhere, locate it with `command -v brew`,
 then use `brew --prefix git` to find its Git installation and substitute its
 `bin` directory in both command-local paths above. Verify its Git version and
 subtree help before use. If Homebrew Git or subtree is missing, stop and
@@ -112,32 +110,11 @@ without discarding its squash parent. Update the lock's tag, commit and pristine
 tree together, then audit the committed downstream delta against `NEW_TREE`
 and inspect staged and unstaged vendor edits separately.
 
-On 2026-11-24, a fresh full-history, single-branch `--no-local` clone of
-`a179677` retained the pristine tree and subtree trailers but lacked the
-upstream commit object. Fetching only the pinned tag recovered the expected
-commit and tree. In that disposable clone, a synthetic upstream child and a
-downstream fixture caused an add/add conflict in `git subtree merge --squash`;
-the conflict was resolved preserving both fixture changes. The resulting squash
-parent retained the expected trailers, and a diff against the synthetic current
-pristine tree exposed the existing downstream changes. The real vendor tree
-and product pin were unchanged. This rehearsed a synthetic conflict, not an
-actual release update; a fresh clone of the eventual merged history remains to
-be verified.
-
 The ESP32 component configures and compiles ScummVM out of source under
 `build/scummvm-build/build`. The firmware manifest hashes the actual source
 tree and records dirty vendor paths supplied from the host because SBX has no
-worktree Git metadata. Normal builds do not fetch upstream ScummVM. Verified
-in the pinned SBX on 2026-11-24 at `01a00e2`: clean subtree builds in the
-worktree and in a fresh `--no-local` project clone (no separate ScummVM
-checkout) left `third_party/scummvm` with no modified, untracked, or ignored
-files and recorded the same clean vendor hash; a temporary vendor-source edit
-was compiled and recorded as dirty by path. The ScummVM ExternalProject does not
-rebuild on an incremental `idf.py build` after vendor edits; use
-`tools/build.sh`, which rebuilds from clean. See [the build guide](build.md).
-
-The subtree app at `a179677` booted EOB1 on the Sunton and responded to
-injected turn and forward inputs before #27 was merged into this branch. The
-combined firmware, physical-panel stability and sustained gameplay remain
-unverified on the device; see [the build guide](build.md) for the image
-identity, preservation checks and evidence limits.
+worktree Git metadata. Normal builds do not fetch upstream ScummVM. The
+ScummVM ExternalProject does not rebuild on an incremental `idf.py build`
+after vendor edits; use `tools/build.sh`, which rebuilds from clean. For an
+update, verify the manifest from a fresh clone and confirm the build leaves the
+vendor tree untouched. See [the build guide](build.md) for device verification.

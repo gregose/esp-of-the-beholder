@@ -5,7 +5,7 @@ These root agent instructions are discovered automatically by GitHub Copilot CLI
 ## Environment
 
 - Work only in the current session worktree, never the primary checkout. Run Git and USB/serial commands on the host. Run builds, tests, and capture decoding in SBX.
-- SBX means the `sbx` CLI and its local `sandboxd` daemon. Never invoke `docker`, `docker compose`, Colima, or Docker Desktop. If `sbx` fails, stop and report; do not substitute another runtime. Ask Greg before widening SBX network policy.
+- SBX means the `sbx` CLI and its local `sandboxd` daemon. Never invoke `docker`, `docker compose`, Colima, or Docker Desktop. If `sbx` fails, stop and report; do not substitute another runtime. Get maintainer approval before widening SBX network policy.
 - Use a unique sandbox name for this worktree. Check `sbx daemon status`; if it reports stopped, run `sbx daemon start`. From the worktree root:
 
   ```sh
@@ -64,7 +64,7 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
 - Use separate `scummvm:` commits, one logical change each, with rationale. Separate engine changes from subtree imports/updates and, when possible, from backend changes in `main/`.
 - Record each downstream modification with a date, paths and reason in the downstream modifications record; preserve upstream notices and applicable component terms.
 - Audit committed changes against the pristine upstream tree ID recorded in `config/toolchain.lock.json`, and inspect unstaged and staged vendor edits separately.
-- Only dedicated import/update PRs run `git subtree`; preserve its ancestry and land those PRs with **Create a merge commit**. Greg reviews and merges.
+- Only dedicated import/update PRs run `git subtree`; preserve its ancestry and land those PRs with **Create a merge commit**. The maintainer reviews and merges.
 - On this host, invoke subtree with `env -u GIT_EXEC_PATH PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/git subtree ...`; see [`docs/scummvm.md`](docs/scummvm.md) for other macOS hosts and missing dependencies. Do not change global Git settings or install Git silently.
 - Keep builds out of the vendor source, identify dirty vendor inputs in the manifest, and validate in SBX. Do not claim firmware or hardware acceptance from source-tree equivalence alone.
 
@@ -82,9 +82,9 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
   Never flash a Sunton image to the P4 or vice versa, and never flash the P4's
   onboard ESP32-C6. Full merged-image flashing can overwrite LittleFS
   `/scummvm-data`, including saves; use the documented app-only flash to keep
-  them. RFC2217 exposure requires Greg's approval. Framebuffer screenshots do
+  them. RFC2217 exposure requires maintainer approval. Framebuffer screenshots do
   not prove physical-panel stability; that needs a human observation.
-- Treat the microSD `games/` directory as Greg's read-only data: never write, format, or copy game files into source, firmware, CI, or published artifacts. Never put game data in the repository or contribute to ScummVM/upstream projects.
+- Treat microSD `games/` as read-only user data: never write, format, or copy game files into source, firmware, CI, or published artifacts. Never put game data in the repository or contribute to ScummVM/upstream projects.
 
 ## Display
 
@@ -101,8 +101,8 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
   separate; they interact only through ordinary save files. Preserve the
   compatible `game_autosave` setting and `resume-*` record filenames.
 
-- Use the GitHub issues roadmap (#22); make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. Greg reviews and merges PRs; never merge or enable auto-merge.
+- Open GitHub issues are the roadmap; make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. The maintainer reviews and merges PRs; never merge or enable auto-merge.
 - For screenshots, use the shared helpers: `tools.host_device screenshot` to capture, `tools.decode_screenshot <capture.frames> <image.png|image.bmp>` in SBX to validate and convert, and `tools.bmp_to_png <project.bmp> <image.png>` in SBX for existing project BMPs (see `docs/build.md`). BMP conversion does not revalidate capture CRCs. Do not write ad-hoc BMP/PNG converters or frame decoders. Extend `tools/` with host tests and docs when a reusable helper is missing.
-- Take gameplay, party and save-menu screenshots only from the neutral `SCREENSHOT PARTY` save (EOB target `eob`, Waveshare manual slot 3, `/scummvm-data/saves/eob.003`; see "Screenshot save" in `docs/build.md`). It is not the rolling Autosave (slot 999). Greg's own saves contain personal names: never capture, publish or commit them. Never save over or rename slot 3, and never commit save files.
-- For each feature, document its tooling, inputs/outputs, safety gates and limits, verified development/hardware loop, human-in-the-loop steps, and troubleshooting in `docs/build.md`; mark unverified behavior explicitly.
+- Take gameplay, party and save-menu screenshots only from the [neutral screenshot saves](docs/build.md#screenshot-save-neutral-party), never the rolling Autosave (slot 999) or private saves. Never overwrite or rename an existing neutral save, or commit any save.
+- Document tooling, inputs/outputs, safety gates, reproducible checks and troubleshooting in the [development guide](docs/build.md) or its linked feature guide. Mark unverified behavior explicitly; keep session logs and private evidence out of the documentation.
 - Keep periodic heap walks out of gameplay event polling. Preserve startup checkpoints and allocation-failure reporting; request a one-shot checkpoint with `tools.host_device memory --port "$PORT" --log-output captures/memory.raw` only when device access is authorized. See the memory diagnostics workflow in [`docs/build.md`](docs/build.md).

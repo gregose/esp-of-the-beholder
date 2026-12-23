@@ -207,7 +207,7 @@ class ConfirmDialogueTests(unittest.TestCase):
         return frames
 
     def test_stock_dialog_registers_previously_pointed_button(self):
-        # Touch mode off is stock behavior and reproduces Greg's report: the
+        # Touch mode off reproduces the stock behavior: the
         # pointer starts off both buttons (where the save slot was tapped), so
         # the first tap only moves the highlight and the second registers it.
         self.assertEqual(self.run_dialog(self.taps(NO, YES), touch=False)[0], "no")
