@@ -13,6 +13,11 @@ remain in `third_party/scummvm`.
   fallback to internal flash, so a missing, full or read-only card must be
   visible during play. The save result and file format are unchanged; the save
   folder, write policy and safe writes are backend code in `main/`.
+- Backend-only (#83): `configureSaveSharing` sets `importOrigSaves` false in
+  the transient domain, so EOB never imports original DOS saves, and when EOB
+  II starts it registers an unsaved `eob` target so the stock
+  `TransferPartyWiz` lists EOB I saves from the shared folder. No vendored
+  source changes.
 
 ## 2026-12-01
 
