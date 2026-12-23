@@ -5,6 +5,15 @@ the vendored source so source archives retain the notices. Each entry names
 the affected paths and reason; upstream notices and bundled-component terms
 remain in `third_party/scummvm`.
 
+## 2026-12-23
+
+- `third_party/scummvm/engines/kyra/gui/saveload_eob.cpp` (#83): with
+  `eob_autosave_message`, a failed autosave prints `Autosave failed: check SD
+  card` in the player message window. Saves now live on the microSD card with no
+  fallback to internal flash, so a missing, full or read-only card must be
+  visible during play. The save result and file format are unchanged; the save
+  folder, write policy and safe writes are backend code in `main/`.
+
 ## 2026-12-01
 
 - `third_party/scummvm/engines/kyra/engine/eobcommon.{cpp,h}` and

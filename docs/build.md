@@ -70,7 +70,7 @@ ESPTOOL_BAUD=921600 python -m tools.host_device flash --board "$BOARD" --port "$
 
 **Flash speed.** Write fast and let esptool verify each write's hash. Use 921600 on the Waveshare and 460800 on the Sunton, whose CH340 link is unreliable at 921600. If the connection or hash verification fails, confirm port and ownership and retry the same write at 115200. Never switch from an app-only write to a layout write. Read flash (for example, the partition-table comparison below) at 115200, because faster reads have returned corrupted data on both boards. The helper defaults to `ESPTOOL_BAUD` or, if unset, 115200 so that an unconfigured run uses the speed that works on every link.
 
-**Full layout writes can overwrite NVS and LittleFS saves**, even without an explicit erase. Use only the matching image; the helper checks its sidecar, not the physical board. Keep the microSD `games/` directory read-only to development tooling. Never format it or copy user games into source, CI, firmware or artifacts.
+**Full layout writes can overwrite NVS and LittleFS** (settings and pre-#83 save copies), even without an explicit erase. Saves on the microSD card are not touched by flashing. Use only the matching image; the helper checks its sidecar, not the physical board. Keep the microSD `games/` directory read-only to development tooling. Never format it or copy user games into source, CI, firmware or artifacts.
 
 ### App-only flash when preserving saves
 
@@ -153,7 +153,7 @@ Use on-demand memory sampling with an authorized device; the serial task takes o
 
 ### Screenshot save (neutral party)
 
-Use only `SCREENSHOT PARTY`: Waveshare EOB `eob` manual slot 3 (`/scummvm-data/saves/eob.003`, level 1) or EOB2 `eob2` manual slot 60 (`/scummvm-data/saves/eob2.060`, forest). Use neutral role names FIGHTER, CLERIC, MAGE and THIEF. Hold the selector tile to reach the original title and choose **Load Game In Progress**, or use **Camp > Game Options > Load Game**. Select by label, never the **Autosave** row (slot 999). For EOB2, page down to slot 60 before capturing the list. Never capture private labels, overwrite or rename an existing neutral slot, or commit a save. If a neutral save is missing, create it in a confirmed empty slot and document the new location.
+Use only `SCREENSHOT PARTY`: Waveshare EOB `eob` manual slot 3 (`/sdcard/beholder/saves/eob.003`, level 1) or EOB2 `eob2` manual slot 60 (`/sdcard/beholder/saves/eob2.060`, forest); firmware before #83 kept them in `/scummvm-data/saves/`. Use neutral role names FIGHTER, CLERIC, MAGE and THIEF. Hold the selector tile to reach the original title and choose **Load Game In Progress**, or use **Camp > Game Options > Load Game**. Select by label, never the **Autosave** row (slot 999). For EOB2, page down to slot 60 before capturing the list. Never capture private labels, overwrite or rename an existing neutral slot, or commit a save. If a neutral save is missing, create it in a confirmed empty slot and document the new location.
 
 Playing can replace the rolling autosave and the boot resume target. To preserve the rolling save, turn **Game auto save** off before entering gameplay; restore it in Camp and reset before returning to gameplay. The preference is application-wide; manual saves still affect continuation. Disclose changed resume state when handing back the device.
 

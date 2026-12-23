@@ -44,6 +44,7 @@
 #include "sdkconfig.h"
 #include "posixesp-fs-factory.h"
 #include "resume_state.h"
+#include "save_storage.h"
 #include "scummvm_backend.h"
 #include "memory_diagnostics.h"
 #include "text_input.h"
@@ -105,6 +106,26 @@ static bool saveUsable(const char *name, int slot, void *) {
 	return false;
 }
 #endif
+// Saves live in one fixed folder on the card, shared by both games so EOB II
+// can transfer an EOB I party (#83). No setting moves them back to flash: a
+// missing or read-only card makes saving fail with the game's error.
+class EspSaveFileManager final : public DefaultSaveFileManager {
+protected:
+	Common::Path getSavePath() const override {
+		return Common::Path(SAVE_STORAGE_DIR, '/');
+	}
+
+	// Also drops the backup and unfinished copies of a deleted save.
+	Common::ErrorCode removeFile(const Common::FSNode &fileNode) override {
+		const Common::String path = fileNode.getPath().toString('/');
+		if (save_storage_remove(path.c_str()) == 0)
+			return Common::kNoError;
+		if (errno == EACCES)
+			return Common::kWritePermissionDenied;
+		return Common::kUnknownError;
+	}
+};
+
 static_assert(Common::KEYCODE_LAST == 357, "update serial keycode validation for ScummVM");
 extern "C" OSystem *OSystem_esp32_create(void);
 
@@ -129,7 +150,7 @@ public:
 	void initBackend() override {
 		_timerManager = new DefaultTimerManager();
 		_eventManager = new DefaultEventManager(this);
-		_savefileManager = new DefaultSaveFileManager();
+		_savefileManager = new EspSaveFileManager();
 
 		EspGraphicsManager *graphics = new EspGraphicsManager();
 		_graphicsManager = graphics;
@@ -152,7 +173,6 @@ public:
 			_mixerManager = new NullMixerManager();
 		_mixerManager->init();
 
-		ConfMan.registerDefault("savepath", Common::Path("/scummvm-data/saves"));
 #if CONFIG_BEHOLDER_GAME_AUTOSAVE
 		// Overrides ScummVM's 300 s default; an ini value still wins.
 		ConfMan.registerDefault("autosave_period", CONFIG_BEHOLDER_AUTOSAVE_PERIOD_S);
@@ -186,7 +206,7 @@ public:
 		memory_checkpoint("engine-start");
 #if CONFIG_BEHOLDER_CONTINUE_LAST_SAVE
 		lastSaveRecordingArmed = false;
-		posixesp_watch_saves(ConfMan.getPath("savepath").toString('/'), gameplaySaveCommitted);
+		posixesp_watch_saves(SAVE_STORAGE_DIR, gameplaySaveCommitted);
 #endif
 #if CONFIG_BEHOLDER_GAME_AUTOSAVE
 		// Read by the engine (vendored, #68): list the autosave first in EOB's

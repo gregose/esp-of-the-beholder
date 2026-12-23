@@ -62,7 +62,7 @@ class BootUiTest(unittest.TestCase):
                         "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
                         f"-I{ROOT / 'main'}", str(ROOT / "main/boot_ui.c"),
                         str(ROOT / "main/game_catalog.c"), str(ROOT / "main/resume_state.c"),
-                        str(generated), "-o", str(library)], check=True)
+                        str(ROOT / "main/save_storage.c"), str(generated), "-o", str(library)], check=True)
         lib = cls.lib = ctypes.CDLL(str(library))
         lib.game_catalog_scan.argtypes = [ctypes.c_char_p, ctypes.POINTER(Presence)]
         lib.game_catalog_scan.restype = ctypes.c_size_t

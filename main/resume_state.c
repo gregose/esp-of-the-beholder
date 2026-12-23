@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "resume_state.h"
+#include "save_storage.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -159,28 +160,8 @@ resume_write_t resume_record_write(const char *file, const resume_record_t *reco
         if (total == length && !memcmp(current, text, (size_t)length)) return RESUME_WRITE_UNCHANGED;
     }
 
-    char temp[256];
-    if (snprintf(temp, sizeof(temp), "%s.tmp", file) >= (int)sizeof(temp)) return RESUME_WRITE_ERROR;
-    fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd < 0) return RESUME_WRITE_ERROR;
-    size_t written = 0;
-    bool ok = true;
-    while (written < (size_t)length) {
-        ssize_t n = write(fd, text + written, (size_t)length - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) {
-            ok = false;
-            break;
-        }
-        written += (size_t)n;
-    }
-    if (ok && fsync(fd) != 0) ok = false;
-    if (close(fd) != 0) ok = false;
-    if (!ok || rename(temp, file) != 0) {
-        unlink(temp);
-        return RESUME_WRITE_ERROR;
-    }
-    return RESUME_WRITE_WRITTEN;
+    return save_storage_write_file(file, text, (size_t)length) == 0 ? RESUME_WRITE_WRITTEN
+                                                                     : RESUME_WRITE_ERROR;
 }
 
 bool resume_record_clear(const char *file)
