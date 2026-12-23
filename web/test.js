@@ -53,6 +53,13 @@ test("static site carries no build and the staged installer pins one revision", 
   await validatePayload(manifest, "app", app);
   await validatePayload(manifest, "install", full);
   await assert.rejects(loadBuild(path => path === "latest.json" ? get(path) : app), /Manifest changed/);
+  assert.equal(build.release, process.env.PROJECT_RELEASE_TAG);
+  assert.match(build.release, new RegExp(`^fw-\\d{8}-${manifest.revision.slice(0, 12)}$`));
+  const pointer = JSON.parse(new TextDecoder().decode(await get("latest.json")));
+  for (const release of [undefined, "fw-20261223-000000000000", `v1-${manifest.revision.slice(0, 12)}`]) {
+    const altered = new TextEncoder().encode(JSON.stringify({ ...pointer, release }));
+    await assert.rejects(loadBuild(path => path === "latest.json" ? altered : get(path)), /Invalid build pointer/);
+  }
   assert.ok((await getStubJsonByChipName("ESP32-P4", 302)).decodedText.length);
 });
 

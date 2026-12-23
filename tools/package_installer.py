@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from tools.host_device import load_manifest
@@ -133,6 +134,10 @@ def encode(value):
 
 def main():
     revision = os.environ["PROJECT_SOURCE_REV"]
+    release = os.environ["PROJECT_RELEASE_TAG"]
+    match = re.fullmatch(r"fw-(\d{8})-([0-9a-f]{12})", release)
+    require(match and match[2] == revision[:12], "PROJECT_RELEASE_TAG must be fw-YYYYMMDD-<first 12 of revision>")
+    datetime.strptime(match[1], "%Y%m%d")
     manifest, payloads = firmware(revision)
     web = ROOT / "web"
     dist = ROOT / "dist"
@@ -174,7 +179,8 @@ def main():
     for name, files, pointer in [
         ("guide", assets, {"channel": "guide"}),
         ("installer", {**assets, **binary_files}, {"channel": "installer", "revision": revision,
-                                                  "sha256": sha(binary_files[f"{folder}/manifest.json"])}),
+                                                  "sha256": sha(binary_files[f"{folder}/manifest.json"]),
+                                                  "release": release}),
     ]:
         directory = dist / name
         directory.mkdir()

@@ -45,6 +45,8 @@ jobs:
           git -c safe.directory="$GITHUB_WORKSPACE" diff --cached --quiet HEAD
           mkdir /tmp/firmware-build
           git -c safe.directory="$GITHUB_WORKSPACE" checkout-index --all --prefix=/tmp/firmware-build/
+          day="$(TZ=UTC git -c safe.directory="$GITHUB_WORKSPACE" log -1 --format=%cd --date=format-local:%Y%m%d)"
+          echo "PROJECT_RELEASE_TAG=fw-$day-${PROJECT_SOURCE_REV:0:12}" >> "$GITHUB_ENV"
       - name: Test and build both Waveshare payloads
         id: package
         working-directory: /tmp/firmware-build
@@ -122,8 +124,6 @@ jobs:
           path: /tmp/pages
       - name: Verify the Pages tree and stage release assets
         id: stage
-        env:
-          COMMIT_TIME: ${{ github.event.head_commit.timestamp }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os, re, tarfile
@@ -143,8 +143,14 @@ jobs:
           with tarfile.open("/tmp/pages/artifact.tar") as tar:
               tar.extractall(site, filter="data")
           latest = json.loads((site / "latest.json").read_bytes())
-          require(latest == {"channel": "installer", "revision": revision, "sha256": expected},
+          tag = latest.get("release")
+          require(latest == {"channel": "installer", "revision": revision, "sha256": expected, "release": tag},
                   "latest.json does not match this build")
+          # The installer shows this tag, so release exactly what it names.
+          match = re.fullmatch(r"fw-(\d{8})-([0-9a-f]{12})", tag if isinstance(tag, str) else "")
+          require(match and match[2] == revision[:12], "unexpected release tag")
+          day = datetime.strptime(match[1], "%Y%m%d").replace(tzinfo=timezone.utc)
+          require(day <= datetime.now(timezone.utc), "release tag date is in the future")
           folder = site / "firmware" / revision
           assets = {"manifest.json": (folder / "manifest.json").read_bytes()}
           require(hashlib.sha256(assets["manifest.json"]).hexdigest() == expected, "manifest hash mismatch")
@@ -164,8 +170,6 @@ jobs:
           assets["SHA256SUMS"] = sums.encode()
           for name, data in assets.items():
               (out / name).write_bytes(data)
-          committed = datetime.fromisoformat(os.environ["COMMIT_TIME"]).astimezone(timezone.utc)
-          tag = f"fw-{committed:%Y%m%d}-{revision[:12]}"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               print(f"tag={tag}", file=output)
           print(f"Staged {tag}:\n{sums}")

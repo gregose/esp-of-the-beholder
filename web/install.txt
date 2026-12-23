@@ -41,7 +41,8 @@ https://github.com/gregose/esp-of-the-beholder/tree/
 See docs/build.md at that revision
 for the pinned ESP-IDF environment, dependencies and host recovery steps.
 From a clean checkout in that environment, use the exact revision as
-PROJECT_SOURCE_REV, PROJECT_VENDOR_DIRTY_PATHS_JSON='[]',
+PROJECT_SOURCE_REV, the release tag as PROJECT_RELEASE_TAG,
+PROJECT_VENDOR_DIRTY_PATHS_JSON='[]',
 BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5, BUILD_PROFILE=debug and
 WEB_INSTALLER=1; run bash tools/build.sh and python -m tools.package_installer.
 No signing key is needed for the supported unsecured boards.

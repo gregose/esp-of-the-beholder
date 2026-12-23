@@ -172,6 +172,7 @@ async function goBack() {
     resetChoices();
     build = null;
     byId("offered").textContent = "";
+    byId("version").hidden = true;
     byId("source").href = repository;
     stage(SELECT);
     status("");
@@ -312,9 +313,12 @@ byId("copy").onclick = async () => {
 };
 
 function offer() {
-  const { manifest, folder } = build;
-  byId("offered").textContent = `Selected firmware: ${manifest.profile} · ${manifest.revision.slice(0, 12)}`;
+  const { manifest, folder, release } = build;
+  byId("offered").textContent = `Selected firmware: ${release} · ${manifest.profile} · ${manifest.revision.slice(0, 12)}`;
   byId("source").href = `${repository}/tree/${manifest.revision}`;
+  byId("release").textContent = release;
+  byId("release").href = `${repository}/releases/tag/${release}`;
+  byId("version").hidden = false;
   if (supported) {
     chooseMode();
     controls();

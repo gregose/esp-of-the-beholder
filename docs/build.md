@@ -180,14 +180,14 @@ Never upload private ZIPs, payloads, logs or captures to Pages. Review [source a
 
 ### Firmware releases
 
-Each installer deploy also publishes a [GitHub Release](https://github.com/gregose/esp-of-the-beholder/releases) tagged `fw-YYYYMMDD-<rev12>`. The tag uses the UTC date of the commit's timestamp in the push event. The release is a normal release marked as latest. It contains the exact bytes Pages serves (`app.bin`, `install.bin`, `manifest.json`), plus `firmware-notices.txt`, `GPL.txt`, `install.txt` and `SHA256SUMS`. Its job has write permissions, so it never checks out or runs repository code. It does the following in order:
+Each installer deploy also publishes a [GitHub Release](https://github.com/gregose/esp-of-the-beholder/releases) tagged `fw-YYYYMMDD-<rev12>`. The build job computes the tag once, from the UTC date of the commit's committer timestamp, and passes it to `tools.package_installer` as `PROJECT_RELEASE_TAG`. The packager writes it to `latest.json` as `release`. Before any device is connected, the installer panel shows "Installs fw-…" linked to that release, plus a link to the build details. The release job publishes exactly the tag named in `latest.json`, after checking its format and revision suffix. The release is a normal release marked as latest. It contains the exact bytes Pages serves (`app.bin`, `install.bin`, `manifest.json`), plus `firmware-notices.txt`, `GPL.txt`, `install.txt` and `SHA256SUMS`. Its job has write permissions, so it never checks out or runs repository code. It does the following in order:
 
 1. Repeats the deploy job's publication checks.
 2. Unpacks the Pages artifact and requires that `latest.json`, the manifest hash and every manifest entry match the build.
 3. Attests build provenance for both binaries and the manifest.
 4. Creates a draft, uploads the assets and then publishes it, as release immutability requires.
 
-Deploy runs only after the release succeeds, so Pages never offers firmware without a matching release. A guide-only deploy has no release. A rerun accepts an existing published release only if its manifest is identical, and it deletes leftover drafts. A rebuild that differs in any byte fails rather than diverging from an immutable release. Verify a download with `sha256sum -c SHA256SUMS` and `gh attestation verify app.bin -R gregose/esp-of-the-beholder`. Release immutability and tag rulesets are repository settings managed by the maintainer. Pull request runs don't run the release job.
+Deploy runs only after the release succeeds, so Pages never offers firmware without a matching release. A guide-only deploy has no release by design. It happens only when the repository is private or `PUBLISH_PUBLIC_FIRMWARE` isn't `true`, which means firmware publication is off, so no firmware is published anywhere, including Releases. A rerun accepts an existing published release only if its manifest is identical, and it deletes leftover drafts. A rebuild that differs in any byte fails rather than diverging from an immutable release. Verify a download with `sha256sum -c SHA256SUMS` and `gh attestation verify app.bin -R gregose/esp-of-the-beholder`. Release immutability and tag rulesets are repository settings managed by the maintainer. Pull request runs don't run the release job.
 
 ### Installer development
 
@@ -202,6 +202,7 @@ test ! -e dist/installer-source &&
 git diff --cached --quiet HEAD &&
 git checkout-index --all --prefix="$PWD/dist/installer-source/" &&
 sbx exec -w "$PWD" -e PROJECT_SOURCE_REV="$(git rev-parse HEAD)" \
+  -e PROJECT_RELEASE_TAG="fw-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d)-$(git rev-parse HEAD | cut -c1-12)" \
   -e PROJECT_VENDOR_DIRTY_PATHS_JSON='[]' -e BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5 \
   -e BUILD_PROFILE=debug -e WEB_INSTALLER=1 "$SBX" bash -lc '
     set -e

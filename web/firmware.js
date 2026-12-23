@@ -17,6 +17,7 @@ const ENGINE = "6b2cc168d3201305039e78bc067f3cd10c1267d3c12a8aad12ab0656920318a8
 const BOOT = "39b4fd96942e50e08d05e33ce10f1b9b8aff7a65a7eb7da7dd7fbb79d31aca6a";
 const SHA = /^[a-f0-9]{64}$/;
 const REVISION = /^[a-f0-9]{40}$/;
+const RELEASE = /^fw-\d{8}-[a-f0-9]{12}$/;
 
 export function requireCheck(ok, message) {
   if (!ok) throw new Error(message);
@@ -58,13 +59,15 @@ export async function loadBuild(get) {
   const pointer = JSON.parse(text.decode(await get("latest.json")));
   if (pointer?.channel === "guide") return null;
   requireCheck(pointer?.channel === "installer" && typeof pointer.revision === "string" &&
-    REVISION.test(pointer.revision) && typeof pointer.sha256 === "string" && SHA.test(pointer.sha256),
+    REVISION.test(pointer.revision) && typeof pointer.sha256 === "string" && SHA.test(pointer.sha256) &&
+    typeof pointer.release === "string" && RELEASE.test(pointer.release) &&
+    pointer.release.endsWith(`-${pointer.revision.slice(0, 12)}`),
     "Invalid build pointer. Download a fresh installer.");
   const folder = `firmware/${pointer.revision}/`;
   const bytes = await get(folder + "manifest.json");
   requireCheck(await sha(bytes) === pointer.sha256, "Manifest changed. Reload before connecting.");
   const manifest = await validateManifest(JSON.parse(text.decode(bytes)), pointer.revision);
-  return { folder, manifest, get };
+  return { folder, manifest, release: pointer.release, get };
 }
 
 function view(bytes) {
