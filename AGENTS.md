@@ -101,7 +101,7 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
   separate; they interact only through ordinary save files. Preserve the
   compatible `game_autosave` setting and `resume-*` record filenames.
 
-- Use the GitHub issues roadmap (#22); make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. The maintainer reviews and merges PRs; never merge or enable auto-merge.
+- Open GitHub issues are the roadmap; make one issue per change and reference it in the branch, commits, and PR. Use `Closes #N` in the PR when appropriate. The maintainer reviews and merges PRs; never merge or enable auto-merge.
 - For screenshots, use the shared helpers: `tools.host_device screenshot` to capture, `tools.decode_screenshot <capture.frames> <image.png|image.bmp>` in SBX to validate and convert, and `tools.bmp_to_png <project.bmp> <image.png>` in SBX for existing project BMPs (see `docs/build.md`). BMP conversion does not revalidate capture CRCs. Do not write ad-hoc BMP/PNG converters or frame decoders. Extend `tools/` with host tests and docs when a reusable helper is missing.
 - Take gameplay, party and save-menu screenshots only from the [neutral screenshot saves](docs/build.md#screenshot-save-neutral-party), never the rolling Autosave (slot 999) or private saves. Never overwrite or rename an existing neutral save, or commit any save.
 - Document tooling, inputs/outputs, safety gates, reproducible checks and troubleshooting in the [development guide](docs/build.md) or its linked feature guide. Mark unverified behavior explicitly; keep session logs and private evidence out of the documentation.

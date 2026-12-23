@@ -19,6 +19,30 @@ The [Waveshare vendor BSP and schematic](https://github.com/waveshareteam/ESP32-
 
 Track damage independently for each destination buffer, including the inactive one. Invalidate both on geometry/source changes or uncertain swaps. Compare palette contents, not pointers, and report in-place cursor changes. Validate multi-frame pixel equivalence and work counts with `test_scanout_fill.py`; validate rotation and inverse mapping with `test_panel_rotate.py`. Those checks and framebuffer screenshots do not prove physical timing or sustained panel stability.
 
+## Browser installer
+
+The installer in `web/` is a static Web Serial page bundled by `tools/package_installer.py`, which pins `esptool-js` and its other dependencies with `web/package-lock.json`. It targets only the Waveshare board. See the [development guide](build.md#browser-installer) for delivery, debugging and tests.
+
+| Module | Responsibility |
+|---|---|
+| `main.js` | Page flow, mode choice (First-time install or Update), erase consent, progress, `?debug=1` trace panel |
+| `device.js` | P4 loader: ROM/stub handshake, security and identity checks, baud switch and fallback, flash probe, write, digest, restart |
+| `firmware.js` | Manifest and payload validation: image checksum, layout SHA-256 and MD5, revision pinning |
+| `installer_zip.js` | Validates and loads a downloaded build ZIP in the browser before any USB connection |
+| `serial_trace.js` | Sanitized per-attempt trace and allowlisted failure reasons |
+| `torches.js` | Decorative animation |
+| `test.js` | Node test suite, bundled and run against the staged sites during packaging |
+
+Safety invariants. Change them only with matching tests in `web/test.js`:
+
+- **Fail closed.** Any unexpected reply, chip or revision mismatch, security flag (secure download, secure boot), changed device identity, flash capacity other than 32 MB, invalid flash ID or payload check stops the session before writing.
+- **Connecting never writes.** Identification, security checks and the flash probe repeat on the RAM stub after any baud change and again immediately before the write.
+- **Update is app-only.** It runs only when the on-device partition-table checksum exactly matches the build's table. It never falls back to a layout write. **First-time install** writes the full image and requires explicit erase consent because it replaces saves.
+- **Verify on the device.** After writing, the stub's flash MD5 over exactly the written range must match the local payload. This checks transfer integrity, not provenance, and there is no bulk readback.
+- **No automatic write retry or replay.** One prepared session allows one write. A failed or unverified Update can be retried only after a user reconnect, on the same board with the same cached app. First-time install has no retry path.
+
+**Link speed.** Some boards failed during the RAM stub stage when the ROM link ran directly at high speed, so the ROM handshake and stub upload always run at 115200. The installer then asks the stub to switch to 921600, requires its acknowledgment, reopens Web Serial at the new rate and repeats the stub security and identity checks, because the reopen can reset the board. Only a recognised link failure during this preflight steps down through 460800, 230400 and 115200. Write and verification failures never change speed.
+
 ## Runtime policy
 
 Treat any Waveshare start as a possible abrupt power loss; USB transitions with a battery fitted and the POWER button can interrupt gameplay. [Boot and saving](boot-ux.md) describes the two independent controls. Keep the saved preference key `game_autosave` and per-game `resume-*` files compatible.

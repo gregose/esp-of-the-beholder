@@ -63,10 +63,12 @@ Use a host virtual environment with `python -m pip install -r requirements-host.
 
 ```sh
 # Set PORT to the verified device and CHIP to the matching chip.
-CHIP=esp32p4
+CHIP=esp32p4  # Sunton: esp32s3, and ESPTOOL_BAUD=460800 below
 python -m esptool --chip "$CHIP" --port "$PORT" flash_id
-python -m tools.host_device flash --board "$BOARD" --port "$PORT" --confirm-layout-write
+ESPTOOL_BAUD=921600 python -m tools.host_device flash --board "$BOARD" --port "$PORT" --confirm-layout-write
 ```
+
+**Flash speed.** Write fast and let esptool verify each write's hash. Use 921600 on the Waveshare and 460800 on the Sunton, whose CH340 link is unreliable at 921600. If the connection or hash verification fails, confirm port and ownership and retry the same write at 115200. Never switch from an app-only write to a layout write. Read flash (for example, the partition-table comparison below) at 115200, because faster reads have returned corrupted data on both boards. The helper defaults to `ESPTOOL_BAUD` or, if unset, 115200 so that an unconfigured run uses the speed that works on every link.
 
 **Full layout writes can overwrite NVS and LittleFS saves**, even without an explicit erase. Use only the matching image; the helper checks its sidecar, not the physical board. Keep the microSD `games/` directory read-only to development tooling. Never format it or copy user games into source, CI, firmware or artifacts.
 
@@ -117,11 +119,11 @@ if (not app or ((len(app) + 4095) // 4096) * 4096 > app_part.size
 print("Verified:", board, m["source_revision"], m["scummvm"]["dirty_paths"])
 PY'
 # Run only after the checks above succeed.
-python -m esptool --chip "$CHIP" --port "$PORT" --baud "${ESPTOOL_BAUD:-460800}" \
+python -m esptool --chip "$CHIP" --port "$PORT" --baud "${ESPTOOL_BAUD:-921600}" \
   write_flash 0x10000 build/esp_of_the_beholder.bin
 ```
 
-Record esptool's verification result. If the connection or verification fails, retry at 115200 after confirming the port and ownership.
+Set `ESPTOOL_BAUD=460800` for the Sunton. Record esptool's hash verification. On a connection or verification failure, retry the same app-only write at 115200, following the flash-speed rule above.
 
 ### Serial, screenshots and diagnostics
 
@@ -176,6 +178,12 @@ The [firmware workflow](../.github/workflows/firmware.yml) builds from exported 
 
 Public Pages publication is separately gated: current protected `main`, public source, `PUBLISH_PUBLIC_FIRMWARE=true`, and anonymous access to matching corresponding source. Otherwise the permitted Pages output is the guide without firmware. Never upload private ZIPs, payloads, logs or captures to Pages. Review [source and license obligations](scummvm.md#navigating-and-changing-source) before distribution.
 
+### Installer development
+
+The [installer architecture](decisions.md#browser-installer) lists the modules and safety invariants. `tests/test_installer.py` (part of the host suite) covers delivery selection and site contents. `web/test.js` holds the browser-logic tests. `tools.package_installer` installs the locked npm dependencies, bundles `installer.js` and `checks.js`, stages both sites and runs `node --test checks.js` against them, so run the packaging reproduction below after changing `web/`. These tests use simulated serial links; they do not verify physical Web Serial behavior.
+
+To diagnose a connection or write, open the installer with `?debug=1`. The **USB diagnostics** panel records each link attempt: ROM and requested rates, configured rate, stage timings, reset and SYNC counts, a failure reason from a fixed list, and transfer progress. The trace never includes raw serial data or loader error text, and it stays in the tab until you choose **Copy trace**. Compare the failing stage with the safety invariants before changing loader behavior.
+
 To reproduce packaging in a fresh SBX from a committed revision and clean index:
 
 ```sh
@@ -197,6 +205,8 @@ sbx exec -w "$PWD" -e PROJECT_SOURCE_REV="$(git rev-parse HEAD)" \
     sha256sum -c /tmp/component.sha256
     python -m tools.package_installer'
 ```
+
+The pinned IDF image has no Node.js. The repro installs `nodejs-wheel==24.19.0`, which matches CI's `actions/setup-node` version and puts `node` and `npm` on the path. `npm ci` then fetches the exact `web/package-lock.json` dependencies. Both steps need network access in SBX; with a matching Node 24.19.0 already on the path, skip the wheel. Change the Node pin in the workflow and here together.
 
 ## Troubleshooting
 
