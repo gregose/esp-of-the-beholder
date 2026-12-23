@@ -1,27 +1,61 @@
 # Third-party notices
 
+ESP of the Beholder includes the third-party software listed below. Each
+component remains under its own license.
+
 ## ScummVM
 
-This repository vendors the full ScummVM source from
-[scummvm/scummvm](https://github.com/scummvm/scummvm), tag `v2026.4.0`,
-commit `7d2709da5136866589f7602f5f5a7b17de03420e`. The corresponding pristine
-upstream tree is `15648d3f185ec67c551fde20ad4223ab47bd2bd7`; the source is
-under `third_party/scummvm/`.
+The full ScummVM source is included under `third_party/scummvm/`. It comes from
+[scummvm/scummvm](https://github.com/scummvm/scummvm), tag `v2026.4.0`, commit
+`7d2709da5136866589f7602f5f5a7b17de03420e`. ScummVM is licensed under the GNU
+General Public License, version 3 or later. Some bundled files carry their
+own terms. ScummVM's [`COPYING`](third_party/scummvm/COPYING),
+[`COPYRIGHT`](third_party/scummvm/COPYRIGHT),
+[`AUTHORS`](third_party/scummvm/AUTHORS),
+[`LICENSES/`](third_party/scummvm/LICENSES) and per-file notices list its
+authors and licenses. Changes made by this project are listed in the
+[downstream modifications record](docs/scummvm-downstream.md).
 
-ScummVM is distributed under GPLv3-or-later, with bundled components and files
-that may carry their own terms. Preserve and consult ScummVM's upstream
-`COPYING`, `COPYRIGHT`, `AUTHORS`, `LICENSES/`, and per-file notices; this
-notice does not replace or relicense them. See the [downstream modifications
-record](docs/scummvm-downstream.md) for this project's dated changes.
+The firmware includes ScummVM's `kyra.dat` engine data file. It does not
+include any game files.
 
-The firmware data image includes ScummVM's `kyra.dat` engine data only. It
-does not include game files. Before distributing firmware binaries, provide
-access to the exact corresponding source and build/install scripts and review
-the applicable GPLv3 source and Installation Information requirements. This
-is a technical checklist, not a legal determination.
+## Firmware
+
+The firmware is built with Espressif's
+[ESP-IDF](https://github.com/espressif/esp-idf) (Apache-2.0) and these
+ESP Component Registry components:
+
+| Component | License |
+|---|---|
+| espressif/cmake_utilities | Apache-2.0 |
+| espressif/esp_codec_dev | Apache-2.0 |
+| espressif/i2c_bus | Apache-2.0 |
+| espressif/libpng (libpng) | PNG Reference Library License version 2 |
+| espressif/zlib (zlib) | zlib |
+| georgik/ogg (libogg) | BSD-3-Clause |
+| joltwallet/littlefs | MIT |
+| littlefs, included in joltwallet/littlefs | BSD-3-Clause |
+| waveshare/esp_lcd_hx8394 | MIT |
+
+The firmware download includes the full license texts in
+`firmware-notices.txt` and the GPL in `GPL.txt`.
 
 ## Browser installer
 
-The browser installer bundles Espressif esptool-js and esp-flasher-stub (Apache-2.0), @noble/hashes (MIT) for the flash transfer checksum, pako (MIT and zlib) for compression and ZIP checks, atob-lite (MIT), and @wasm-os/mklfs (MIT) with littlefs (BSD-3-Clause). See [web/notices.txt](web/notices.txt) and the generated `licenses.txt` for credits and license texts. The npm lock pins the exact browser dependencies. The firmware package also includes `GPL.txt`, `firmware-notices.txt` with ESP-IDF and component terms, and `install.txt`. Its source link identifies the matching project revision, not the tip of a moving branch.
+The browser installer includes:
 
-The installer uses the Latin regular webfonts Jacquard 24 and Jersey 25 by The Soft Type Project Authors, distributed under the [SIL Open Font License 1.1](web/fonts-OFL.txt). Both the static site and the downloadable installer include the copyright notices and license in `licenses.txt`.
+| Component | License |
+|---|---|
+| Espressif esptool-js and esp-flasher-stub | Apache-2.0 |
+| @noble/hashes | MIT |
+| pako | MIT and zlib |
+| atob-lite | MIT |
+| @wasm-os/mklfs | MIT |
+| littlefs, included in @wasm-os/mklfs | BSD-3-Clause |
+
+The installer uses the Latin regular Jacquard 24 and Jersey 25 webfonts by The
+Soft Type Project Authors, licensed under the
+[SIL Open Font License 1.1](web/fonts-OFL.txt).
+
+Credits are in [web/notices.txt](web/notices.txt). The installer site and the
+firmware download include the full license texts in `licenses.txt`.
