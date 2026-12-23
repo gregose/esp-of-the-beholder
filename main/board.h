@@ -11,7 +11,9 @@ extern "C" {
 
 esp_err_t board_display_init(void);
 esp_err_t board_touch_init(void);
-esp_err_t board_sd_mount_readonly(void);
+/* Mounts the microSD card at /sdcard. The firmware writes only below
+ * /sdcard/beholder (save_storage.h); games/ stays read-only. */
+esp_err_t board_sd_mount(void);
 bool board_screen_acquire(protocol_screen_t *screen, uint32_t *lock_duration_us);
 void board_screen_release(void);
 void board_input_visualize(uint8_t opcode, const uint8_t *payload, size_t length);

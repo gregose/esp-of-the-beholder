@@ -53,6 +53,7 @@ idf_component_register(
         "protocol_frame.c"
         "protocol_endpoint.c"
         "resume_state.c"
+        "save_storage.c"
         "game_catalog.c"
         "boot_ui.c"
         "boot_screen.c"

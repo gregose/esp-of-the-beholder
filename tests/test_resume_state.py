@@ -3,8 +3,8 @@
 
 The production C file is compiled as a host shared library. The tests cover
 save-name, game-id and path validation, slot parsing, legacy single-line
-records, and that record writes replace the previous record only through a
-completed ``<path>.tmp`` + rename, skip unchanged writes, and reject malformed
+records, and that record writes replace the previous record only through
+``save_storage_write_file`` (#83), skip unchanged writes, and reject malformed
 record contents. They also cover per-game record files with the legacy
 fallback, tolerance of the #71 v2 ``attempt=1`` line and the tap decision
 (``resume_decide``) for every record, autosave and save state (#71).
@@ -40,9 +40,16 @@ class ResumeStateTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         library = Path(cls.temp.name) / "resume_state.so"
+        # Records live on the card; save_storage only writes below its roots.
+        cls.card = Path(cls.temp.name) / "sdcard"
+        cls.records = cls.card / "beholder" / "saves"
+        cls.records.mkdir(parents=True)
         subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L",
                         "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
-                        str(ROOT / "main/resume_state.c"), "-o", str(library)],
+                        f'-DSAVE_STORAGE_SD_MOUNT="{cls.card}"',
+                        f'-DSAVE_STORAGE_INTERNAL_ROOT="{cls.temp.name}/scummvm-data"',
+                        str(ROOT / "main/resume_state.c"), str(ROOT / "main/save_storage.c"),
+                        "-o", str(library)],
                        check=True)
         lib = ctypes.CDLL(str(library))
         lib.resume_name_valid.argtypes = [ctypes.c_char_p]
@@ -76,7 +83,7 @@ class ResumeStateTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
+        self.dir = tempfile.TemporaryDirectory(dir=self.records)
         self.marker = Path(self.dir.name) / "resume-save"
 
     def tearDown(self):
@@ -178,6 +185,11 @@ class ResumeStateTests(unittest.TestCase):
         self.assertEqual(self.write("eob.002"), WRITTEN)
         self.assertEqual(self.read(), "eob.002")
         self.assertFalse(Path(str(self.marker) + ".tmp").exists())
+
+    def test_records_outside_the_save_folder_are_not_written(self):
+        outside = Path(self.temp.name) / "resume-eob"
+        self.assertEqual(self.write("eob.001", file=outside), ERROR)
+        self.assertFalse(outside.exists())
 
     def test_failed_write_keeps_previous_marker(self):
         self.assertEqual(self.write("eob.999"), WRITTEN)

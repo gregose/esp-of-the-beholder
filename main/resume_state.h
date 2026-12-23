@@ -21,14 +21,19 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "save_storage.h"
+
 #define RESUME_NAME_MAX 64
 #define RESUME_GAME_MAX 16
 #define RESUME_PATH_MAX 160
 #define RESUME_LEGACY_GAME "eob"
-#define RESUME_RECORD_DIR "/scummvm-data"
+// Records live with the saves on the card (#83); save_storage_migrate()
+// copies per-game records from internal flash once.
+#define RESUME_RECORD_DIR SAVE_STORAGE_DIR
 // Single record shared by all games before per-game records (#68, #71 v1).
-// Still read for its own game while that game has no per-game record.
-#define RESUME_LEGACY_PATH "/scummvm-data/resume-save"
+// Still read from internal flash for its own game while that game has no
+// per-game record.
+#define RESUME_LEGACY_PATH SAVE_STORAGE_INTERNAL_ROOT "/resume-save"
 // "No resume target", written by #68 and #71 v2 firmware when Game auto save
 // was toggled or the game quit to its title. Not a save name, which always
 // ends in ".<digits>"; read as "no record".
@@ -72,8 +77,9 @@ bool resume_game_valid(const char *game);
 bool resume_path_valid(const char *path);
 // Reads the record; false if missing, unreadable or malformed.
 bool resume_record_read(const char *file, resume_record_t *record);
-// Writes <file>.tmp, syncs it and renames it over <file>, so an interrupted
-// write leaves the previous record intact. Skips the write if unchanged.
+// Writes the record with save_storage_write_file(), so an interrupted write
+// leaves the previous record intact. Skips the write if unchanged. Fails for
+// a file the firmware may not write (save_storage_write_allowed).
 resume_write_t resume_record_write(const char *file, const resume_record_t *record);
 // Removes the record; true if it is absent afterwards.
 bool resume_record_clear(const char *file);

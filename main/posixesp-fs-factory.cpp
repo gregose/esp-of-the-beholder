@@ -31,6 +31,7 @@
 #include "common/stream.h"
 #include "common/md5.h"
 #include "memory_diagnostics.h"
+#include "save_storage.h"
 
 namespace {
 
@@ -189,11 +190,17 @@ public:
 		_fd = -1;
 		if (_atomic && !_error) {
 			Common::String temp = _path + ".tmp";
-			if (::rename(temp.c_str(), _path.c_str()) != 0) {
-				ESP_LOGE(TAG, "rename failed path=%s errno=%d", _path.c_str(), errno);
+			// FAT cannot rename over a file; save_storage_commit() keeps
+			// the previous save as "<file>.bak" (#83).
+			const bool card = save_storage_on_card(_path.c_str());
+			if ((card ? save_storage_commit(_path.c_str())
+			          : ::rename(temp.c_str(), _path.c_str())) != 0) {
+				ESP_LOGE(TAG, "commit failed path=%s errno=%d", _path.c_str(), errno);
 				_error = true;
 			}
 		}
+		if (_atomic && _error)
+			::unlink((_path + ".tmp").c_str());
 		if (_watched && !_error && saveCommitted)
 			saveCommitted(_path);
 	}
@@ -272,9 +279,9 @@ public:
 		if (_readOnly) return nullptr;
 		Common::String path = getPath();
 		// ScummVM's save manager writes in place; a power cut mid-write must
-		// not destroy the previous save (#68).
+		// not destroy the previous save (#68, #83).
 		const bool watched = isWatchedSave(path);
-		atomic = atomic || watched;
+		atomic = atomic || watched || save_storage_on_card(path.c_str());
 		Common::String output = atomic ? path + ".tmp" : path;
 		int fd = ::open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
 		if (fd < 0) {
@@ -337,10 +344,17 @@ public:
 			    (mode == Common::FSNode::kListDirectoriesOnly && !isDirectory)) {
 				continue;
 			}
-			list.push_back(new ESPPOSIXFilesystemNode(childPath, _readOnly));
+			list.push_back(makeNode(childPath));
 		}
 		closedir(directory);
 		return true;
+	}
+
+protected:
+	// Upstream getChild()/getParent() would create plain POSIX nodes that
+	// bypass this policy and the safe save writes.
+	AbstractFSNode *makeNode(const Common::String &path) const override {
+		return new ESPPOSIXFilesystemNode(path, !save_storage_write_allowed(path.c_str()));
 	}
 
 private:
@@ -378,7 +392,6 @@ AbstractFSNode *POSIXESPFilesystemFactory::makeCurrentDirectoryFileNode() const 
 AbstractFSNode *POSIXESPFilesystemFactory::makeFileNodePath(const Common::String &path) const {
 	assert(!path.empty());
 	Common::String normalized = Common::normalizePath(path, '/');
-	const bool readOnly = normalized != "/scummvm-data" &&
-	                      !normalized.hasPrefix("/scummvm-data/");
-	return new ESPPOSIXFilesystemNode(normalized, readOnly);
+	// Writable: internal /scummvm-data and the card's beholder folder (#83).
+	return new ESPPOSIXFilesystemNode(normalized, !save_storage_write_allowed(normalized.c_str()));
 }

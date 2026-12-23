@@ -81,9 +81,18 @@ The following workflow applies to the vendored ScummVM source. See [`docs/scummv
   and pass `--board waveshare-esp32-p4-wifi6-touch-lcd-5` to `tools.host_device`.
   Never flash a Sunton image to the P4 or vice versa, and never flash the P4's
   onboard ESP32-C6. Full merged-image flashing can overwrite LittleFS
-  `/scummvm-data`, including saves; use the documented app-only flash to keep
-  them. RFC2217 exposure requires maintainer approval. Framebuffer screenshots do
+  `/scummvm-data` (settings, `kyra.dat` and pre-#83 save copies); saves live on
+  the microSD card. Use the documented app-only flash to keep settings. RFC2217 exposure requires maintainer approval. Framebuffer screenshots do
   not prove physical-panel stability; that needs a human observation.
+- Storage boundary (#83): saves and `resume-*` records live in
+  `/sdcard/beholder/saves/`, shared by both games. Firmware writes only below
+  `/sdcard/beholder/` on the card and `/scummvm-data` on internal flash,
+  through `main/save_storage.c` (`save_storage_write_allowed`, temp/`.new`/
+  `.bak` commits, boot recovery and the one-time copy from LittleFS). Never
+  add another card writer, fall back to internal flash when the card is
+  missing, full or read-only, or move settings (`scummvm.ini`, `kyra.dat`,
+  preferences) to the card. Keep save files in stock ScummVM format and naming
+  so they stay portable to other handhelds and desktop ScummVM.
 - Treat microSD `games/` as read-only user data: never write, format, or copy game files into source, firmware, CI, or published artifacts. Never put game data in the repository or contribute to ScummVM/upstream projects.
 
 ## Display

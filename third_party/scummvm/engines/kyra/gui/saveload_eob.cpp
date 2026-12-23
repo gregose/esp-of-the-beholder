@@ -347,10 +347,11 @@ Common::Error EoBCoreEngine::loadGameState(int slot) {
 }
 
 // non-original (#68): acknowledge completed autosaves in the player message window.
+// (#83) A failed autosave says so there too; saves live on the SD card.
 Common::Error EoBCoreEngine::saveGameState(int slot, const Common::String &desc, bool isAutosave) {
 	Common::Error result = KyraEngine_v1::saveGameState(slot, desc, isAutosave);
-	if (isAutosave && result.getCode() == Common::kNoError && ConfMan.getBool("eob_autosave_message"))
-		restParty_displayWarning("Game autosaved");
+	if (isAutosave && ConfMan.getBool("eob_autosave_message"))
+		restParty_displayWarning(result.getCode() == Common::kNoError ? "Game autosaved" : "Autosave failed: check SD card");
 	return result;
 }
 

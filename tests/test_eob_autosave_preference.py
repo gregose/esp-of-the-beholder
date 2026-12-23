@@ -25,12 +25,9 @@ FEATURE_STUB = r"""
 #include <string>
 static int effects;
 static bool lastSaveRecordingArmed;
+#define SAVE_STORAGE_DIR "/sdcard/beholder/saves"
 namespace Common { struct ConfigManager { enum { kTransientDomain }; }; }
-struct Path {
-    std::string toString(char) { return "/scummvm-data/saves"; }
-};
 struct Config {
-    Path getPath(const char *) { return {}; }
     void registerDefault(const char *key, int) {
         effects |= std::string(key) == "autosave_period" ? 4 : 8;
     }
@@ -270,14 +267,19 @@ class AutosavePreferenceTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         source = Path(cls.temp.name) / "preference.cpp"
         source.write_text(shim)
-        obj = Path(cls.temp.name) / "resume.o"
-        subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L",
-                        "-Wall", "-Wextra", "-Werror", "-fPIC", "-c",
-                        str(ROOT / "main/resume_state.c"), "-o", str(obj)], check=True)
+        objects = []
+        for name in ("resume_state", "save_storage"):
+            obj = Path(cls.temp.name) / f"{name}.o"
+            # Records are written under the test's temporary directories.
+            subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L",
+                            "-Wall", "-Wextra", "-Werror", "-fPIC", "-c",
+                            f'-DSAVE_STORAGE_INTERNAL_ROOT="{tempfile.gettempdir()}"',
+                            str(ROOT / f"main/{name}.c"), "-o", str(obj)], check=True)
+            objects.append(str(obj))
         library = Path(cls.temp.name) / "preference.so"
         subprocess.run([shutil.which("c++") or "c++", "-std=c++11", "-Wall", "-Wextra",
                         "-Werror", "-shared", "-fPIC", "-I", str(ROOT / "main"),
-                        str(source), str(obj), "-o", str(library)], check=True)
+                        str(source), *objects, "-o", str(library)], check=True)
         cls.lib = ctypes.CDLL(str(library))
         for name in ("start",):
             getattr(cls.lib, name).argtypes = [ctypes.c_char_p, ctypes.c_int]

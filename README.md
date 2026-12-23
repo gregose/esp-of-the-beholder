@@ -48,6 +48,7 @@
 
 - **Choose Your Quest.** Every boot opens a game selector. **Tap** a game to continue your last save, or **hold** it to start from the title screen.
 - **Game auto save.** Your progress is saved every two minutes and appears as **Autosave** at the top of the Load menu. Turn it on or off in **Camp → Preferences**.
+- **Your saves live on the card.** Saves are kept on the microSD card in `beholder/saves/`, so they survive firmware installs and move with the card to another handheld. They are ordinary ScummVM saves: copy them to or from desktop ScummVM to keep playing on a computer. See [Where saves live](docs/boot-ux.md#where-saves-live).
 - **Quit to title.** **Camp → Game Options → Quit Game** returns to the game's title screen without restarting the handheld.
 
 | ![Preferences menu with Volume, Game auto save and Movement settings](docs/images/preferences.png) | ![Load menu with the Autosave row first and page buttons](docs/images/load-autosave.png) |
@@ -57,8 +58,8 @@
 ### Easy to install
 
 - **Flash from Chrome or Edge.** The [web installer](https://www.nullmethod.com/esp-of-the-beholder/) writes the firmware over USB at up to 921600 baud and checks your board before it writes anything.
-- **Update keeps your saves.** **Update** replaces only the firmware, leaving settings and saves in place. **First-time install** sets up a fresh handheld.
-- **Your games stay yours.** The firmware contains no game data. It reads your own DOS game files from the microSD card and never writes to them.
+- **Update keeps your settings.** **Update** replaces only the firmware, leaving settings in place. **First-time install** sets up a fresh handheld. Saves are on the microSD card either way; the first boot after updating from an older release copies saves from the handheld to the card.
+- **Your games stay yours.** The firmware contains no game data. It reads your own DOS game files from the microSD card and never writes to them; it writes only inside the card's `beholder/` folder.
 
 ### Sights and sounds
 
@@ -78,7 +79,7 @@
 |---|---|
 | [Touch controls](docs/touch-controls.md) | Every gesture, the swipe pad and the compass automap |
 | [On-screen keyboard](docs/touch-keyboard.md) | How the native keyboard works and where it appears |
-| [Boot splash and game selector](docs/boot-ux.md) | Continue-or-title behavior, quitting and save tracking |
+| [Boot splash and game selector](docs/boot-ux.md) | Continue-or-title behavior, quitting, save tracking and where saves live |
 | [Development guide](docs/build.md) | Start here for builds, tests, flashing and installer development |
 | [ScummVM source](docs/scummvm.md) | The vendored engine and its [downstream changes](docs/scummvm-downstream.md) |
 | [Architecture](docs/decisions.md) and [serial protocol](docs/serial-protocol.md) | Design boundaries and the host/device protocol |

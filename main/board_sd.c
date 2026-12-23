@@ -2,6 +2,7 @@
 #include "board.h"
 
 #include "diskio_impl.h"
+#include "diskio_sdmmc.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
 #include "esp_log.h"
@@ -16,40 +17,7 @@ static const char *TAG = "sunton-sd";
 static sdmmc_card_t card;
 static FATFS *filesystem;
 
-static DSTATUS readonly_status(BYTE drive)
-{
-    (void)drive;
-    return STA_PROTECT;
-}
-
-static DRESULT readonly_read(BYTE drive, BYTE *data, DWORD sector, UINT count)
-{
-    (void)drive;
-    return sdmmc_read_sectors(&card, data, sector, count) == ESP_OK ? RES_OK : RES_ERROR;
-}
-
-static DRESULT readonly_write(BYTE drive, const BYTE *data, DWORD sector, UINT count)
-{
-    (void)drive;
-    (void)data;
-    (void)sector;
-    (void)count;
-    return RES_WRPRT;
-}
-
-static DRESULT readonly_ioctl(BYTE drive, BYTE command, void *data)
-{
-    (void)drive;
-    switch (command) {
-    case CTRL_SYNC: return RES_OK;
-    case GET_SECTOR_COUNT: *(DWORD *)data = card.csd.capacity; return RES_OK;
-    case GET_SECTOR_SIZE: *(WORD *)data = card.csd.sector_size; return RES_OK;
-    case GET_BLOCK_SIZE: *(DWORD *)data = 1; return RES_OK;
-    default: return RES_PARERR;
-    }
-}
-
-esp_err_t board_sd_mount_readonly(void)
+esp_err_t board_sd_mount(void)
 {
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     spi_bus_config_t bus = {
@@ -78,11 +46,9 @@ esp_err_t board_sd_mount_readonly(void)
     if ((err = ff_diskio_get_drive(&drive)) != ESP_OK) {
         return err;
     }
-    static const ff_diskio_impl_t readonly_driver = {
-        .init = readonly_status, .status = readonly_status, .read = readonly_read,
-        .write = readonly_write, .ioctl = readonly_ioctl,
-    };
-    ff_diskio_register(drive, &readonly_driver);
+    /* Writable at the block level; the firmware only writes below
+     * /sdcard/beholder (save_storage_write_allowed, #83). */
+    ff_diskio_register_sdmmc(drive, &card);
     char fat_drive[] = "0:";
     fat_drive[0] = '0' + drive;
     const esp_vfs_fat_conf_t vfs_config = {
@@ -110,7 +76,7 @@ esp_err_t board_sd_mount_readonly(void)
             }
             f_closedir(&directory);
             if (result == FR_OK) {
-                ESP_LOGI(TAG, "read-only SD mounted at /sdcard; games entries=%u", entries);
+                ESP_LOGI(TAG, "SD mounted at /sdcard; games entries=%u", entries);
                 struct stat posix_info;
                 errno = 0;
                 int posix_result = stat("/sdcard/games", &posix_info);
@@ -121,7 +87,7 @@ esp_err_t board_sd_mount_readonly(void)
         }
     }
     if (result != FR_OK) {
-        ESP_LOGE(TAG, "read-only SD filesystem check failed: FatFS result %d", result);
+        ESP_LOGE(TAG, "SD filesystem check failed: FatFS result %d", result);
         f_mount(NULL, fat_drive, 0);
         esp_vfs_fat_unregister_path("/sdcard");
         filesystem = NULL;
