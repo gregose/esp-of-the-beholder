@@ -14,6 +14,7 @@ const picker = byId("picker");
 const repository = byId("source").href;
 const erase = byId("erase");
 const rooms = document.querySelectorAll(".map li");
+const PORT_HINT = "Use the upper USB-C port, farthest from the power LED.";
 const SELECT = 0, CONNECT = 1, CHECK = 2, WRITE = 3, VERIFY = 4;
 const supported = Boolean(window.isSecureContext && navigator.serial?.requestPort && window.self === window.top);
 const debug = new URLSearchParams(location.search).get("debug") === "1";
@@ -148,7 +149,7 @@ function resetChoices() {
 function chooseMode() {
   resetChoices();
   stage(CONNECT);
-  status("Choose First-time install or Update.");
+  status(PORT_HINT);
 }
 
 async function close() {
@@ -290,7 +291,7 @@ back.onclick = () => {
 modes.onchange = event => {
   if (modes.disabled) return;
   mode = event.target.value;
-  status(mode === "app" ? "Save first. Update needs a compatible installation." : "");
+  status(mode === "app" ? "Save first. Update needs a compatible installation." : PORT_HINT);
   updateAction();
 };
 window.addEventListener("beforeunload", event => {
