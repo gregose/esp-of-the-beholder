@@ -1,17 +1,18 @@
 ESP of the Beholder — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only
 
-In the web installer, click “Choose firmware ZIP” and pick the original
-“Build firmware” artifact. Do not extract it first. Choose “Update” or
-“First-time install” after the ZIP check. Before writing, use “Back” to
-disconnect or return to the ZIP picker.
+Open https://www.nullmethod.com/esp-of-the-beholder/ in desktop Chrome or
+Edge. The page loads the published firmware. Choose “Update” or
+“First-time install”. Before writing, use “Back” to disconnect.
 
-To run the bundled installer offline instead, extract the ZIP into an
-empty directory, open a terminal there and run:
+If you have an installer ZIP from a “Build firmware” run instead, click
+“Choose firmware ZIP” and pick it without extracting it. To run that
+installer offline, extract the ZIP into an empty directory, open a terminal
+there and run:
 
     python3 -m http.server 8000 --bind 127.0.0.1
 
 Open http://127.0.0.1:8000/ in desktop Chrome or Edge. Stop the server with
-Ctrl+C when finished. Never serve a checkout or share a private build.
+Ctrl+C when finished. Never serve a checkout.
 
 Save with “Camp > Game Options > Save Game” before changing power. With
 the buttons on top, connect a data cable to the upper USB-C port
@@ -32,7 +33,7 @@ select the same handheld.
 Corresponding source: follow “Source & licenses on GitHub” under “Builds”
 or append the full revision in latest.json to:
 https://github.com/gregose/esp-of-the-beholder/tree/
-Private builds require repository access. See docs/build.md at that revision
+See docs/build.md at that revision
 for the pinned ESP-IDF environment, dependencies and host recovery steps.
 From a clean checkout in that environment, use the exact revision as
 PROJECT_SOURCE_REV, PROJECT_VENDOR_DIRTY_PATHS_JSON='[]',
