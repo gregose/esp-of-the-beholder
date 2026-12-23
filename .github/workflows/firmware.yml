@@ -155,14 +155,15 @@ jobs:
           assets = {"manifest.json": (folder / "manifest.json").read_bytes()}
           require(hashlib.sha256(assets["manifest.json"]).hexdigest() == expected, "manifest hash mismatch")
           manifest = json.loads(assets["manifest.json"])
-          require(manifest.get("revision") == revision, "manifest revision mismatch")
+          require(manifest.get("revision") == revision and manifest.get("release") == tag,
+                  "manifest revision or release mismatch")
           files = manifest.get("files")
           require(isinstance(files, dict) and set(files) == {"app", "install"}, "unexpected manifest files")
           for key, entry in files.items():
-              require(entry.get("path") == f"{key}.bin", f"unexpected {key} path")
+              require(entry.get("path") == f"esp-of-the-beholder-{tag}-{key}.bin", f"unexpected {key} path")
               data = (folder / entry["path"]).read_bytes()
               require(len(data) == entry.get("size") and hashlib.sha256(data).hexdigest() == entry.get("sha256"),
-                      f"{key}.bin does not match the manifest")
+                      f"{entry['path']} does not match the manifest")
               assets[entry["path"]] = data
           for name in ("firmware-notices.txt", "GPL.txt", "install.txt"):
               assets[name] = (site / name).read_bytes()
@@ -177,8 +178,8 @@ jobs:
       - uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-path: |
-            /tmp/release/app.bin
-            /tmp/release/install.bin
+            /tmp/release/esp-of-the-beholder-${{ steps.stage.outputs.tag }}-app.bin
+            /tmp/release/esp-of-the-beholder-${{ steps.stage.outputs.tag }}-install.bin
             /tmp/release/manifest.json
       - name: Publish the release (draft, upload, then publish)
         working-directory: /tmp/release
@@ -207,12 +208,12 @@ jobs:
           cat > /tmp/notes.md <<EOF
           Firmware for the **Waveshare ESP32-P4-WIFI6-Touch-LCD-5** only, built from [\`$GITHUB_SHA\`](https://github.com/$repo/tree/$GITHUB_SHA).
 
-          Install with the [web installer](https://www.nullmethod.com/esp-of-the-beholder/). \`app.bin\` is the app-only update and keeps saves. \`install.bin\` is the full image and erases onboard saves and settings. See \`install.txt\`.
+          Install with the [web installer](https://www.nullmethod.com/esp-of-the-beholder/). \`esp-of-the-beholder-$TAG-app.bin\` is the app-only update and keeps saves. \`esp-of-the-beholder-$TAG-install.bin\` is the full image and erases onboard saves and settings. See \`install.txt\`.
 
-          Manifest SHA-256: \`$MANIFEST_SHA256\`. Check downloads with \`sha256sum -c SHA256SUMS\` and their provenance with \`gh attestation verify app.bin -R $repo\`.
+          Manifest SHA-256: \`$MANIFEST_SHA256\`. Check downloads with \`sha256sum -c SHA256SUMS\` and their provenance with \`gh attestation verify esp-of-the-beholder-$TAG-app.bin -R $repo\`.
           EOF
           gh release create "$TAG" -R "$repo" --draft --target "$GITHUB_SHA" --title "Firmware $TAG" \
-            --notes-file /tmp/notes.md app.bin install.bin manifest.json SHA256SUMS firmware-notices.txt GPL.txt install.txt
+            --notes-file /tmp/notes.md "esp-of-the-beholder-$TAG-app.bin" "esp-of-the-beholder-$TAG-install.bin" manifest.json SHA256SUMS firmware-notices.txt GPL.txt install.txt
           gh release edit "$TAG" -R "$repo" --draft=false --latest
           echo "Published [$TAG](https://github.com/$repo/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
 

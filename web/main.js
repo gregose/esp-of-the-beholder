@@ -315,7 +315,7 @@ byId("copy").onclick = async () => {
 
 function offer() {
   const { manifest, folder, release } = build;
-  byId("offered").textContent = `Selected firmware: ${release} · ${manifest.profile} · ${manifest.revision.slice(0, 12)}`;
+  byId("offered").textContent = `Current firmware: ${release} · ${manifest.revision.slice(0, 12)}`;
   byId("source").href = `${repository}/tree/${manifest.revision}`;
   byId("release").textContent = release;
   byId("release").href = `${repository}/releases/tag/${release}`;
@@ -329,6 +329,7 @@ function offer() {
   for (const key of ["app", "install"]) {
     const file = manifest.files[key];
     byId(key).href = folder + file.path;
+    byId(key).textContent = file.path;
     byId(`${key}-hash`).textContent = `${file.size.toLocaleString()} bytes · SHA-256 ${file.sha256}`;
   }
   byId("files").hidden = false;

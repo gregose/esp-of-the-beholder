@@ -1,55 +1,33 @@
-ESP of the Beholder — Waveshare ESP32-P4-WIFI6-Touch-LCD-5 only
+ESP of the Beholder firmware {tag}
+Waveshare ESP32-P4-WIFI6-Touch-LCD-5
+https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-5
 
-Open https://www.nullmethod.com/esp-of-the-beholder/ in desktop Chrome or
-Edge. The page loads the published firmware. Choose “Update” or
-“First-time install”. Before writing, use “Back” to disconnect.
+Install
+Open the web installer in desktop Chrome or Edge:
+https://www.nullmethod.com/esp-of-the-beholder/
+Connect a USB-C data cable to the upper port, farthest from the power LED.
+Click "Connect handheld" and pick the ESP32-P4, not the ESP32-C6.
+  Update              writes the app only and keeps your saves
+  First-time install  writes the full image and erases onboard saves
+                      and settings
+Neither touches the game microSD card. If an update is interrupted,
+keep the tab open and use "Reconnect for app-only retry".
 
-If you have an installer ZIP from a “Build firmware” run instead, click
-“Choose firmware ZIP” and pick it without extracting it. To run that
-installer offline, extract the ZIP into an empty directory, open a terminal
-there and run:
+Files
+  esp-of-the-beholder-{tag}-app.bin
+                app-only update, flashed at 0x10000
+  esp-of-the-beholder-{tag}-install.bin
+                full image, flashed at 0x0
+  manifest.json, SHA256SUMS
+Verify:      sha256sum -c SHA256SUMS
+Provenance:  gh attestation verify esp-of-the-beholder-{tag}-app.bin \
+               -R gregose/esp-of-the-beholder
 
-    python3 -m http.server 8000 --bind 127.0.0.1
+Source
+https://github.com/gregose/esp-of-the-beholder/tree/{tag}
+Build steps are in docs/build.md at that tag.
 
-Open http://127.0.0.1:8000/ in desktop Chrome or Edge. Stop the server with
-Ctrl+C when finished. Never serve a checkout.
-
-Save with “Camp > Game Options > Save Game” before changing power. With
-the buttons on top, connect a data cable to the upper USB-C port
-(USB TO UART), farthest from the power LED. Click “Connect handheld”
-and select the ESP32-P4, not the ESP32-C6. Connecting never starts a write.
-After the board checks, click “Update firmware” for an app-only update.
-“Update” assumes a compatible prior installation. It checks the partition
-table and writes only the factory app at 0x10000. It does not check the
-installed firmware or the compatibility of existing game data or saves.
-“First-time install” requires the erase checkbox and “Erase saves & install”.
-It writes the merged layout from 0 and destroys onboard settings and saves.
-Neither writes the game card. Use stable power throughout writing
-and verification. The device checksum checks transfer integrity, not origin.
-Do not use “First-time install” to recover saves. For an interrupted
-update, keep the tab open, click “Reconnect for app-only retry” and
-select the same handheld.
-
-Releases: https://github.com/gregose/esp-of-the-beholder/releases has each
-published build, tagged fw-YYYYMMDD-<revision>. Check downloads with
-“sha256sum -c SHA256SUMS” and provenance with
-“gh attestation verify app.bin -R gregose/esp-of-the-beholder”.
-
-Corresponding source: follow “Source & licenses on GitHub” under “Builds”
-or append the full revision in latest.json to:
-https://github.com/gregose/esp-of-the-beholder/tree/
-See docs/build.md at that revision
-for the pinned ESP-IDF environment, dependencies and host recovery steps.
-From a clean checkout in that environment, use the exact revision as
-PROJECT_SOURCE_REV, the release tag as PROJECT_RELEASE_TAG,
-PROJECT_VENDOR_DIRTY_PATHS_JSON='[]',
-BOARD=waveshare-esp32-p4-wifi6-touch-lcd-5, BUILD_PROFILE=debug and
-WEB_INSTALLER=1; run bash tools/build.sh and python -m tools.package_installer.
-No signing key is needed for the supported unsecured boards.
-
-This firmware incorporates modified ScummVM v2026.4.0 (GPLv3 or later)
-and its kyra.dat engine data, not the games. See GPL.txt, the source
-tree's THIRD_PARTY_NOTICES.md, third_party/scummvm/COPYRIGHT, AUTHORS,
-LICENSES/ and docs/scummvm-downstream.md. Firmware is provided without
-warranty. Additional component terms apply. See licenses.txt for the
-browser installer notices.
+License
+Includes modified ScummVM v2026.4.0 (GPLv3 or later) and its kyra.dat
+engine data, not the games. See GPL.txt and firmware-notices.txt.
+Provided without warranty.

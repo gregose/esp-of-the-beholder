@@ -18,6 +18,7 @@ const BOOT = "39b4fd96942e50e08d05e33ce10f1b9b8aff7a65a7eb7da7dd7fbb79d31aca6a";
 const SHA = /^[a-f0-9]{64}$/;
 const REVISION = /^[a-f0-9]{40}$/;
 const RELEASE = /^fw-\d{8}-[a-f0-9]{12}$/;
+export const payloadName = (release, mode) => `esp-of-the-beholder-${release}-${mode}.bin`;
 
 export function requireCheck(ok, message) {
   if (!ok) throw new Error(message);
@@ -42,13 +43,14 @@ const encoded = new TextEncoder();
 export async function validateManifest(m, revision) {
   const invalid = "Unrecognized build. Get a fresh installer.";
   requireCheck(m?.format === 1 && m.board === BOARD && m.target === "esp32p4" &&
-    m.profile === "debug" && typeof revision === "string" && REVISION.test(revision) && m.revision === revision, invalid);
+    m.profile === "debug" && typeof revision === "string" && REVISION.test(revision) && m.revision === revision &&
+    typeof m.release === "string" && RELEASE.test(m.release) && m.release.endsWith(`-${revision.slice(0, 12)}`), invalid);
   const c = m.compatibility;
   requireCheck(c?.layout === LAYOUT && c.engine === ENGINE && c.saveFormat === 1 &&
     c.boot === BOOT && c.id === await sha(encoded.encode(`1:${BOOT}:${LAYOUT}:${ENGINE}`)), invalid);
   for (const mode of ["app", "install"]) {
     const f = m.files?.[mode];
-    requireCheck(f?.path === `${mode}.bin` && typeof f.sha256 === "string" && SHA.test(f.sha256) && Number.isSafeInteger(f.size) &&
+    requireCheck(f?.path === payloadName(m.release, mode) && typeof f.sha256 === "string" && SHA.test(f.sha256) && Number.isSafeInteger(f.size) &&
       (mode === "app" ? f.offset === APP && f.size > 0 && Math.ceil(f.size / WRITE_BLOCK) * WRITE_BLOCK <= DATA - APP
         : f.offset === 0 && f.size === END), invalid);
   }
@@ -67,6 +69,7 @@ export async function loadBuild(get) {
   const bytes = await get(folder + "manifest.json");
   requireCheck(await sha(bytes) === pointer.sha256, "Manifest changed. Reload before connecting.");
   const manifest = await validateManifest(JSON.parse(text.decode(bytes)), pointer.revision);
+  requireCheck(manifest.release === pointer.release, "Invalid build pointer. Download a fresh installer.");
   return { folder, manifest, release: pointer.release, get };
 }
 

@@ -71,7 +71,11 @@ def check_segments(image, app, table, data):
         require(image.count(b"\xff", start, stop) == stop - start, "Unexpected merged gap data")
 
 
-def firmware(revision):
+def payload_name(release, key):
+    return f"esp-of-the-beholder-{release}-{key}.bin"
+
+
+def firmware(revision, release):
     build = ROOT / "build"
     stem = ROOT / "dist" / f"esp-of-the-beholder-{BOARD}"
     meta = load_manifest(stem.with_suffix(".bin"), stem.with_suffix(".json"), BOARD)
@@ -105,8 +109,8 @@ def firmware(revision):
     payloads = {"app": app, "install": image}
     manifest = {
         "format": 1, "board": BOARD, "target": "esp32p4", "profile": "debug",
-        "revision": revision, "compatibility": compatibility,
-        "files": {key: {"path": f"{key}.bin", "offset": offset, "size": len(payloads[key]),
+        "revision": revision, "release": release, "compatibility": compatibility,
+        "files": {key: {"path": payload_name(release, key), "offset": offset, "size": len(payloads[key]),
                         "sha256": sha(payloads[key])} for key, offset in (("app", APP), ("install", 0))},
     }
     return manifest, payloads
@@ -138,7 +142,7 @@ def main():
     match = re.fullmatch(r"fw-(\d{8})-([0-9a-f]{12})", release)
     require(match and match[2] == revision[:12], "PROJECT_RELEASE_TAG must be fw-YYYYMMDD-<first 12 of revision>")
     datetime.strptime(match[1], "%Y%m%d")
-    manifest, payloads = firmware(revision)
+    manifest, payloads = firmware(revision, release)
     web = ROOT / "web"
     dist = ROOT / "dist"
     work = dist / "web-tools"
@@ -163,10 +167,12 @@ def main():
     assets["installer.js"] = (work / "installer.js").read_bytes()
     assets["licenses.txt"] = b"\n\n".join(path.read_bytes() for path in licenses)
     folder = f"firmware/{revision}"
-    binary_files = {f"{folder}/{key}.bin": value for key, value in payloads.items()}
+    binary_files = {f"{folder}/{manifest['files'][key]['path']}": value for key, value in payloads.items()}
     binary_files[f"{folder}/manifest.json"] = encode(manifest)
     binary_files["GPL.txt"] = (ROOT / "third_party/scummvm/COPYING").read_bytes()
-    binary_files["install.txt"] = (web / "install.txt").read_bytes()
+    readme = (web / "install.txt").read_text(encoding="utf-8")
+    require("{tag}" in readme and "{" not in readme.replace("{tag}", ""), "install.txt needs only {tag} placeholders")
+    binary_files["install.txt"] = readme.replace("{tag}", release).encode()
     components = ROOT / "managed_components"
     notices = [(ROOT / "THIRD_PARTY_NOTICES.md").read_bytes(), Path(os.environ["IDF_PATH"], "LICENSE").read_bytes()]
     for name in ("espressif__cmake_utilities/license.txt", "georgik__ogg/ogg/COPYING",

@@ -6,7 +6,7 @@ import { loadBuild, requireCheck, validatePayload } from "./firmware.js";
 const invalid = "Invalid firmware ZIP. Download a fresh copy from Builds.";
 const maxBytes = 40_000_000;
 const asset = /^[a-zA-Z0-9_-]+\.(?:js|css|html|png|jpg|svg|txt|woff2)$/;
-const firmware = /^firmware\/(?:[a-f0-9]{40}\/(?:manifest\.json|app\.bin|install\.bin)?)?$/;
+const firmware = /^firmware\/(?:[a-f0-9]{40}\/(?:manifest\.json|esp-of-the-beholder-fw-\d{8}-[a-f0-9]{12}-(?:app|install)\.bin)?)?$/;
 
 async function read(file, start, length) {
   requireCheck(start >= 0 && length >= 0 && start + length <= file.size, invalid);
@@ -102,7 +102,7 @@ export async function loadInstallerZip(file) {
   const entries = await directory(file);
   const build = await loadBuild(path => unpack(file, entries.get(path), 8192));
   requireCheck(build, invalid);
-  const { folder, manifest } = build;
+  const { folder, manifest, release } = build;
   for (const name of entries.keys()) {
     requireCheck(!name.startsWith("firmware/") || name === "firmware/" || name.startsWith(folder), invalid);
   }
@@ -115,5 +115,5 @@ export async function loadInstallerZip(file) {
     await validatePayload(manifest, mode, bytes);
     payloads.set(spec.path, bytes);
   }
-  return { folder: "", manifest, get: name => payloads.get(name) };
+  return { folder: "", manifest, release, get: name => payloads.get(name) };
 }
